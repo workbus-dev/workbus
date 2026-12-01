@@ -54,11 +54,22 @@ export default {
     if (leaving && request.method === 'POST') return letGo(env, leaving, request)
     // The daily brief now, as the operator's schedule writes it at 07:00 UTC (seats/seat.ts): behind Access, like the rest.
     if (new URL(request.url).pathname === '/api/briefs' && request.method === 'POST') return Response.json(await (env.SEAT.getByName(OPERATOR) as unknown as { briefNow(): Promise<unknown> }).briefNow())
+    // What the brief would say now, not written (a date's brief is written once): the board's owner alone.
+    if (new URL(request.url).pathname === '/api/briefs' && request.method === 'GET') return briefPreview(env, request)
     const resend = /^\/api\/seats\/([a-z][a-z0-9-]{0,31})\/runs\/resend$/.exec(new URL(request.url).pathname)?.[1]
     if (resend && request.method === 'POST') return resendRuns(env, resend, new URL(request.url).searchParams.get('since'))
     return handler.fetch(request)
   },
 } satisfies ExportedHandler<Env>
+
+/** GET /api/briefs: the brief's body for the 24 hours to now, as the 07:00 schedule would write it, without writing it. */
+async function briefPreview(env: Env, request: Request): Promise<Response> {
+  if ((await roleOf(env, request)) !== 'owner') return Response.json({ error: "only the board's owner reads the brief before it's written" }, { status: 403 })
+  const now = Date.now()
+  const date = new Date(now).toISOString().slice(0, 10)
+  const body = await (env.WATCH.getByName('bus') as unknown as { brief(until: number, date: string): Promise<string> }).brief(now, date)
+  return new Response(body, { headers: { 'content-type': 'text/markdown; charset=utf-8' } })
+}
 
 /** POST /api/seats/<key>/let-go: a seat with no seat doc is let go (its Seat retired and torn down); one with a doc is refused, since deleting the doc is how a seat is let go. */
 async function letGo(env: Env, key: string, request: Request): Promise<Response> {

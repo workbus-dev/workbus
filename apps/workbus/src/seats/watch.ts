@@ -279,6 +279,8 @@ export class Watch extends DurableObject<Env> {
     const older = Number((this.env as { WATCHDOG_WAITING_MS?: string }).WATCHDOG_WAITING_MS ?? WAITING_MS)
     const names = await this.#names()
     const waiting = await this.#waiting(seats.map((seat) => seat.view), older, names).catch((error: unknown) => (console.warn("watch: the brief's waiting tasks", error), null))
+    // Facts kept before the Watch kept their request: read their task's, as the app or as a seat (a DM's task is its seat's).
+    await this.#requestsOf(facts, seats.map((seat) => seat.key)).catch((error: unknown) => console.warn("watch: the brief's older facts' requests", error))
     // The day by request: the requests its facts were for, then those with a task held for the principal.
     const ids = [...new Set([...facts.flatMap((fact) => (fact.request ? [fact.request] : [])), ...heldFor])].slice(0, 10)
     const requests = (await Promise.all(ids.map((id) => this.#request(id, facts, seats).catch((error: unknown) => (console.warn('watch: the brief\'s request #' + id, error), null))))).filter((one): one is RequestBrief => one !== null)
@@ -308,6 +310,24 @@ export class Watch extends DurableObject<Env> {
 
   #seat(key: string) {
     return this.env.SEAT.getByName(key) as unknown as { status(): Promise<any>; spentSince(since: string): Promise<{ runs: number; cost: number }> }
+  }
+
+  /** Sets each fact's request from its task's labels, for the facts kept without one (before the column was): at most 40. */
+  async #requestsOf(facts: Fact[], seats: string[]): Promise<void> {
+    const app = bus()
+    const as = (key: string) => (app as unknown as { as(key: string): typeof app }).as(key)
+    const without = facts.filter((fact) => fact.task && !fact.request && ['completed', 'applied', 'failed', 'expired'].includes(fact.kind)).slice(0, 40)
+    await Promise.all(
+      without.map(async (fact) => {
+        for (const reader of [app, ...seats.map(as)]) {
+          const read = (await Promise.resolve(reader.message(fact.task!, { limit: 1 })).catch(() => null)) as { message?: { labels?: Record<string, string> } } | null
+          if (!read?.message) continue
+          fact.request = read.message.labels?.[REQUEST] ?? null
+          if (fact.request) this.sql.exec('update facts set request = ? where cursor = ?', fact.request, fact.cursor)
+          return
+        }
+      }),
+    )
   }
 
   /** Each actor's handle, people's and seats'. */
