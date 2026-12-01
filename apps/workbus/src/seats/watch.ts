@@ -9,6 +9,10 @@ import { DurableObject } from 'cloudflare:workers'
 
 import { bus } from '../bus.ts'
 import { readOrg } from '../org/reconcile.ts'
+import type { Can } from '../org/rules.ts'
+import { REQUEST } from './request.ts'
+import { askedOf } from './asker.ts'
+import { endOf, hireEnded, type HireEnd } from './hire-ended.ts'
 import type { Delivered } from './seat.ts'
 import { briefText, windowOf, type Fact } from './brief.ts'
 import { READY_DDL, UNCLAIMED_MS, WAITING_MS, cut, dueRows, hireOf, mark, nextDue, queuesOf, reconcileReady, seatOfActor, sinceOf, stallOf, stallText, track, untracked, waitingLines, type SeatView, type TaskMessage } from './stalls.ts'
@@ -16,7 +20,8 @@ import { READY_DDL, UNCLAIMED_MS, WAITING_MS, cut, dueRows, hireOf, mark, nextDu
 /** The operator's key: it stays op when the operator is renamed (§5.8). */
 export const OPERATOR = 'op'
 
-export type Raised = { kind: 'expired' | 'failed' | 'sync_failed' | 'stalled' | 'budget' | 'declined' | 'unclaimed'; ref: string; thread: string; text: string }
+/** then: what the operator is to do, when the raise knows (Seat.notice says it in place of its plain "decide what it needs"). */
+export type Raised = { kind: 'expired' | 'failed' | 'sync_failed' | 'stalled' | 'budget' | 'declined' | 'withdrawn' | 'unclaimed'; ref: string; thread: string; text: string; then?: string }
 
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000
 /** A seat's status as the stall rules read it: its handle, state, can, and the queues its ready rules serve. */
@@ -62,9 +67,11 @@ export class Watch extends DurableObject<Env> {
     // bring the next sweep of the board's ready tasks forward, at most one per UNCLAIMED_MS.
     if (event.type.startsWith('task.') && message?.task && !message.re) track(this.sql, message as TaskMessage, at)
     await this.#arm().catch((error: unknown) => console.warn('watch: arming the stall clock', error))
-    // A hire the principal declined (its proposal failed or canceled): the work waiting on it stops, and the operator asks how to proceed.
+    // A hire's proposal ended unapplied (failed or canceled): by a person, the principal declined it; by a seat (hire_propose
+    // withdrawing its own when its work couldn't be made), it was withdrawn. The work waiting on it stops either way.
     const proposal = String(message?.labels?.['board.doc.proposal'] ?? '')
-    if ((event.type === 'task.canceled' || event.type === 'task.failed') && task && proposal.startsWith('new:org/seats/') && by !== OPERATOR) return { raised: await this.#declined(task, proposal.slice(4), event) }
+    if ((event.type === 'task.canceled' || event.type === 'task.failed') && task && proposal.startsWith('new:org/seats/'))
+      return { raised: await this.#hireEnded(task, proposal.slice(4), event, endOf(actor), actor, by) }
     switch (event.type) {
       case 'task.completed': {
         if (message?.labels?.['org.handoff']) await this.#handoffDone(String(message.labels['org.handoff'])).catch((error: unknown) => console.warn('watch: a handoff done', error))
@@ -106,22 +113,38 @@ export class Watch extends DurableObject<Env> {
     }
   }
 
-  /** The work that waited on a declined hire is canceled, as its owner, and the operator is told in the proposal's thread. */
-  async #declined(task: string, path: string, event: Delivered): Promise<boolean> {
+  /**
+   * A hire's proposal that ended unapplied: declined by the principal, or withdrawn by its proposer.
+   * The work that waited on it is canceled, as its owner, and the operator is told what really
+   * happened and where to tell the principal: in the thread of the request it came from (org.request)
+   * when it may post there, else in its DM with them. The operator's own withdrawal (hire_propose's
+   * answer told it already) is kept for the brief, not raised.
+   */
+  async #hireEnded(task: string, path: string, event: Delivered, how: HireEnd, actor: string | null, by: string | null): Promise<boolean> {
     const app = bus()
     const { tasks } = (await app.tasks.list({ needs: task, state: 'open', limit: 50 })) as { tasks: { message: { id: string } }[] }
     const canceled: string[] = []
+    const left: string[] = []
     for (const { message } of tasks) {
       try {
-        await app.tasks.cancel(message.id, 'The hire it waited on, ' + path + ' (#' + task + '), was declined.')
+        await app.tasks.cancel(message.id, 'The hire it waited on, ' + path + ' (#' + task + '), was ' + how + '.')
         canceled.push('#' + message.id)
       } catch (error) {
-        console.warn('watch: canceling #' + message.id + ' after a declined hire', error)
+        left.push('#' + message.id)
+        console.warn('watch: canceling #' + message.id + ' after a hire ' + how, error)
       }
     }
-    const why = event.message?.task?.reason ? ' ("' + cut(String(event.message.task.reason), 160) + '")' : ''
-    this.#fact({ cursor: event.cursor, kind: 'declined', at: Date.now(), task, seat: path.slice('org/seats/'.length), text: path + ', #' + task + why })
-    return this.raise({ kind: 'declined', ref: event.cursor, thread: task, text: 'The principal declined the hire ' + path + ' (#' + task + ')' + why + '. ' + (canceled.length ? 'The work waiting on it was canceled: ' + canceled.join(', ') + '.' : 'No work was waiting on it.') + ' Ask the principal how to proceed, in their thread, once.' })
+    const reason = event.message?.task?.reason ?? event.payload?.reason
+    this.#fact({ cursor: event.cursor, kind: how, at: Date.now(), task, seat: path.slice('org/seats/'.length), text: path + ', #' + task + (reason ? ' ("' + cut(String(reason), 160) + '")' : '') })
+    if (how === 'withdrawn' && by === OPERATOR) return false
+    // The principal's request it came from, read where it is (a seat's DM is that seat's), and whether the operator may post there.
+    const requestId = event.message?.labels?.[REQUEST] ? String(event.message.labels[REQUEST]) : null
+    const seats = requestId ? (await readOrg(app)).filter((doc) => doc.channel === 'org/seats').map((doc) => doc.slug) : []
+    const asked = requestId ? await askedOf(app, requestId, seats) : null
+    const opCan = await (this.env.SEAT.getByName(OPERATOR) as unknown as { status(): Promise<{ runtime?: { can?: unknown } | null }> }).status().then((status) => (status.runtime?.can ?? null) as Can | null, () => null)
+    const raised = hireEnded({ how, path, task, reason: reason ? String(reason) : null, actor, by, operator: OPERATOR, asked, opCan, canceled, left })
+    if (!raised) return false
+    return this.raise({ kind: how, ref: event.cursor, ...raised })
   }
 
   /**
@@ -220,7 +243,7 @@ export class Watch extends DurableObject<Env> {
     const id = raised.kind + ':' + raised.ref
     const fresh = this.sql.exec('insert or ignore into raised (id, kind, thread, text, at) values (?, ?, ?, ?, ?)', id, raised.kind, raised.thread, raised.text, Date.now()).rowsWritten > 0
     if (!fresh) return false
-    await (this.env.SEAT.getByName(OPERATOR) as unknown as { notice(notice: { id: string; thread: string; text: string }): Promise<unknown> }).notice({ id, thread: raised.thread, text: raised.text })
+    await (this.env.SEAT.getByName(OPERATOR) as unknown as { notice(notice: { id: string; thread: string; text: string; then?: string }): Promise<unknown> }).notice({ id, thread: raised.thread, text: raised.text, ...(raised.then ? { then: raised.then } : {}) })
     this.sql.exec('delete from facts where at < ?', Date.now() - KEEP_MS)
     this.sql.exec('delete from raised where at < ?', Date.now() - KEEP_MS)
     return true

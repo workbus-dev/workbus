@@ -3,6 +3,7 @@
 // seat's actor, and a narrowing can only shrink what workbus-app may do.
 import { z } from 'zod'
 
+import { permits, workable, type Can } from '../org/rules.ts'
 import type { SeatRef, Tool, ToolResult } from './types.ts'
 
 /** The Board's methods the tools use, typed by hand (the binding's own types bring in the framework). */
@@ -67,6 +68,10 @@ const ANSWER = 'org.answer'
 export const HANDOFF = 'org.handoff'
 /** A text without a leading mention of whom it's for: the tool adds that mention itself. */
 const unmention = (text: string, to: { handle: string; actor: string }) => text.replace(/^\s*(?:@\[([^\]]+)\]|@([a-z0-9-]+))[:,]?\s*/, (all, actor, handle) => (actor === to.actor || handle === to.handle ? '' : all))
+/** What hire_propose answers any seat but the operator: hiring is the operator's (§5.8). */
+export const HIRING_IS_OPS = "hiring is the operator's: hand the plan to @op with what the hire is for (the role from org/templates, its budget, and the work it will do), as a task for worker:workbus-app+op. Nothing was proposed."
+/** How a proposer's own withdrawal of a hire starts its reason: never the principal's decline (seats/watch.ts). */
+export const WITHDRAWN = 'Withdrawn'
 /** Where a consult goes when the session's thread is a DM, which the other seat can't read. */
 const CONSULTS = 'ops/consults'
 
@@ -156,6 +161,33 @@ export function boardTools(board: () => SeatBoard, options: BoardToolsOptions): 
   }
   const proposedAlready = (id: string, path: string) =>
     'an open proposal, #' + id + ', already asks for ' + path + ': reuse it (say what you would change in its thread), or wait for the principal to apply or drop it. A second proposal for the same path is refused.'
+
+  /** The channels every team names as its queue (org/teams/*'s json#team@1 queue), as this seat reads them. */
+  const teamQueues = async (): Promise<string[]> => {
+    const { threads } = (await board().threads({ channel: 'org/teams', limit: 50 })) as { threads: { message: { doc?: { path: string } | null; deleted?: boolean; blocks?: { schema: string; data?: { queue?: unknown } }[] } }[] }
+    const queues = threads.flatMap(({ message }) => (message.doc && !message.deleted ? (message.blocks ?? []).filter((one) => one.schema === 'team' && typeof one.data?.queue === 'string').map((one) => String(one.data!.queue)) : []))
+    return [...new Set(queues)]
+  }
+  /**
+   * Where a hire's work goes: a channel the new seat (its template's can) may read, post, and claim
+   * tasks in, and this seat may post in. Named, it's checked; left out, it's the first team queue that
+   * fits. Either way before anything is proposed, so a hire never waits on work its seat can't see.
+   */
+  const workChannel = async (template: string, can: Can | undefined, named: string | undefined, me: SeatRef): Promise<string> => {
+    const fits = (channel: string) => (['read', 'post', 'label'] as const).every((permission) => permits(can, channel, permission))
+    const mine = (channel: string) => permits(me.can as Can | string, channel, 'post')
+    const where = workable(can).join(', ') || 'no channel'
+    const article = (word: string) => (/^[aeiou]/.test(word) ? 'an ' : 'a ') + word
+    if (named) {
+      if (!fits(named)) throw new Error(article(template) + " can't work in " + named + ': it reads, posts, and claims tasks only in ' + where + ' (org/templates/' + template + "'s can). Leave work.channel out to put the work in its team queue. Nothing was proposed.")
+      if (!mine(named)) throw new Error("you can't post in " + named + ': leave work.channel out to put the work in the team queue the new seat can work in. Nothing was proposed.')
+      return named
+    }
+    const queues = await teamQueues()
+    const queue = queues.find((one) => fits(one) && mine(one))
+    if (!queue) throw new Error('no team queue (' + (queues.join(', ') || 'none') + ') is one ' + article(template) + ' can work in (it reads, posts, and claims tasks only in ' + where + ') and you can post in: name work.channel, a channel there you can post in, or ask the principal where its work should go. Nothing was proposed.')
+    return queue
+  }
 
   /** Ends a handoff task (one assigned to this seat) with what it became. A handoff already done or not this seat's is left as it is. */
   const closeHandoff = async (id: string, result: string): Promise<string> => {
@@ -385,7 +417,7 @@ export function boardTools(board: () => SeatBoard, options: BoardToolsOptions): 
     },
     {
       name: 'hire_propose',
-      description: "Propose hiring a seat from a template in org/templates (engineer, writer), with the work it's for, in one step: the seat doc as a proposal for the principal to apply, and the work's tasks made for the new seat and waiting on that proposal, so nothing starts and no other seat takes them until it's applied. An open proposal for the same seat is reused, never doubled. handoff: the ID of a task handed to you that this carries out; it's completed, naming what was made.",
+      description: "The operator's tool: any other seat is refused, and hands the plan to @op instead. Propose hiring a seat from a template in org/templates (engineer, writer), with the work it's for, in one step: the seat doc as a proposal for the principal to apply, and the work's tasks made for the new seat and waiting on that proposal, so nothing starts and no other seat takes them until it's applied. The work goes in the team queue the new seat can work in (eng/queue) unless you name another channel it can read, post, and claim tasks in. An open proposal for the same seat is reused, never doubled. handoff: the ID of a task handed to you that this carries out; it's completed, naming what was made.",
       input: z.object({
         template: z.string().describe('a template in org/templates: engineer or writer'),
         key: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/).describe("the new seat's key and handle: a short lowercase word for what it does"),
@@ -393,18 +425,32 @@ export function boardTools(board: () => SeatBoard, options: BoardToolsOptions): 
         budget: z.number().positive().optional().describe("its monthly budget in USD: the template's, or less"),
         note: z.string().max(2000).optional().describe('why this hire: one or two sentences the principal reads in the inbox'),
         work: z
-          .object({ channel: Channel, tasks: z.array(z.object({ key: z.string(), text: Text, needs: z.array(z.string()).optional() })).min(1).max(20) })
+          .object({
+            channel: Channel.optional().describe("leave it out: the work goes in the team queue the new seat can work in (eng/queue). A channel it can't read, post, and claim tasks in is refused"),
+            tasks: z.array(z.object({ key: z.string(), text: Text, needs: z.array(z.string()).optional() })).min(1).max(20),
+          })
           .optional()
-          .describe("the work for the new seat, made now and waiting on the hire, in a channel you may post in (eng/queue); needs names other tasks' keys"),
+          .describe("the work for the new seat, made now and waiting on the hire; needs names other tasks' keys"),
         handoff: Id.optional(),
       }),
       replay: 'unsafe',
       approval: 'never',
       run: (input) =>
         answer(async () => {
+          // Hiring is the operator's (§5.8): any other seat hands it the plan, with what the hire is for.
+          const me = seat()
+          if (!me || me.role !== 'operator') throw new Error(HIRING_IS_OPS)
           const asked = 'org/seats/' + input.key
           const exists = await board().docs.at(asked).then(() => true, () => false)
           if (exists) throw new Error(asked + ' exists: that seat is hired already; assign the work to worker:workbus-app+' + input.key)
+          // The template first: what the new seat may do decides where its work can go, before anything is proposed.
+          const template = (await board().docs.at('org/templates/' + input.template).catch(() => null)) as { body: string } | null
+          if (!template) throw new Error('no template org/templates/' + input.template + ': the templates are the docs in org/templates')
+          const fence = /(\`\`\`json#seat@\d+[^\n]*\n)([\s\S]*?)(\n\`\`\`)/
+          const found = fence.exec(template.body)
+          if (!found) throw new Error('org/templates/' + input.template + ' has no seat block')
+          const block = JSON.parse(found[2]!) as Record<string, any>
+          const channel = input.work ? await workChannel(input.template, block.can, input.work.channel, me) : null
           // One open hire per seat, and per role: a second request reuses the open one, whatever key it was given.
           let proposal = (await openProposal('org/seats', 'new:' + asked)) ?? (await openHire(input.template))
           const reused = proposal !== null
@@ -425,12 +471,6 @@ export function boardTools(board: () => SeatBoard, options: BoardToolsOptions): 
             }
             path = 'org/seats/' + key
             if (key !== input.key) picked = { asked: input.key, key, why: input.key + ' was a seat before (its actor and handle stay its own), so this hire is ' + key }
-            const template = (await board().docs.at('org/templates/' + input.template).catch(() => null)) as { body: string } | null
-            if (!template) throw new Error('no template org/templates/' + input.template + ': the templates are the docs in org/templates')
-            const fence = /(\`\`\`json#seat@\d+[^\n]*\n)([\s\S]*?)(\n\`\`\`)/
-            const found = fence.exec(template.body)
-            if (!found) throw new Error('org/templates/' + input.template + ' has no seat block')
-            const block = JSON.parse(found[2]!) as Record<string, any>
             const ceiling = block.budget?.month
             if (input.budget !== undefined && typeof ceiling === 'number' && input.budget > ceiling)
               throw new Error("a hire's budget is the template's ($" + ceiling + ') or less; propose at $' + ceiling + ' and say in the note why it needs more')
@@ -440,6 +480,7 @@ export function boardTools(board: () => SeatBoard, options: BoardToolsOptions): 
               .replace(fence, (_all, open: string, _old: string, close: string) => open + JSON.stringify(ordered, null, 2) + close)
               .replace(/^# .*$/m, '# ' + input.name)
               .replace(/\{\{name\}\}/g, input.name)
+              .replace(/\{\{key\}\}/g, key)
               .replace(/\n## Hiring from this template[\s\S]*$/, '\n')
             const made = (await board().docs.create({ channel: 'org/seats', slug: key, body, propose: true, ...(input.note ? { note: input.note } : {}) })) as { proposal: { id: string } }
             // The proposal is part of the request it came from: labeled after, as a proposal's task can't be labeled by its write.
@@ -449,27 +490,28 @@ export function boardTools(board: () => SeatBoard, options: BoardToolsOptions): 
           const actor = 'worker:workbus-app+' + path.slice('org/seats/'.length)
           // The work waits on the hire: for the new seat, needing the proposal. Made once: work already waiting on it stays as it is.
           let tasks: string[] = []
-          if (input.work) {
+          if (input.work && channel) {
             const { tasks: waiting } = (await board().tasks.list({ needs: proposal, state: 'open', limit: 50 })) as { tasks: { message: { id: string } }[] }
             tasks = waiting.map((one) => one.message.id)
             if (tasks.length === 0) {
               const work = input.work.tasks
               try {
                 const made = (await stamped((labels) => board().tasks.createMany(
-                  input.work!.channel,
+                  channel,
                   work.map((t: { key: string; text: string; needs?: string[] }) => ({ key: t.key, text: t.text, for: actor, labels: { ...labels, ...(input.handoff ? { [HANDOFF]: input.handoff } : {}) }, needs: [proposal, ...(t.needs ?? []).map((need) => (work.some((o: { key: string }) => o.key === need) ? { key: need } : need))] })),
                 ))) as { tasks: { id: string }[] }
                 tasks = made.tasks.map((one) => one.id)
               } catch (error) {
-                // A hire with no work to wait on it isn't what was asked: a proposal made now is withdrawn, and the error says why.
-                if (!reused) await board().tasks.cancel(proposal, "Withdrawn: its work couldn't be made (" + (error instanceof Error ? error.message : String(error)) + ').').catch(() => undefined)
-                throw new Error("the work couldn't be made in " + input.work.channel + ': ' + (error instanceof Error ? error.message : String(error)) + (reused ? '' : '; the hire proposal was withdrawn too. Put the work in a channel you may post in, such as eng/queue, and call hire_propose again.'))
+                // A hire with no work to wait on it isn't what was asked: a proposal made now is withdrawn (by its proposer, never
+                // the principal's decline: the watchdog tells them apart), and the error says why.
+                if (!reused) await board().tasks.cancel(proposal, WITHDRAWN + ' by @' + me.handle + ", its proposer: its work couldn't be made (" + (error instanceof Error ? error.message : String(error)) + ').').catch(() => undefined)
+                throw new Error("the work couldn't be made in " + channel + ': ' + (error instanceof Error ? error.message : String(error)) + (reused ? '' : '; the hire proposal was withdrawn too. Call hire_propose again with the work where you and the new seat can both work (leave work.channel out for its team queue).'))
               }
             }
           }
-          const result = { proposal, path, reused, tasks, waitingFor: actor, ...(picked ? { picked } : {}), ...(reused ? { note: 'An open hire proposal, #' + proposal + ', for ' + path + ' was reused: nothing new was proposed.' } : {}) }
+          const result = { proposal, path, reused, tasks, ...(channel ? { channel } : {}), waitingFor: actor, ...(picked ? { picked } : {}), ...(reused ? { note: 'An open hire proposal, #' + proposal + ', for ' + path + ' was reused: nothing new was proposed.' } : {}) }
           if (!input.handoff) return result
-          const said = 'Turned into a hire proposal, #' + proposal + ' (' + path + ')' + (tasks.length ? ', and ' + tasks.map((id) => '#' + id).join(', ') + ', waiting on it, for ' + actor : '') + '.'
+          const said = 'Turned into a hire proposal, #' + proposal + ' (' + path + ')' + (tasks.length ? ', and ' + tasks.map((id) => '#' + id).join(', ') + ' in ' + channel + ', waiting on it, for ' + actor : '') + '.'
           return { ...result, handoff: { id: input.handoff, state: await closeHandoff(input.handoff, said) } }
         }),
     },

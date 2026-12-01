@@ -3,7 +3,7 @@
 // tasks, proposals, hires, holds, replies): the board's events carrying it, in time order, each in
 // plain words with its state now and a link; and the runs the seats made in its threads, with cost.
 import type { Message } from '@/data'
-import { describe } from '@/task/proposal'
+import { describe, withdrawn } from '@/task/proposal'
 import { holdLabel, proposalOf } from '@/task/model'
 
 export const REQUEST_LABEL = 'org.request'
@@ -64,7 +64,8 @@ export function entryOf(event: BoardEvent, name: (actor: string) => string): Ent
     case 'task.unblocked':
       return { ...at, kind: 'answered', text: whoName + ' ' + (event.payload?.decision ?? 'unblocked') + ' ' + ref + (event.payload?.note ? ': ' + short(String(event.payload.note)) : '') }
     case 'task.canceled':
-      return { ...at, kind: 'canceled', text: ref + (message && proposalOf(message) ? ' declined' : ' canceled') + (event.payload?.reason ? ': ' + short(String(event.payload.reason)) : '') }
+      // A proposal a seat canceled was withdrawn by its proposer; only a person's cancel is a decline.
+      return { ...at, kind: 'canceled', text: ref + (message && proposalOf(message) ? (withdrawn(event.payload?.reason) || (who ?? '').startsWith('worker:') ? ' withdrawn' : ' declined') : ' canceled') + (event.payload?.reason ? ': ' + short(String(event.payload.reason)) : '') }
     case 'task.expired':
       return { ...at, kind: 'lapsed', text: ref + "'s claim lapsed; it's ready again" }
     case 'task.assigned':

@@ -13,6 +13,8 @@ export type SeatRef = {
   name: string
   handle: string
   avatar?: string
+  /** Its seat doc's role (operator, advisor, engineer, writer): hiring is the operator's alone. */
+  role?: string
   team: string
   /** The seat doc's can: the narrowing its Board gets. It never widens. */
   can: Record<string, string | readonly string[]> | string

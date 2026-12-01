@@ -8,7 +8,7 @@ import { useLiveQuery } from '@tanstack/react-db'
 import { useHotkey } from '@tanstack/react-hotkeys'
 import { ApprovalCard, Button, toast } from '@/components/system'
 import { useBus, type Message } from '@/data'
-import { describe, type Preview, type Proposal } from '@/task/proposal'
+import { describe, withdrawn, type Preview, type Proposal } from '@/task/proposal'
 import { isTask, proposalOf, stateOf } from '@/task/model'
 import { refreshSeats } from '@/seats/use-seats'
 
@@ -113,7 +113,7 @@ export function ProposalCard({ root }: { root: Message }) {
   if (state === 'canceled' || state === 'failed')
     return (
       <div data-testid="proposal-declined" className="mx-6 mb-3 rounded-md border border-line bg-surface px-4 py-3 text-[13px] text-muted-foreground">
-        Declined: {proposal.title}. {root.task?.reason ? '“' + root.task.reason + '”' : ''}
+        {withdrawn(root.task?.reason) ? 'Withdrawn by its proposer' : 'Declined'}: {proposal.title}. {root.task?.reason ? '“' + root.task.reason + '”' : ''}
       </div>
     )
   return (

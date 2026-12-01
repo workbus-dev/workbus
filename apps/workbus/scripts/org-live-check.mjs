@@ -471,16 +471,20 @@ if (pick.has('sequence')) {
   const reported = await until(async () => (await board('GET', '/messages/' + handoff.id)).replies.find((message) => message.by.actor === OP && Date.parse(message.createdAt) >= doneAt), 120000)
   check(Boolean(reported && /^Done: the work this handed off is finished/.test(reported.text) && reported.text.includes('#' + done?.[0]?.id)), "and op says the work is done, in the handoff's thread, once", reported?.text)
   // Declined: a second hire, dropped by the principal.
-  await board('POST', '/messages', { channel: 'dm/op', text: 'We need a QA engineer (a new seat) to write a one-page test plan for budgets and pauses as a doc in docs/notes. Hire one for it.' })
+  const qa = (await board('POST', '/messages', { channel: 'dm/op', text: 'We need a QA engineer (a new seat) to write a one-page test plan for budgets and pauses as a doc in docs/notes. Hire one for it.' })).message
   const second = await until(async () => (await openProposals()).find((message) => message.id !== first.id) ?? null, 120000)
   check(Boolean(second), 'a second hire is proposed', second && { id: second.id, path: second.labels['board.doc.proposal'] })
   const waits = second ? (await board('GET', '/tasks?needs=' + second.id + '&state=open&limit=50')).tasks.map((entry) => entry.message.id) : []
   if (second) await board('POST', '/tasks/' + second.id + '/cancel', { reason: 'Not now: no QA hire this month.' })
   const stopped = await until(async () => { if (!waits.length) return true; const states = await Promise.all(waits.map(async (id) => (await board('GET', '/messages/' + id)).message.task.state)); return states.every((state) => state === 'canceled') ? states : null }, 30000)
   check(waits.length > 0 && Boolean(stopped), "declining it cancels the work that waited on it", { waits, stopped })
-  const asked = await until(async () => (await status('op')).wakes.find((wake) => wake.id.startsWith('notice:declined:') && wake.thread === second?.id && wake.state === 'done'), 90000)
-  const reply = second ? (await board('GET', '/messages/' + second.id)).replies.find((message) => message.by.actor === OP) : null
-  check(Boolean(asked && reply), 'and op hears of it once and asks how to proceed', { notice: asked?.id, reply: reply?.text })
+  // In the thread the principal asked in (dm/op, where op may post), not the proposal's.
+  const declinedAt = Date.now()
+  const asked = await until(async () => (await status('op')).wakes.find((wake) => wake.id.startsWith('notice:declined:') && wake.thread === qa.id && wake.state === 'done'), 90000)
+  const me = (await board('GET', '/me')).actor
+  // Its answer to the notice: after the decline, saying so (its first reply, about the proposal, may land after the decline too).
+  const reply = await until(async () => (await board('GET', '/messages/' + qa.id)).replies.find((message) => message.by.actor === OP && Date.parse(message.createdAt) >= declinedAt && /declin/i.test(message.text)), 60000)
+  check(Boolean(asked && reply && reply.text.includes('@[' + me + ']')), "and op hears of it once and asks the principal how to proceed, in their request's thread, mentioning them", { notice: asked?.id, reply: reply?.text })
 }
 
 // Letting a seat go (design/workbus.md §5.7), on the dev stack: a seat made from the engineer template
@@ -491,7 +495,7 @@ if (pick.has('sequence')) {
 if (pick.has('letgo')) {
   const key = 'lg' + Math.random().toString(36).slice(2, 6)
   const template = (await board('GET', '/docs?path=org/templates/engineer')).body
-  const body = template.replace(/^# .*$/m, '# Lee').replace(/"role": "engineer",/, '"role": "engineer",\n  "name": "Lee",\n  "handle": "' + key + '",').replace(/\{\{name\}\}/g, 'Lee').replace(/\n## Hiring from this template[\s\S]*$/, '\n')
+  const body = template.replace(/^# .*$/m, '# Lee').replace(/"role": "engineer",/, '"role": "engineer",\n  "name": "Lee",\n  "handle": "' + key + '",').replace(/\{\{name\}\}/g, 'Lee').replace(/\{\{key\}\}/g, key).replace(/\n## Hiring from this template[\s\S]*$/, '\n')
   const doc = (await board('POST', '/docs', { channel: 'org/seats', slug: key, body })).message
   const introduced = await until(async () => (await seat({ seat: key, call: 'status' })).wakes?.find((wake) => wake.id === 'intro' && wake.state === 'done'), 120000)
   check(Boolean(introduced), 'a seat made from the engineer template is provisioned, and its introduction runs', introduced)

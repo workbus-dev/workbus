@@ -11,10 +11,11 @@ import { getAgentByName } from 'agents'
 
 import { PiHarnessAdapter, sessionName } from '../harness/pi.ts'
 import type { Outcome, RequestHint, SeatRef, ToolAnswer, ToolTier, Turn } from '../harness/types.ts'
-import type { SeatRuntime } from '../org/rules.ts'
+import { canWork, workable, type SeatRuntime } from '../org/rules.ts'
 import { record, runOf, Totals, type Run } from '../telemetry/index.ts'
 import { bus } from '../bus.ts'
-import { BRIEFS, seatBoard } from '../org/reconcile.ts'
+import { BRIEFS, readOrg, seatBoard } from '../org/reconcile.ts'
+import { askedOf } from './asker.ts'
 import { budgetStep, budgetText, monthName, nextPeriod, periodOf, usd, type BudgetKind, type BudgetTasks } from './budget.ts'
 import { RUNNING_UNHELD, WAKES_DDL, takesNoTurn } from './queue.ts'
 import { REQUEST, requestOf } from './request.ts'
@@ -22,7 +23,7 @@ import { OPERATOR, type Raised } from './watch.ts'
 import { render } from './turn.ts'
 
 /** Which code this Seat runs, in its status(): after a deploy, a check waits until the Seats answer with this. Bump it with each change a check depends on. */
-export const SEAT_CODE = 'no-turn-for-deletes-2026-11-24.1'
+export const SEAT_CODE = 'hiring-path-2026-11-30.1'
 
 export type SeatState = 'active' | 'working' | 'waiting' | 'paused' | 'over_budget' | 'retired'
 
@@ -86,6 +87,7 @@ export function seatRef(runtime: SeatRuntime): SeatRef {
     name: runtime.name,
     handle: runtime.handle,
     ...(runtime.avatar ? { avatar: runtime.avatar } : {}),
+    ...(runtime.role ? { role: runtime.role } : {}),
     team: runtime.team ?? '',
     can: runtime.can,
     tools: runtime.tools as ToolTier[],
@@ -117,6 +119,8 @@ export class Seat extends DurableObject<Env> {
       this.sql.exec('create index if not exists wakes_state on wakes (state, at)')
       this.sql.exec('create table if not exists holds (task text primary key, thread text not null, operation text, state text not null, at integer not null)')
       this.sql.exec('create table if not exists budget_tasks (task text primary key, period text not null, kind text not null, open integer not null, at integer not null)')
+      // What it held for the principal about a task it was given and can't work (#cantWork): about is that task.
+      this.sql.exec('create table if not exists asks (task text primary key, about text not null, open integer not null, at integer not null)')
       // Every thread it has run a session in: letting it go (§5.7) retires each.
       this.sql.exec('create table if not exists sessions (thread text primary key, at integer not null)')
       this.sql.exec('insert or ignore into sessions (thread, at) select distinct thread, max(at) from wakes group by thread')
@@ -191,6 +195,12 @@ export class Seat extends DurableObject<Env> {
     if (budgetTask) {
       if (answer && budgetTask.open) await this.#answered(budgetTask.task, budgetTask.kind, answer.approved)
       return { queued: false, thread: budgetTask.task }
+    }
+    // So is what it held about a task it can't work: an answer ends it, and the remade task wakes it by itself.
+    const ask = this.#one<{ task: string; open: number }>('select task, open from asks where task = ?', answer?.task ?? threadOf(event) ?? '')
+    if (ask) {
+      if (answer && ask.open) await this.#heard(ask.task, answer)
+      return { queued: false, thread: ask.task }
     }
     const hold = answer ? this.#one<{ thread: string; state: string }>('select thread, state from holds where task = ?', answer.task) : undefined
     let thread: string | null
@@ -267,10 +277,12 @@ export class Seat extends DurableObject<Env> {
    * The watchdog raising something with the operator (watch.ts): one wake-up in the thread it's about,
    * once per id, with the facts. The operator decides: retry, reassign, or ask the principal.
    */
-  async notice(notice: { id: string; thread: string; text: string }): Promise<{ queued: boolean }> {
+  async notice(notice: { id: string; thread: string; text: string; then?: string }): Promise<{ queued: boolean }> {
     const text = [
       'The watchdog raised this: ' + notice.text,
-      'Decide what it needs, in this thread: retry it (task_reopen, or leave a freed task ready for its seat), reassign it (task_assign), or ask the principal (mention them) if only they can decide. Say what you decided in one short reply. If it needs nothing, stop without posting.',
+      // A raise that knows what's to be done says so (a hire declined or withdrawn: tell the principal where they asked).
+      notice.then ??
+        'Decide what it needs, in this thread: retry it (task_reopen, or leave a freed task ready for its seat), reassign it (task_assign), or ask the principal (mention them) if only they can decide. Say what you decided in one short reply. If it needs nothing, stop without posting.',
     ].join('\n')
     const result = this.sql.exec("insert or ignore into wakes (id, thread, task, input, state, at) values (?, ?, ?, ?, 'queued', ?)", 'notice:' + notice.id, notice.thread, notice.thread, JSON.stringify({ type: 'turn', parts: [{ type: 'text', text }] } satisfies Turn), Date.now())
     if (result.rowsWritten > 0) await this.pump()
@@ -329,10 +341,12 @@ export class Seat extends DurableObject<Env> {
     const open = [
       ...this.sql.exec<{ task: string }>("select task from holds where state = 'held'").toArray().map((row) => row.task),
       ...this.sql.exec<{ task: string }>('select task from budget_tasks where open = 1').toArray().map((row) => row.task),
+      ...this.sql.exec<{ task: string }>('select task from asks where open = 1').toArray().map((row) => row.task),
     ]
     for (const task of open) await app.tasks.cancel(task, 'The seat that held this, @' + key + ', was let go.').catch(() => undefined)
     this.sql.exec("update holds set state = 'closed' where state = 'held'")
     this.sql.exec('update budget_tasks set open = 0')
+    this.sql.exec('update asks set open = 0')
     this.ctx.storage.kv.put('tornDown', { at: new Date().toISOString(), sessions, threads: threads.size })
     await this.ctx.storage.deleteAlarm()
     return { sessions }
@@ -344,12 +358,51 @@ export class Seat extends DurableObject<Env> {
       const actor = 'worker:workbus-app+' + runtime.key
       const { tasks } = (await bus().tasks.list({ for: actor, state: 'ready', limit: 50 })) as { tasks: { message: any }[] }
       for (const { message } of tasks) {
+        // The app lists what the seat may not see: a task where it can't read or claim would wake it only to "message not found".
+        if (!canWork(runtime.can, String(message.channel))) {
+          await this.#cantWork(runtime, message).catch((error: unknown) => console.warn('seat ' + runtime.key + ': saying it can\'t work #' + message.id, error))
+          continue
+        }
         const event: Delivered = { cursor: 'adopt-' + message.id, type: 'task.ready', createdAt: new Date().toISOString(), message }
         const input: Turn = { type: 'turn', parts: [{ type: 'text', text: render(event, ['assigned'], String(message.id)) }] }
         this.sql.exec("insert or ignore into wakes (id, thread, task, input, state, at) values (?, ?, ?, ?, 'queued', ?)", 'adopt:' + message.id, String(message.id), String(message.id), JSON.stringify(input), Date.now() + 1)
       }
     } catch (error) {
       console.warn('seat ' + runtime.key + ': taking up its ready tasks', error)
+    }
+  }
+
+  /**
+   * A task given to this seat where it can't read or claim it (a hire's work made in a channel its
+   * doc's can doesn't reach): said once, by code, in its DM with the principal, as a task held for
+   * them (a decision), so their inbox shows it, naming the task and where the seat can work. A turn
+   * would only meet "message not found", and a mention of another seat would wake no one.
+   */
+  async #cantWork(runtime: SeatRuntime, task: { id: string; channel: string; labels?: Record<string, string> }): Promise<void> {
+    const request = task.labels?.[REQUEST] ?? null
+    const seats = request ? (await readOrg(bus())).filter((doc) => doc.channel === 'org/seats').map((doc) => doc.slug) : []
+    const principal = request ? ((await askedOf(bus(), request, seats))?.principal ?? null) : null
+    const where = workable(runtime.can)
+    const there = where.length ? ' (I work in ' + where.join(' and ') + ')' : ''
+    const text = (principal ? '@[' + principal + '] ' : '') + 'I was given #' + task.id + ' in ' + task.channel + ", but I can't read or claim tasks there" + there + '. It needs to be made again for me, worker:workbus-app+' + runtime.key + ', in a channel I can work in, or given to another seat. Until then I can\'t start it.'
+    const tasks = seatBoard(bus(), runtime).tasks
+    const made = (await tasks.create({ channel: 'dm/' + runtime.key, text, id: 'cant-work-' + runtime.key + '-' + task.id, ...(request ? { labels: { [REQUEST]: request } } : {}) })) as { task: { id: string } }
+    const id = String(made.task.id)
+    this.sql.exec('insert or ignore into asks (task, about, open, at) values (?, ?, 1, ?)', id, task.id, Date.now())
+    await tasks.block(id, runtime.name + ' (@' + runtime.handle + ') was given #' + task.id + ' in ' + task.channel + ", which it can't read or claim" + (where.length ? ' (it works in ' + where.join(' and ') + ')' : '') + ': it needs to be made again where it can work, or given to another seat.', 'decision').catch((error: unknown) => {
+      if (!/already|task_blocked|blocked/.test(String(error))) throw error
+    })
+  }
+
+  /** The principal answered what it held about a task it can't work: ended with their note, and no turn. */
+  async #heard(task: string, answer: { approved: boolean; note?: string }): Promise<void> {
+    const runtime = this.runtime
+    if (!runtime) return
+    try {
+      await seatBoard(bus(), runtime).tasks.complete(task, (answer.approved ? 'Noted by the principal' : 'Dismissed by the principal') + (answer.note ? ': ' + answer.note : '.'))
+      this.sql.exec('update asks set open = 0 where task = ?', task)
+    } catch (error) {
+      console.error('seat ' + runtime.key + ': ending #' + task, error)
     }
   }
 
