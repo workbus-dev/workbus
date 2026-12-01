@@ -23,7 +23,7 @@ import { OPERATOR, type Raised } from './watch.ts'
 import { render } from './turn.ts'
 
 /** Which code this Seat runs, in its status(): after a deploy, a check waits until the Seats answer with this. Bump it with each change a check depends on. */
-export const SEAT_CODE = 'watchdog-quiet-2026-12-01.1'
+export const SEAT_CODE = 'budget-rehold-2026-12-01.1'
 
 export type SeatState = 'active' | 'working' | 'waiting' | 'paused' | 'over_budget' | 'retired'
 
@@ -464,14 +464,19 @@ export class Seat extends DurableObject<Env> {
       const stale = this.#one<{ period: string }>('select period from budget_tasks where open = 1 and period != ? order by at limit 1', period)
       const at = stale?.period ?? period
       const held: BudgetTasks = { period: at }
-      for (const row of this.sql.exec<{ task: string; kind: BudgetKind; open: number }>('select task, kind, open from budget_tasks where period = ?', at).toArray()) held[row.kind] = { task: row.task, open: row.open === 1 }
+      // The newest of each kind: a raised budget may hold a kind again in a period (budget.ts).
+      for (const row of this.sql.exec<{ task: string; kind: BudgetKind; open: number; at: number }>('select task, kind, open, at from budget_tasks where period = ? order by at, rowid', at).toArray()) held[row.kind] = { task: row.task, open: row.open === 1, at: row.at }
       const spend = this.totals.spend(runtime.key, period).cost
       const step = budgetStep(spend, runtime.budget, held, period)
       if (!step) return
       try {
         if ('close' in step) {
           const task = held[step.close]!.task
-          const note = step.why === 'period' ? 'A new period started, and ' + runtime.name + "'s budget with it." : runtime.name + "'s budget was raised to " + usd(runtime.budget.month ?? 0) + ', and it runs again.'
+          const amount = runtime.budget.month === null ? 'no longer limited' : usd(runtime.budget.month)
+          const note =
+            step.why === 'period' ? 'A new period started, and ' + runtime.name + "'s budget with it."
+            : step.why === 'changed' ? runtime.name + "'s budget is " + amount + ' now: this alert was for the budget before it was raised.'
+            : runtime.name + "'s budget was raised to " + amount + ', and it runs again.'
           const tasks = seatBoard(bus(), runtime).tasks
           // Held for the principal still: the seat lifts its own hold, then ends the task with why.
           await tasks.unblock(task).catch(() => undefined)
@@ -484,7 +489,9 @@ export class Seat extends DurableObject<Env> {
           // Part of the request whose work spent the budget: the newest that ran.
           const last = this.#one<{ request: string }>("select request from wakes where request is not null and request != 'null' and started is not null order by started desc limit 1")
           const request = last ? (JSON.parse(last.request) as RequestHint | null)?.id : undefined
-          const made = await tasks.create({ channel: 'dm/' + runtime.key, text: words.text, id: 'budget-' + runtime.key + '-' + period + '-' + step.hold, ...(request ? { labels: { [REQUEST]: request } } : {}) })
+          // A client ID per hold: the first of a kind in a period keeps its old one, a second (after a raise) gets -2.
+          const before = this.#one<{ n: number }>('select count(*) as n from budget_tasks where period = ? and kind = ?', period, step.hold)?.n ?? 0
+          const made = await tasks.create({ channel: 'dm/' + runtime.key, text: words.text, id: 'budget-' + runtime.key + '-' + period + '-' + step.hold + (before ? '-' + (before + 1) : ''), ...(request ? { labels: { [REQUEST]: request } } : {}) })
           const task = String(made.task.id)
           await tasks.block(task, words.reason, 'budget').catch((error: unknown) => {
             // Made by an earlier try and held already: that's what this step wanted.

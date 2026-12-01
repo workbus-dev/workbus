@@ -1,12 +1,14 @@
 // A seat's budget (design/workbus.md §5.6), as pure decisions the Seat acts on: when its spend this
 // period crosses alert × month it holds one task for the principal (kind budget), once per period;
 // at the limit it stops starting runs (over_budget) and holds another, which a raised budget or a
-// new period closes. Kept apart from the Durable Object so scripts/seat-check.ts runs it in node.
+// new period closes. A budget changed after a raise closed its limit starts over: the alert from
+// before closes, and the alert and the limit are held again as the new budget calls for. Kept apart from the Durable Object so scripts/seat-check.ts runs it in node.
 
 export type BudgetKind = 'alert' | 'limit'
-/** The budget tasks a seat holds in one period, by kind, and whether each is still open. */
-export type BudgetTasks = { period: string; alert?: { task: string; open: boolean }; limit?: { task: string; open: boolean } }
-export type BudgetStep = { hold: BudgetKind } | { close: BudgetKind; why: string } | null
+/** The newest budget task of each kind a seat holds in one period, whether it's still open, and when it was made. */
+export type BudgetTasks = { period: string; alert?: { task: string; open: boolean; at?: number }; limit?: { task: string; open: boolean; at?: number } }
+/** why: 'period' (a new one began), 'raised' (the limit: spend is under the budget now), 'changed' (an alert from before a raise). */
+export type BudgetStep = { hold: BudgetKind } | { close: BudgetKind; why: 'period' | 'raised' | 'changed' } | null
 
 /** The calendar month, in UTC, a time falls in: the budget period (telemetry/totals.ts's periodOf). */
 export const periodOf = (at: number) => new Date(at).toISOString().slice(0, 7)
@@ -22,15 +24,20 @@ export const usd = (cost: number) => '$' + (cost < 1 ? cost.toFixed(4).replace(/
 /**
  * What to do now, one step at a time (the Seat asks again after each): close a limit task the
  * budget no longer calls for, hold the limit task at the limit, or the alert task past the alert.
- * Each kind is held at most once per period; a new period starts with none.
+ * A new period starts with none. Within one, a limit task a raise closed starts the budget over:
+ * an alert from before it closes, and the alert and the limit may each be held once more, for the
+ * budget as it is now (#2009 closed by a raise on 2026-12-01, then nothing held at the next limit).
  */
 export function budgetStep(spend: number, budget: { month: number | null; alert: number }, held: BudgetTasks, period: string): BudgetStep {
   if (held.period !== period) return held.limit?.open ? { close: 'limit', why: 'period' } : held.alert?.open ? { close: 'alert', why: 'period' } : null
   const month = budget.month
   if (held.limit?.open && (month === null || spend < month)) return { close: 'limit', why: 'raised' }
+  // A limit closed by a raise, newer than the alert: that alert was for the budget before.
+  const raisedSince = (task: { at?: number } | undefined) => !task || (held.limit !== undefined && !held.limit.open && (held.limit.at ?? 0) > (task.at ?? 0))
+  if (held.alert?.open && raisedSince(held.alert)) return { close: 'alert', why: 'changed' }
   if (month === null) return null
-  if (spend >= month && !held.limit) return { hold: 'limit' }
-  if (spend >= budget.alert * month && spend < month && !held.alert && !held.limit) return { hold: 'alert' }
+  if (spend >= month && !held.limit?.open) return { hold: 'limit' }
+  if (spend >= budget.alert * month && spend < month && !held.limit?.open && raisedSince(held.alert)) return { hold: 'alert' }
   return null
 }
 
