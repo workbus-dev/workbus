@@ -19,7 +19,7 @@ const EDITOR = template('editor', { 'docs/': ['read', 'post', 'label', 'edit'], 
 const OPERATOR = { key: 'op', name: 'Operator', handle: 'op', role: 'operator', team: 'eng', can: { 'eng/': ['read', 'post', 'react', 'label'], 'ops/': ['read', 'post', 'react', 'label', 'edit'], 'org/': ['read', 'post'], 'docs/plans/': ['read'], 'dm/op/': ['read', 'post'] }, tools: ['board'], prompt: { charter: '' }, revision: '1' }
 const ADVISOR = { ...OPERATOR, key: 'advisor', name: 'Advisor', handle: 'advisor', role: 'advisor', can: { 'org/': ['read', 'post'], 'eng/': ['read'], 'ops/': ['read', 'post', 'label'] } }
 
-function stand(options: { actors: { id: string; handle: string }[]; hidden?: { id: string; handle: string }[]; seats: string[]; open?: { id: string; label: string; text: string }[]; seat?: unknown; refuseWork?: string }) {
+function stand(options: { actors: { id: string; handle: string; name?: string }[]; hidden?: { id: string; handle: string; name?: string }[]; seats: string[]; open?: { id: string; label: string; text: string }[]; seat?: unknown; refuseWork?: string }) {
   const made: { docs: unknown[]; tasks: unknown[]; channels: string[]; canceled: [string, string][] } = { docs: [], tasks: [], channels: [], canceled: [] }
   const board = {
     // As GET /actors answers: hidden actors (#16) only with ?hidden=true.
@@ -206,5 +206,28 @@ const OP_CAN = OPERATOR.can
   assert.equal(posted.length, 2)
   assert.equal(badMention('@[ worker:workbus-app ] hi'), badMention('@[worker:workbus-app] hi'), 'spaces inside the brackets change nothing')
   ok("a post or reply mentioning the app, or no actor, is refused, and nothing is posted")
+}
+{
+  // A name a seat has had, now or before, is refused: op named @datecheck "Dana" on 2026-12-01, the name of @docs, let go and hidden.
+  const { made, hire } = stand({ actors: [{ id: 'worker:workbus-app+op', handle: 'op', name: 'Operator' }], hidden: [{ id: 'worker:workbus-app+docs', handle: 'docs', name: 'Dana' }], seats: [] })
+  const answer = await hire({ template: 'writer', key: 'datecheck', name: 'dana', budget: 0.01, work: unplaced })
+  assert.match(answer.error ?? '', /^dana is the name of @docs, a seat now or before \(a let-go seat keeps its name in the board's history\): choose another name\. Nothing was proposed\.$/)
+  assert.equal(made.docs.length + made.tasks.length, 0, 'nothing proposed or made')
+  // A person's name is theirs to share: only seats' names are taken.
+  const person = stand({ actors: [{ id: 'access:user:abc', handle: 'dana', name: 'Dana' }], seats: [] })
+  assert.equal((await person.hire({ template: 'writer', key: 'datecheck', name: 'Dana', budget: 0.01, work: unplaced })).error, undefined)
+  ok("a seat's name, now or before, is refused for a new hire; a person's isn't")
+}
+{
+  // A task the operator writes starting with its own mention (#1971: "@op Write the results…") loses it; another's stays.
+  const { made, hire } = stand({ actors: [], seats: [] })
+  await hire({ template: 'writer', key: 'writer', name: 'Wren', budget: 0.05, work: { tasks: [
+    { key: 'a', text: '@op Write the results as a short doc in eng.' },
+    { key: 'b', text: '@[worker:workbus-app+op]: check the doc.' },
+    { key: 'c', text: '@writer Read the plan first.' },
+    { key: 'd', text: '@op' },
+  ] } })
+  assert.deepEqual(made.tasks.map((t) => (t as { text: string }).text), ['Write the results as a short doc in eng.', 'check the doc.', '@writer Read the plan first.', '@op'])
+  ok("a task's leading mention of the seat making it is dropped; another's is kept, and a text that's only a mention stays")
 }
 console.log(passed + ' checks passed')

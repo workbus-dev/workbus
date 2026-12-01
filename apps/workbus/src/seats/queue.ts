@@ -19,8 +19,8 @@ export const takesNoTurn = (event: { type: string }, rules: readonly string[]) =
 
 /**
  * A task the seat made becoming ready or claimed is its plan going as planned: through 'owned'
- * alone, no turn (a turn for each cost the operator ten runs that did nothing in the 2026-12-01
- * rerun). It still hears when one ends (completed, failed, canceled), is held, or comes back.
+ * alone, no turn (seven of the operator's fourteen runs in the 2026-12-01 rerun were those, and
+ * did nothing). It still hears when one ends (completed, failed, canceled), is held, or comes back.
  */
 const PROGRESS = new Set(['task.ready', 'task.claimed'])
 

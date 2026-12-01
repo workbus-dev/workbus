@@ -22,7 +22,8 @@ import { Button } from '@/components/system'
 export const Route = createFileRoute('/seats/$key')({ component: SeatPage })
 
 /** USD as the app shows cost: cents under a dollar keep two places, tiny costs show they're tiny. */
-export const usd = (cost: number) => (cost > 0 && cost < 0.01 ? '<$0.01' : '$' + cost.toFixed(2))
+/** Under a dollar to the hundredth of a cent ($0.0116, not $0.01), so a small budget shows when it's passed; a dollar or more in cents. */
+export const usd = (cost: number) => (cost > 0 && cost < 0.0001 ? '<$0.0001' : cost < 1 ? '$' + cost.toFixed(4).replace(/0{1,2}$/, '') : '$' + cost.toFixed(2))
 const seconds = (run: Pick<SeatRun, 'started' | 'ended'>) => Math.max(0, Math.round((Date.parse(run.ended) - Date.parse(run.started)) / 1000))
 const OUTCOME_TONE: Record<string, string> = { answered: 'text-success', ended: 'text-muted-foreground', failed: 'text-danger', aborted: 'text-danger', over_budget: 'text-danger' }
 
