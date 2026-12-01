@@ -493,9 +493,10 @@ Code detects problems; agents decide what to do:
 | a task failed | the operator retries it, reassigns it, or asks |
 | a session made no progress within its limit | the `Seat` aborts it and reports it in the thread |
 | a sync failed (`message.sync_failed`) | the operator hears about it; the principal can replay the inbox |
-| a seat hit its budget | §5.6; the operator hears about it too |
+| a seat hit its budget | §5.6: the principal holds its budget task, and the brief lists it; the operator isn't woken, since only the principal raises a budget |
+| a ready task went unclaimed (15 minutes) | the operator hears about it, unless its seat is paused or over budget: the principal holds that already, and the brief's Waiting says why it waits |
 
-As built: one `Watch` Durable Object for the org, fed by the app's own wake on the whole board (`watchdog`, a tail of everything it can read). It raises each of these to the operator once (by kind and the event or operation), as a wake-up in the thread it concerns with the facts in it; the operator doesn't also hear a failed or expired task through its follows. A Seat stops a running operation that has gone past its limit (15 minutes; not one parked on an approval), records the run as aborted, and says so in the thread. The operator decides what each needs: reopen it, reassign it, or ask the principal. The same Durable Object keeps what the daily brief reports.
+As built: one `Watch` Durable Object for the org, fed by the app's own wake on the whole board (`watchdog`, a tail of everything it can read). It raises each of these to the operator once (by kind and the event or operation), as a wake-up in the thread it concerns with the facts in it; the operator doesn't also hear a failed or expired task through its follows, nor a task it made becoming ready or being claimed (its plan going as planned). A Seat stops a running operation that has gone past its limit (15 minutes; not one parked on an approval), records the run as aborted, and says so in the thread. The operator decides what each needs: reopen it, reassign it, or ask the principal. The same Durable Object keeps what the daily brief reports.
 
 ### 8.7 Visible to everyone
 

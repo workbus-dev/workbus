@@ -16,14 +16,14 @@ import { record, runOf, Totals, type Run } from '../telemetry/index.ts'
 import { bus } from '../bus.ts'
 import { BRIEFS, readOrg, seatBoard } from '../org/reconcile.ts'
 import { askedOf } from './asker.ts'
-import { budgetStep, budgetText, monthName, nextPeriod, periodOf, usd, type BudgetKind, type BudgetTasks } from './budget.ts'
+import { budgetStep, budgetText, nextPeriod, periodOf, usd, type BudgetKind, type BudgetTasks } from './budget.ts'
 import { RUNNING_UNHELD, WAKES_DDL, takesNoTurn } from './queue.ts'
 import { REQUEST, requestOf } from './request.ts'
 import { OPERATOR, type Raised } from './watch.ts'
 import { render } from './turn.ts'
 
 /** Which code this Seat runs, in its status(): after a deploy, a check waits until the Seats answer with this. Bump it with each change a check depends on. */
-export const SEAT_CODE = 'hiring-path-2026-11-30.1'
+export const SEAT_CODE = 'watchdog-quiet-2026-12-01.1'
 
 export type SeatState = 'active' | 'working' | 'waiting' | 'paused' | 'over_budget' | 'retired'
 
@@ -491,9 +491,8 @@ export class Seat extends DurableObject<Env> {
             if (!/already|task_blocked|blocked/.test(String(error))) throw error
           })
           this.sql.exec('insert or replace into budget_tasks (task, period, kind, open, at) values (?, ?, ?, 1, ?)', task, period, step.hold, now)
-          // At the limit the operator hears too (§8.6), once a period, unless it's the operator's own.
-          if (step.hold === 'limit' && runtime.key !== OPERATOR)
-            await watch(this.env).raise({ kind: 'budget', ref: runtime.key + ':' + period, thread: runtime.doc, text: words.text + ' (Its budget task, #' + task + ', is held for the principal in dm/' + runtime.key + '.)' + ' Its wake-ups wait until the principal raises its budget or ' + monthName(period) + ' ends.' }).catch((error: unknown) => console.warn('seat ' + runtime.key + ': raising its budget', error))
+          // The operator isn't woken at the limit (§8.6): only the principal raises a budget, and they
+          // hold this task; the brief lists it. Woken, the operator could only say so again (#2012).
         }
       } catch (error) {
         console.error('seat ' + runtime.key + ': budget step ' + JSON.stringify(step) + ' failed', error)

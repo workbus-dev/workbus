@@ -43,4 +43,15 @@ assert.equal(takesNoTurn({ type: 'doc.edited' }, ['mention']), true, "a doc's ed
 assert.equal(takesNoTurn({ type: 'doc.edited' }, ['docs']), false, 'a doc edited, to a docs rule: a turn')
 assert.equal(takesNoTurn({ type: 'message.posted' }, ['dm']), false, 'a post: a turn')
 assert.equal(takesNoTurn({ type: 'task.canceled' }, ['owned']), false, 'a cancel: a turn')
-console.log('ok: 21 checks passed')
+// A task it made becoming ready or claimed, through owned alone: its plan going as planned, no turn
+// (the operator's ten idle runs in the 2026-12-01 rerun). Its end, a hold, a reopen: a turn. Assigned
+// to it too, or mentioning it: a turn, since that's the seat's own work.
+assert.equal(takesNoTurn({ type: 'task.ready' }, ['owned']), true, 'a task it made, ready: no turn')
+assert.equal(takesNoTurn({ type: 'task.claimed' }, ['owned']), true, 'a task it made, claimed: no turn')
+assert.equal(takesNoTurn({ type: 'task.claimed' }, ['owned-2']), true, 'through a second owned rule: no turn either')
+for (const type of ['task.completed', 'task.failed', 'task.blocked', 'task.reopened', 'task.released'])
+  assert.equal(takesNoTurn({ type }, ['owned']), false, type + ' of a task it made: a turn')
+assert.equal(takesNoTurn({ type: 'task.ready' }, ['owned', 'assigned']), false, 'ready, and assigned to it: a turn')
+assert.equal(takesNoTurn({ type: 'task.ready' }, ['assigned']), false, 'ready for it: a turn')
+assert.equal(takesNoTurn({ type: 'task.ready' }, []), false, 'no rule named: not this rule')
+console.log('ok: 32 checks passed')

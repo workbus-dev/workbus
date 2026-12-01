@@ -51,7 +51,8 @@ export const unclaimed = (message: Pick<TaskMessage, 'task'>) => message.task.st
 /** A proposal (a doc, a hire, a change) waits for the principal to apply it: never a seat's stall. */
 const proposalOf = (message: Pick<TaskMessage, 'labels'>) => message.labels?.['board.doc.proposal'] ?? null
 
-export type Stall = { seat: string | null; serving: string[]; why: string }
+/** held: the seat is paused or over budget, which the principal did or holds already (its budget task): not raised to the operator. */
+export type Stall = { seat: string | null; serving: string[]; why: string; held?: true }
 
 /**
  * Whether a ready task nobody has claimed is a seat's stall, and why it may be one: a task for a
@@ -67,7 +68,8 @@ export function stallOf(message: TaskMessage, seats: SeatView[]): Stall | null {
     const seat = seats.find((one) => one.key === key)
     if (!seat) return { seat: key, serving: [], why: 'There is no seat ' + key + ' (it was let go, or never hired), so no one will claim it: reassign it, or cancel it.' }
     if (!canRead(seat.can, message.channel)) return { seat: key, serving: [], why: '@' + seat.handle + " can't read " + message.channel + ', where it is, so it can\'t claim it: reassign it, or make it again where @' + seat.handle + ' can read.' }
-    if (seat.state === 'paused' || seat.state === 'over_budget' || seat.state === 'retired') return { seat: key, serving: [], why: '@' + seat.handle + ' is ' + seat.state.replace('_', ' ') + ', so it starts nothing.' }
+    if (seat.state === 'paused' || seat.state === 'over_budget') return { seat: key, serving: [], why: '@' + seat.handle + ' is ' + seat.state.replace('_', ' ') + ', so it starts nothing.', held: true }
+    if (seat.state === 'retired') return { seat: key, serving: [], why: '@' + seat.handle + ' is retired, so it starts nothing.' }
     return { seat: key, serving: [], why: '@' + seat.handle + ' (' + seat.state + ') has not claimed it.' }
   }
   const serving = seats.filter((seat) => seat.queues.some((queue) => within(queue, message.channel)))
@@ -161,7 +163,11 @@ export function nextDue(sql: Sql, limit: number): number | null {
   return row?.since === null || row?.since === undefined ? null : row.since + limit
 }
 
-export const mark = (sql: Sql, task: string, raised: 1 | 2) => sql.exec('update ready set raised = ? where task = ?', raised, task)
+/** raised: 1, raised to the operator; 2, no seat's stall; 3, held for the principal (Stall.held), looked at again each sweep. */
+export const mark = (sql: Sql, task: string, raised: 1 | 2 | 3) => sql.exec('update ready set raised = ? where task = ?', raised, task)
+
+/** A sweep looks again at what it found held: the seat may run again since (a budget raised, a pause lifted), and still not claim it. */
+export const reopenHeld = (sql: Sql) => sql.exec('update ready set raised = 0 where raised = 3')
 
 /** When each ready task started waiting, if the clock has it. */
 export const sinceOf = (sql: Sql) => new Map((sql.exec('select task, since from ready').toArray() as Row[]).map((row) => [row.task, row.since]))
