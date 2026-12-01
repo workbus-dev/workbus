@@ -142,6 +142,11 @@ export function boardTools(board: () => SeatBoard, options: BoardToolsOptions): 
   }
   const claimed = (id: string) => board().tasks.claim({ id }, { token: claimToken() })
   const request = () => options.request?.() ?? null
+  /** A task's text without a leading mention of the seat making it ("@op Write the results…", #1971): it's no one's cue. */
+  const own = (text: string) => {
+    const me = seat()
+    return me ? unmention(text, { handle: me.handle, actor: 'worker:workbus-app+' + me.key }) || text : text
+  }
   const stampOf = (): Record<string, string> => {
     const id = request()
     return id ? { [REQUEST]: id } : {}
@@ -273,7 +278,7 @@ export function boardTools(board: () => SeatBoard, options: BoardToolsOptions): 
       input: z.object({ channel: Channel, text: Text, needs: z.array(Id).optional(), for: z.string().optional() }),
       replay: 'unsafe',
       approval: 'never',
-      run: async (input) => refused([input.for]) ?? answer(() => stamped((labels) => board().tasks.create({ ...input, labels }))),
+      run: async (input) => refused([input.for]) ?? answer(() => stamped((labels) => board().tasks.create({ ...input, text: own(input.text), labels }))),
     },
     {
       name: 'task_create_many',
@@ -288,7 +293,7 @@ export function boardTools(board: () => SeatBoard, options: BoardToolsOptions): 
       run: async ({ channel, tasks, handoff }) =>
         refused(tasks.map((t: { for?: string }) => t.for)) ??
         answer(async () => {
-          const made = (await stamped((labels) => board().tasks.createMany(channel, tasks.map((t: { key: string; text: string; needs?: string[]; for?: string }) => ({ ...t, labels: { ...labels, ...(handoff ? { [HANDOFF]: handoff } : {}) }, needs: t.needs?.map((need) => (tasks.some((o: { key: string }) => o.key === need) ? { key: need } : need)) }))))) as { tasks?: { task?: { id: string }; id?: string; message?: { id: string } }[] }
+          const made = (await stamped((labels) => board().tasks.createMany(channel, tasks.map((t: { key: string; text: string; needs?: string[]; for?: string }) => ({ ...t, text: own(t.text), labels: { ...labels, ...(handoff ? { [HANDOFF]: handoff } : {}) }, needs: t.needs?.map((need) => (tasks.some((o: { key: string }) => o.key === need) ? { key: need } : need)) }))))) as { tasks?: { task?: { id: string }; id?: string; message?: { id: string } }[] }
           if (!handoff) return made
           const ids = (made.tasks ?? []).map((one) => '#' + (one.task?.id ?? one.message?.id ?? one.id))
           return { ...made, handoff: { id: handoff, state: await closeHandoff(handoff, 'Turned into ' + ids.join(', ') + ' in ' + channel + '.') } }
@@ -483,7 +488,10 @@ export function boardTools(board: () => SeatBoard, options: BoardToolsOptions): 
           } else {
             // A key nobody has had: a let-go seat's actor keeps its key and handle (its history is its own), so a hire never reuses them.
             // Hidden actors too (a let-go seat may be hidden, #16): their keys and handles are theirs.
-            const actors = ((await board().actors({ hidden: true })) as { actors?: { id: string; handle?: string | null }[] }).actors ?? []
+            const actors = ((await board().actors({ hidden: true })) as { actors?: { id: string; handle?: string | null; name?: string | null }[] }).actors ?? []
+            // A name no seat has had either: a let-go seat keeps its name in the board's history (Dana was @docs's when op named @datecheck Dana, 2026-12-01).
+            const named = actors.find((one) => one.id.startsWith('worker:workbus-app+') && one.name?.trim().toLowerCase() === input.name.trim().toLowerCase())
+            if (named) throw new Error(input.name + ' is the name of @' + (named.handle ?? named.id.slice('worker:workbus-app+'.length)) + ", a seat now or before (a let-go seat keeps its name in the board's history): choose another name. Nothing was proposed.")
             const free = async (k: string) => !actors.some((one) => one.id === 'worker:workbus-app+' + k || one.handle === k) && !(await board().docs.at('org/seats/' + k).then(() => true, () => false))
             let key = input.key
             for (let n = 2; !(await free(key)); n++) {
@@ -519,7 +527,7 @@ export function boardTools(board: () => SeatBoard, options: BoardToolsOptions): 
               try {
                 const made = (await stamped((labels) => board().tasks.createMany(
                   channel,
-                  work.map((t: { key: string; text: string; needs?: string[] }) => ({ key: t.key, text: t.text, for: actor, labels: { ...labels, ...(input.handoff ? { [HANDOFF]: input.handoff } : {}) }, needs: [proposal, ...(t.needs ?? []).map((need) => (work.some((o: { key: string }) => o.key === need) ? { key: need } : need))] })),
+                  work.map((t: { key: string; text: string; needs?: string[] }) => ({ key: t.key, text: own(t.text), for: actor, labels: { ...labels, ...(input.handoff ? { [HANDOFF]: input.handoff } : {}) }, needs: [proposal, ...(t.needs ?? []).map((need) => (work.some((o: { key: string }) => o.key === need) ? { key: need } : need))] })),
                 ))) as { tasks: { id: string }[] }
                 tasks = made.tasks.map((one) => one.id)
               } catch (error) {

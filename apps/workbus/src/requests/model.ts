@@ -37,9 +37,10 @@ export function entryOf(event: BoardEvent, name: (actor: string) => string): Ent
     }
     case 'labels.changed': {
       // Stamped after it was made (a proposal's task is made, then labeled): say it was made, here.
+      // Said as its maker's, as the text says: the label is often the app's (worker:workbus-app), stamping a seat's proposal after.
       if (!message || event.payload?.set?.[REQUEST_LABEL] === undefined || message.re !== null) return null
-      if (message.task && proposalOf(message)) return { ...at, kind: 'proposal', text: name(message.by.actor) + ' proposed: ' + (describe(message)?.title ?? firstLine(message.text)) }
-      if (message.task) return { ...at, kind: 'task', text: name(message.by.actor) + ' made a task in ' + channel + (message.task.for ? ' for ' + name(message.task.for) : '') + ': ' + short(firstLine(message.text)) }
+      if (message.task && proposalOf(message)) return { ...at, actor: message.by.actor, kind: 'proposal', text: name(message.by.actor) + ' proposed: ' + (describe(message)?.title ?? firstLine(message.text)) }
+      if (message.task) return { ...at, actor: message.by.actor, kind: 'task', text: name(message.by.actor) + ' made a task in ' + channel + (message.task.for ? ' for ' + name(message.task.for) : '') + ': ' + short(firstLine(message.text)) }
       return null
     }
     case 'task.created': {
