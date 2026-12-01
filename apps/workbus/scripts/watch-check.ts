@@ -3,7 +3,7 @@
 //   node scripts/watch-check.ts
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
-import { briefText, windowOf, type Fact } from '../src/seats/brief.ts'
+import { briefText, windowOf, type Fact, type RequestBrief } from '../src/seats/brief.ts'
 import { READY_DDL, WAITING_MAX, age, canRead, dueRows, hireOf, mark, nextDue, queuesOf, reconcileReady, reopenHeld, sinceOf, stallOf, stallText, track, untracked, waitingLines, type SeatView, type Sql, type TaskMessage } from '../src/seats/stalls.ts'
 
 let checks = 0
@@ -230,6 +230,44 @@ check('the 2026-11-25 brief: the hire applied and Wren hired at 08:40 on 11-24 a
   assert.ok(!body.includes('Old (@old)'), 'a fact before the window stays out')
   assert.match(body, /## Waiting\n\nOpen tasks older than 1h, oldest first:\n\n- #1880/)
   assert.match(briefText({ date: 'd', until, facts: [], raised: [], seats: [], held: [], waiting: [], older: HOUR }), /## Waiting\n\nNothing has waited more than 1h\./)
+})
+
+check('the brief by request (the 2026-12-01 rerun, #1952): what each did, with what, your approvals, holds, cost; no stray mention', () => {
+  const until = Date.parse('2026-12-01T07:00:04Z')
+  const at = Date.parse('2026-12-01T01:40:00Z')
+  const facts: Fact[] = [
+    { cursor: '1979', kind: 'applied', at, task: '1961', seat: 'datecheck', text: 'Applied the hire Dana (@datecheck), #1961', request: '1952' },
+    { cursor: '1981', kind: 'completed', at, task: '1958', seat: 'op', text: '#1958 in ops/plans ("Plan approved by @[access:user:pat]. Plan doc:…")', request: '1952' },
+    { cursor: '1987', kind: 'completed', at, task: '1965', seat: 'datecheck', text: '#1965 in eng/queue ("Re-check the latest npm version…")', request: '1952' },
+    { cursor: '1996', kind: 'completed', at, task: '1967', seat: 'datecheck', text: '#1967 in eng/queue ("In an isolated sandbox directory…")', request: '1952' },
+    { cursor: '1999', kind: 'completed', at, task: '1700', seat: 'ada', text: '#1700 in eng ("Tidy the notes @[access:user:pat] left, @[worker:workbus-app+op] asked")' },
+    { cursor: '2001', kind: 'let_go', at, task: null, seat: 'writer', text: 'Wren (@writer)' },
+    { cursor: '2002', kind: 'let_go', at, task: null, seat: 'old', text: 'org/seats/old' },
+  ]
+  const requests: RequestBrief[] = [{
+    id: '1952', asker: 'access:user:jared', channel: 'dm/advisor', title: 'Plan a small check for me: look up the latest versions of date-fns, dayjs and luxon',
+    done: [
+      { task: '1958', seat: 'op', uses: [], approvals: [] },
+      { task: '1965', seat: 'datecheck', uses: ['web'], approvals: [] },
+      { task: '1967', seat: 'datecheck', uses: ['sandbox'], approvals: [{ task: '1990', decision: 'approved' }] },
+    ],
+    held: ['2009'], open: ['1971'],
+    bySeat: [{ seat: 'advisor', runs: 2, cost: 0.0051 }, { seat: 'datecheck', runs: 5, cost: 0.0116 }, { seat: 'op', runs: 14, cost: 0.0101 }],
+  }]
+  const names = new Map([['access:user:pat', 'pat'], ['access:user:jared', 'jared']])
+  const body = briefText({ date: '2026-12-01', until, facts, raised: [], seats: [], held: ['#2009, budget: datecheck\'s limit'], waiting: [], older: HOUR, requests, names })
+  assert.match(body, /## Requests\n\n### \[Request #1952\]\(\/requests\/1952\)\n\n"Plan a small check for me: look up the latest versions of date-fns, dayjs and luxon", asked by @\[access:user:jared\] in dm\/advisor\.\n\n- Applied the hire Dana \(@datecheck\), #1961\.\n/)
+  assert.match(body, /- Done: #1958 by op; #1965 by datecheck, with web; #1967 by datecheck, with sandbox \(you approved #1990\)\.\n- Held for you: #2009\.\n- Still open: #1971\.\n- Spent \$0\.0268 over 21 runs: datecheck \$0\.0116 \(5\), op \$0\.0101 \(14\), advisor \$0\.0051 \(2\)\.\n/)
+  // The rest of the day is still said, once: the request's hire and tasks aren't listed again.
+  assert.match(body, /## Done\n\nBesides the requests above, 1 task completed:\n\n- #1700 in eng \("Tidy the notes pat left, @\[worker:workbus-app\+op\] asked"\) \(ada\)\n/, 'a quoted person by handle, a seat as it was')
+  assert.equal(body.split('Applied the hire Dana').length, 2, 'the hire, once')
+  assert.ok(!body.includes('#1965 in eng/queue'), "a request's task isn't listed again under Done")
+  // Only who asked is mentioned: a person quoted in a task's text is written as their handle.
+  assert.deepEqual([...body.matchAll(/@\[(access:[^\]]+)\]/g)].map((match) => match[1]), ['access:user:jared'])
+  assert.match(body, /Let go: Wren \(@writer\), old\./)
+  // Everything done for a request: Done says so.
+  const all = briefText({ date: 'd', until, facts: facts.filter((fact) => fact.task !== '1700'), raised: [], seats: [], held: [], waiting: [], older: HOUR, requests, names })
+  assert.match(all, /## Done\n\nEverything done was for the requests above\.\n/)
 })
 
 console.log('watch-check: ' + checks + ' passed')

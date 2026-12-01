@@ -15,8 +15,11 @@ import { REQUEST } from './request.ts'
 import { askedOf } from './asker.ts'
 import { endOf, hireEnded, type HireEnd } from './hire-ended.ts'
 import type { Delivered } from './seat.ts'
-import { briefText, windowOf, type Fact } from './brief.ts'
+import { briefText, windowOf, type Fact, type RequestBrief } from './brief.ts'
 import { READY_DDL, UNCLAIMED_MS, WAITING_MS, cut, dueRows, hireOf, mark, nextDue, queuesOf, reconcileReady, reopenHeld, seatOfActor, sinceOf, stallOf, stallText, track, untracked, waitingLines, type SeatView, type TaskMessage } from './stalls.ts'
+
+/** What a run's tools say it used, for the brief: the web, the sandbox, running code. */
+const USES: Record<string, string> = { web_fetch: 'web', web_search: 'web', sandbox_exec: 'sandbox', exec: 'code' }
 
 /** The operator's key: it stays op when the operator is renamed (§5.8). */
 export const OPERATOR = 'op'
@@ -35,6 +38,12 @@ export class Watch extends DurableObject<Env> {
     super(ctx, env)
     ctx.blockConcurrencyWhile(async () => {
       this.sql.exec('create table if not exists facts (cursor text primary key, kind text not null, at integer not null, task text, seat text, text text not null)')
+      // The request a fact's task was for (org.request), so the brief groups the day by request: added to the table the first brief made.
+      try {
+        this.sql.exec('alter table facts add column request text')
+      } catch {
+        // there already
+      }
       this.sql.exec('create index if not exists facts_at on facts (at)')
       this.sql.exec('create table if not exists raised (id text primary key, kind text not null, thread text not null, text text not null, at integer not null)')
       // The stall clock (stalls.ts): each ready task nobody has claimed, since when.
@@ -48,7 +57,7 @@ export class Watch extends DurableObject<Env> {
   }
 
   #fact(fact: Fact) {
-    this.sql.exec('insert or ignore into facts (cursor, kind, at, task, seat, text) values (?, ?, ?, ?, ?, ?)', fact.cursor, fact.kind, fact.at, fact.task, fact.seat, fact.text)
+    this.sql.exec('insert or ignore into facts (cursor, kind, at, task, seat, text, request) values (?, ?, ?, ?, ?, ?, ?)', fact.cursor, fact.kind, fact.at, fact.task, fact.seat, fact.text, fact.request ?? null)
   }
 
   /** One event of the board, as the app's watchdog wake delivers it: kept for the brief, raised when it needs the operator. */
@@ -61,6 +70,7 @@ export class Watch extends DurableObject<Env> {
     const task = message ? String(message.re ?? message.id) : event.payload?.id !== undefined ? String(event.payload.id) : null
     const where = message?.channel ? ' in ' + message.channel : ''
     const title = message?.text ? ' ("' + cut(String(message.text).split('\n')[0]!, 80) + '")' : ''
+    const request = message?.labels?.[REQUEST] ? String(message.labels[REQUEST]) : null
     // The event's actor, as the feed gives it: its view ({ id, … }) or its ID.
     const actor = typeof event.actor === 'string' ? event.actor : ((event.actor as { id?: string } | undefined)?.id ?? null)
     const by = seatOfActor(actor)
@@ -78,13 +88,13 @@ export class Watch extends DurableObject<Env> {
         if (message?.labels?.['org.handoff']) await this.#handoffDone(String(message.labels['org.handoff'])).catch((error: unknown) => console.warn('watch: a handoff done', error))
         // A hire proposal applied is the hire, not a task done.
         const hire = message ? hireOf(message) : null
-        if (hire) this.#fact({ cursor: event.cursor, kind: 'applied', at, task, seat: hire.key, text: 'Applied the hire ' + hire.name + ' (@' + hire.handle + '), #' + task })
-        else this.#fact({ cursor: event.cursor, kind: 'completed', at, task, seat: seatOfActor(message?.task?.claim?.actor) ?? seatOfActor(message?.task?.for) ?? by, text: '#' + task + where + title })
+        if (hire) this.#fact({ cursor: event.cursor, kind: 'applied', at, task, seat: hire.key, text: 'Applied the hire ' + hire.name + ' (@' + hire.handle + '), #' + task, request })
+        else this.#fact({ cursor: event.cursor, kind: 'completed', at, task, seat: seatOfActor(message?.task?.claim?.actor) ?? seatOfActor(message?.task?.for) ?? by, text: '#' + task + where + title, request })
         return { raised: false }
       }
       case 'task.failed': {
         const reason = message?.task?.reason ?? event.payload?.reason ?? ''
-        this.#fact({ cursor: event.cursor, kind: 'failed', at, task, seat: by, text: '#' + task + where + title + (reason ? ': ' + cut(String(reason)) : '') })
+        this.#fact({ cursor: event.cursor, kind: 'failed', at, task, seat: by, text: '#' + task + where + title + (reason ? ': ' + cut(String(reason)) : ''), request })
         // The operator failing a task decided it already.
         if (by === OPERATOR || !task) return { raised: false }
         return { raised: await this.raise({ kind: 'failed', ref: event.cursor, thread: task, text: 'Task #' + task + where + title + ' failed' + (actor ? ', by ' + actor : '') + (reason ? ': ' + reason : '') + '.' }) }
@@ -92,7 +102,7 @@ export class Watch extends DurableObject<Env> {
       case 'task.expired': {
         if (!task) return { raised: false }
         const holder = message?.task?.for ? ' It is for ' + message.task.for + '.' : ''
-        this.#fact({ cursor: event.cursor, kind: 'expired', at, task, seat: seatOfActor(message?.task?.for), text: '#' + task + where + title })
+        this.#fact({ cursor: event.cursor, kind: 'expired', at, task, seat: seatOfActor(message?.task?.for), text: '#' + task + where + title, request })
         return { raised: await this.raise({ kind: 'expired', ref: event.cursor, thread: task, text: 'Task #' + task + where + title + ': its claim\'s lease ran out (claim ' + (event.payload?.epoch ?? '?') + '), so the board gave it back; it is ready again.' + holder }) }
       }
       case 'message.sync_failed': {
@@ -161,9 +171,9 @@ export class Watch extends DurableObject<Env> {
     await (app.as as unknown as (profile: string) => typeof app)(OPERATOR).reply(handoff, { text: 'Done: the work this handed off is finished.\n\n' + lines.join('\n'), id: 'handoff-done-' + handoff })
   }
 
-  /** A seat retired (its seat doc gone): kept for the brief. */
-  async letGo(seat: string): Promise<void> {
-    this.#fact({ cursor: 'let-go:' + seat + ':' + Date.now(), kind: 'let_go', at: Date.now(), task: null, seat, text: 'org/seats/' + seat })
+  /** A seat retired (its seat doc gone): kept for the brief, by its name when the Seat says it ("Wren (@writer)"). */
+  async letGo(seat: string, name?: string, handle?: string): Promise<void> {
+    this.#fact({ cursor: 'let-go:' + seat + ':' + Date.now(), kind: 'let_go', at: Date.now(), task: null, seat, text: name ? name + ' (@' + (handle ?? seat) + ')' : 'org/seats/' + seat })
   }
 
   /**
@@ -265,10 +275,14 @@ export class Watch extends DurableObject<Env> {
     // A sweep first: a stall whose time is up is raised now, and the clock knows each ready task's start.
     await this.sweep().catch((error: unknown) => console.warn("watch: the brief's stall sweep", error))
     const seats = await this.#seats(since)
-    const held = await this.#held(seats)
+    const { lines: held, requests: heldFor } = await this.#held(seats)
     const older = Number((this.env as { WATCHDOG_WAITING_MS?: string }).WATCHDOG_WAITING_MS ?? WAITING_MS)
-    const waiting = await this.#waiting(seats.map((seat) => seat.view), older).catch((error: unknown) => (console.warn("watch: the brief's waiting tasks", error), null))
-    return briefText({ date, until, facts, raised, seats, held, waiting, older })
+    const names = await this.#names()
+    const waiting = await this.#waiting(seats.map((seat) => seat.view), older, names).catch((error: unknown) => (console.warn("watch: the brief's waiting tasks", error), null))
+    // The day by request: the requests its facts were for, then those with a task held for the principal.
+    const ids = [...new Set([...facts.flatMap((fact) => (fact.request ? [fact.request] : [])), ...heldFor])].slice(0, 10)
+    const requests = (await Promise.all(ids.map((id) => this.#request(id, facts, seats).catch((error: unknown) => (console.warn('watch: the brief\'s request #' + id, error), null))))).filter((one): one is RequestBrief => one !== null)
+    return briefText({ date, until, facts, raised, seats, held, waiting, older, requests, names })
   }
 
   /** Each seat's state and spend: the day's from its runs, the month's from its totals. */
@@ -296,14 +310,68 @@ export class Watch extends DurableObject<Env> {
     return this.env.SEAT.getByName(key) as unknown as { status(): Promise<any>; spentSince(since: string): Promise<{ runs: number; cost: number }> }
   }
 
+  /** Each actor's handle, people's and seats'. */
+  async #names(): Promise<Map<string, string>> {
+    const names = new Map<string, string>()
+    const { actors } = ((await bus().actors().catch(() => null)) ?? { actors: [] }) as { actors: { id: string; handle?: string }[] }
+    for (const actor of actors) if (actor.handle) names.set(actor.id, actor.handle)
+    return names
+  }
+
+  /**
+   * One request for the brief: who asked and where, its tasks done in the window with what each used
+   * (from the seats' runs) and the approvals the principal answered for it, what's held or open now,
+   * and what all its runs cost. Its tasks are read as the app and as each seat, since what a seat
+   * holds for the principal (an approval, a budget task) is in its DM, which only it and the owners read.
+   */
+  async #request(id: string, facts: Fact[], seats: { key: string; status: any }[]): Promise<RequestBrief> {
+    const app = bus()
+    const keys = seats.map((seat) => seat.key)
+    const as = (key: string) => (app as unknown as { as(key: string): typeof app }).as(key)
+    const [asked, ...lists] = await Promise.all([
+      askedOf(app, id, keys).catch(() => null),
+      ...[app, ...keys.map(as)].map((reader) => Promise.resolve(reader.tasks.list({ label: REQUEST + '=' + id, state: 'all', limit: 100 })).catch(() => ({ tasks: [] }))),
+    ])
+    const tasks = new Map<string, TaskMessage & { task: { answer?: { decision?: string } | null } }>()
+    for (const list of lists as { tasks: { message: any }[] }[]) for (const { message } of list.tasks) tasks.set(String(message.id), message)
+    const threads = [id, ...(asked ? [asked.root] : []), ...tasks.keys()]
+    const runs = (await Promise.all(keys.map((key) => (this.env.SEAT.getByName(key) as unknown as { runsIn(threads: string[]): Promise<{ seat: string; task: string | null; thread: string; cost: number | null; tools: { name: string }[] }[]> }).runsIn(threads).catch(() => [])))).flat()
+    const done = facts
+      .filter((fact) => fact.kind === 'completed' && fact.request === id && fact.task)
+      .map((fact) => {
+        const its = runs.filter((run) => run.task === fact.task || run.thread === fact.task)
+        const uses = [...new Set(its.flatMap((run) => run.tools.map((tool) => USES[tool.name]).filter((use): use is string => !!use)))]
+        const approvals = seats
+          .flatMap((seat) => ((seat.status.holds ?? []) as { task: string; thread: string }[]).filter((hold) => hold.thread === fact.task))
+          .map((hold) => ({ task: hold.task, decision: tasks.get(hold.task)?.task.answer?.decision ?? 'answered' }))
+        return { task: fact.task!, seat: fact.seat, uses, approvals }
+      })
+    const bySeat = new Map<string, { seat: string; runs: number; cost: number }>()
+    for (const run of runs) {
+      const row = bySeat.get(run.seat) ?? { seat: run.seat, runs: 0, cost: 0 }
+      row.runs++
+      row.cost += run.cost ?? 0
+      bySeat.set(run.seat, row)
+    }
+    const state = (message: TaskMessage) => message.task.state
+    const open = [...tasks.values()]
+    return {
+      id,
+      asker: asked?.principal ?? null,
+      channel: asked?.channel ?? null,
+      title: asked?.text ? cut(asked.text.split('\n').find((line) => line.trim()) ?? '', 100) : '',
+      done,
+      held: open.filter((message) => state(message) === 'blocked').map((message) => String(message.id)),
+      open: open.filter((message) => ['waiting', 'ready', 'claimed'].includes(state(message))).map((message) => String(message.id)),
+      bySeat: [...bySeat.values()],
+    }
+  }
+
   /** The brief's Waiting (stalls.ts): open tasks older than older, with who they're for and why they wait. */
-  async #waiting(seats: SeatView[], older: number): Promise<string[]> {
+  async #waiting(seats: SeatView[], older: number, names: Map<string, string>): Promise<string[]> {
     const app = bus()
     const { tasks } = (await app.tasks.list({ state: 'open', limit: 200 })) as { tasks: { message: TaskMessage }[] }
     const open = tasks.map(({ message }) => message)
-    const names = new Map<string, string>()
-    const { actors } = ((await app.actors().catch(() => null)) ?? { actors: [] }) as { actors: { id: string; handle?: string }[] }
-    for (const actor of actors) if (actor.handle) names.set(actor.id, actor.handle)
     // A need that isn't open is done, or will never be (canceled, failed): read the few that matter.
     const ids = new Set(open.map((message) => message.id))
     const needState = new Map<string, string>()
@@ -315,19 +383,21 @@ export class Watch extends DurableObject<Env> {
     return waitingLines({ open, seats, names, since: sinceOf(this.sql), needState, now: Date.now(), older })
   }
 
-  /** What waits on the principal: tasks held (blocked) that the app sees, and each seat's own holds (approvals, budget). */
-  async #held(seats: { key: string; status: any }[]): Promise<string[]> {
+  /** What waits on the principal: tasks held (blocked) that the app sees, and each seat's own holds (approvals, budget); and the requests the tasks it sees are for. */
+  async #held(seats: { key: string; status: any }[]): Promise<{ lines: string[]; requests: string[] }> {
     const out: string[] = []
+    const requests: string[] = []
     const seen = new Set<string>()
     const { tasks } = await bus().tasks.list({ state: 'blocked', limit: 100 })
     for (const { message } of tasks as { message: any }[]) {
       seen.add(String(message.id))
+      if (message.labels?.[REQUEST]) requests.push(String(message.labels[REQUEST]))
       out.push('#' + message.id + ' in ' + message.channel + ', ' + (message.task.blocked?.kind ?? 'held') + ': ' + cut(String(message.task.blocked?.reason ?? message.text).split('\n')[0]!, 120))
     }
     for (const seat of seats) {
       for (const hold of (seat.status.holds ?? []) as { task: string; thread: string; state: string }[]) if (hold.state === 'held' && !seen.has(hold.task)) (seen.add(hold.task), out.push('#' + hold.task + ', approval: ' + seat.key + ' waits to run a step in #' + hold.thread))
       for (const task of (seat.status.budget?.tasks ?? []) as { task: string; kind: string; open: number }[]) if (task.open && !seen.has(task.task)) (seen.add(task.task), out.push('#' + task.task + ', budget: ' + seat.key + "'s " + (task.kind === 'limit' ? 'limit' : 'alert')))
     }
-    return out
+    return { lines: out, requests }
   }
 }

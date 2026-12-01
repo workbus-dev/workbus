@@ -23,7 +23,7 @@ import { OPERATOR, type Raised } from './watch.ts'
 import { render } from './turn.ts'
 
 /** Which code this Seat runs, in its status(): after a deploy, a check waits until the Seats answer with this. Bump it with each change a check depends on. */
-export const SEAT_CODE = 'budget-rehold-2026-12-01.1'
+export const SEAT_CODE = 'brief-requests-2026-12-01.1'
 
 export type SeatState = 'active' | 'working' | 'waiting' | 'paused' | 'over_budget' | 'retired'
 
@@ -42,7 +42,7 @@ const KEEP_MS = 7 * 24 * 60 * 60 * 1000
 /** How long a running operation may go before the Seat stops it (§8.6); WATCHDOG_STALL_MS overrides it. */
 const STALL_MS = 15 * 60 * 1000
 const RAISED_BY_WATCHDOG = new Set(['task.failed', 'task.expired', 'message.sync_failed'])
-const watch = (env: Env) => env.WATCH.getByName('bus') as unknown as { raise(raised: Raised): Promise<boolean>; letGo(seat: string): Promise<void> }
+const watch = (env: Env) => env.WATCH.getByName('bus') as unknown as { raise(raised: Raised): Promise<boolean>; letGo(seat: string, name?: string, handle?: string): Promise<void> }
 
 /** The thread an event is in: its message's root, or the message a task or doc event names. */
 export function threadOf(event: Delivered): string | null {
@@ -153,7 +153,7 @@ export class Seat extends DurableObject<Env> {
     if (!same) {
       if (runtime === null) {
         // Let go: the brief says so.
-        if (this.runtime) await watch(this.env).letGo(this.runtime.key).catch(() => undefined)
+        if (this.runtime) await watch(this.env).letGo(this.runtime.key, this.runtime.name, this.runtime.handle).catch(() => undefined)
         this.ctx.storage.kv.delete('runtime')
       }
       else {
