@@ -40,7 +40,9 @@ export async function boot(app: Board, seatOf: (key: string) => SeatStub): Promi
     }
   }
   const set = await app.setWake(ORG_WAKE, { sink: SINK, rules: { org: { docs: 'org/' } } })
-  await app.setWake(WATCHDOG_WAKE, { sink: SINK, rules: { all: { tail: '' } } })
+  // The watchdog's: everything, and the seat docs made (a tail never brings doc events, so a hire's
+  // doc.created comes by the docs rule).
+  await app.setWake(WATCHDOG_WAKE, { sink: SINK, rules: { all: { tail: '' }, seats: { docs: 'org/seats' } } })
   const pass = await reconcile(app, seatOf)
   return { seeded, found, reconciler: set.created ? 'created' : set.changed ? 'changed' : 'same', pass }
 }

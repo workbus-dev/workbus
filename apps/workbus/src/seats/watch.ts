@@ -1,24 +1,26 @@
 // The watchdog (design/workbus.md §8.6): code notices, agents decide. One Durable Object for the
 // org, fed by the app's own wake on everything it can read ('watchdog', a tail of the whole board).
-// When a claim's lease runs out, a task fails, or a sync fails, it raises it to the operator, once,
-// as a wake-up with the facts; the Seats raise theirs too (a session stopped for making no progress,
-// a seat at its budget). It also keeps what the daily brief reports (ops/briefs/<date>): tasks done
-// and failed, hires and lets-go, and what it raised. The operator decides what to do about each.
+// When a claim's lease runs out, a task fails, a sync fails, or a ready task for a seat (or in a
+// queue a seat serves) goes unclaimed too long, it raises it to the operator, once, as a wake-up
+// with the facts; the Seats raise theirs too (a session stopped for making no progress, a seat at
+// its budget). It also keeps what the daily brief reports (ops/briefs/<date>): tasks done and
+// failed, hires and lets-go, what waits, and what it raised. The operator decides what to do about each.
 import { DurableObject } from 'cloudflare:workers'
 
 import { bus } from '../bus.ts'
 import { readOrg } from '../org/reconcile.ts'
 import type { Delivered } from './seat.ts'
+import { briefText, windowOf, type Fact } from './brief.ts'
+import { READY_DDL, UNCLAIMED_MS, WAITING_MS, cut, dueRows, hireOf, mark, nextDue, queuesOf, reconcileReady, seatOfActor, sinceOf, stallOf, stallText, track, untracked, waitingLines, type SeatView, type TaskMessage } from './stalls.ts'
 
 /** The operator's key: it stays op when the operator is renamed (§5.8). */
 export const OPERATOR = 'op'
 
-export type Raised = { kind: 'expired' | 'failed' | 'sync_failed' | 'stalled' | 'budget' | 'declined'; ref: string; thread: string; text: string }
-type Fact = { cursor: string; kind: string; at: number; task: string | null; seat: string | null; text: string }
+export type Raised = { kind: 'expired' | 'failed' | 'sync_failed' | 'stalled' | 'budget' | 'declined' | 'unclaimed'; ref: string; thread: string; text: string }
 
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000
-const seatOfActor = (actor: string | null | undefined) => (actor && actor.startsWith('worker:workbus-app+') ? actor.slice('worker:workbus-app+'.length) : null)
-const cut = (text: string, max = 200) => (text.length > max ? text.slice(0, max - 1) + '…' : text)
+/** A seat's status as the stall rules read it: its handle, state, can, and the queues its ready rules serve. */
+const seatView = (key: string, status: any): SeatView => ({ key, handle: String(status.runtime?.handle ?? key), state: String(status.state), can: status.runtime?.can ?? {}, queues: queuesOf(status.runtime?.rules) })
 
 export class Watch extends DurableObject<Env> {
   sql = this.ctx.storage.sql
@@ -29,7 +31,14 @@ export class Watch extends DurableObject<Env> {
       this.sql.exec('create table if not exists facts (cursor text primary key, kind text not null, at integer not null, task text, seat text, text text not null)')
       this.sql.exec('create index if not exists facts_at on facts (at)')
       this.sql.exec('create table if not exists raised (id text primary key, kind text not null, thread text not null, text text not null, at integer not null)')
+      // The stall clock (stalls.ts): each ready task nobody has claimed, since when.
+      this.sql.exec(READY_DDL)
     })
+  }
+
+  /** How long a ready task may go unclaimed (stalls.ts); WATCHDOG_UNCLAIMED_MS overrides it. */
+  get #unclaimedMs() {
+    return Number((this.env as { WATCHDOG_UNCLAIMED_MS?: string }).WATCHDOG_UNCLAIMED_MS ?? UNCLAIMED_MS)
   }
 
   #fact(fact: Fact) {
@@ -49,14 +58,22 @@ export class Watch extends DurableObject<Env> {
     // The event's actor, as the feed gives it: its view ({ id, … }) or its ID.
     const actor = typeof event.actor === 'string' ? event.actor : ((event.actor as { id?: string } | undefined)?.id ?? null)
     const by = seatOfActor(actor)
+    // Each task event as it left the task starts or stops its stall clock (stalls.ts); any event may
+    // bring the next sweep of the board's ready tasks forward, at most one per UNCLAIMED_MS.
+    if (event.type.startsWith('task.') && message?.task && !message.re) track(this.sql, message as TaskMessage, at)
+    await this.#arm().catch((error: unknown) => console.warn('watch: arming the stall clock', error))
     // A hire the principal declined (its proposal failed or canceled): the work waiting on it stops, and the operator asks how to proceed.
     const proposal = String(message?.labels?.['board.doc.proposal'] ?? '')
     if ((event.type === 'task.canceled' || event.type === 'task.failed') && task && proposal.startsWith('new:org/seats/') && by !== OPERATOR) return { raised: await this.#declined(task, proposal.slice(4), event) }
     switch (event.type) {
-      case 'task.completed':
+      case 'task.completed': {
         if (message?.labels?.['org.handoff']) await this.#handoffDone(String(message.labels['org.handoff'])).catch((error: unknown) => console.warn('watch: a handoff done', error))
-        this.#fact({ cursor: event.cursor, kind: 'completed', at, task, seat: seatOfActor(message?.task?.claim?.actor) ?? seatOfActor(message?.task?.for) ?? by, text: '#' + task + where + title })
+        // A hire proposal applied is the hire, not a task done.
+        const hire = message ? hireOf(message) : null
+        if (hire) this.#fact({ cursor: event.cursor, kind: 'applied', at, task, seat: hire.key, text: 'Applied the hire ' + hire.name + ' (@' + hire.handle + '), #' + task })
+        else this.#fact({ cursor: event.cursor, kind: 'completed', at, task, seat: seatOfActor(message?.task?.claim?.actor) ?? seatOfActor(message?.task?.for) ?? by, text: '#' + task + where + title })
         return { raised: false }
+      }
       case 'task.failed': {
         const reason = message?.task?.reason ?? event.payload?.reason ?? ''
         this.#fact({ cursor: event.cursor, kind: 'failed', at, task, seat: by, text: '#' + task + where + title + (reason ? ': ' + cut(String(reason)) : '') })
@@ -75,8 +92,14 @@ export class Watch extends DurableObject<Env> {
         this.#fact({ cursor: event.cursor, kind: 'sync_failed', at, task, seat: null, text: '#' + (message?.id ?? task) + where + ': ' + detail })
         return { raised: await this.raise({ kind: 'sync_failed', ref: event.cursor, thread: String(message?.re ?? message?.id ?? task ?? ''), text: 'Copying #' + (message?.id ?? task) + where + ' to its sync failed: ' + detail + '. The principal can replay the sync\'s inbox.' }) }
       }
+      // A seat doc made (by the principal, or by applying a hire): its seat block names it. The
+      // watchdog's wake has a docs rule for org/seats for these: its tail never brings doc events.
       case 'doc.created':
-        if (event.payload?.path?.startsWith('org/seats/')) this.#fact({ cursor: event.cursor, kind: 'hired', at, task: null, seat: String(event.payload.path).slice('org/seats/'.length), text: String(event.payload.path) })
+        if (event.payload?.path?.startsWith('org/seats/')) {
+          const key = String(event.payload.path).slice('org/seats/'.length)
+          const data = (message?.blocks as { schema: string; data: any }[] | undefined)?.find((block) => block.schema === 'seat')?.data ?? {}
+          this.#fact({ cursor: event.cursor, kind: 'hired', at, task: null, seat: key, text: (typeof data.name === 'string' ? data.name : String(event.payload.title ?? key)) + ' (@' + (typeof data.handle === 'string' ? data.handle : key) + ')' })
+        }
         return { raised: false }
       default:
         return { raised: false }
@@ -119,6 +142,78 @@ export class Watch extends DurableObject<Env> {
     this.#fact({ cursor: 'let-go:' + seat + ':' + Date.now(), kind: 'let_go', at: Date.now(), task: null, seat, text: 'org/seats/' + seat })
   }
 
+  /**
+   * The stall clock's alarm: when the next ready task's time is up, and a sweep of the board's ready
+   * tasks at most once per UNCLAIMED_MS after any event (tasks made ready before the watchdog
+   * watched, or by the app itself, whose events its wake doesn't bring).
+   */
+  async #arm(): Promise<void> {
+    const now = Date.now()
+    const swept = this.ctx.storage.kv.get<number>('swept') ?? 0
+    const want = Math.min(nextDue(this.sql, this.#unclaimedMs) ?? Infinity, swept + this.#unclaimedMs <= now ? now : Infinity)
+    if (want === Infinity) return
+    const armed = await this.ctx.storage.getAlarm()
+    if (armed === null || want < armed) await this.ctx.storage.setAlarm(Math.max(want, now))
+  }
+
+  async alarm(): Promise<void> {
+    try {
+      await this.sweep()
+    } catch (error) {
+      console.warn('watch: the stall sweep failed', error)
+      await this.ctx.storage.setAlarm(Date.now() + this.#unclaimedMs)
+      return
+    }
+    await this.#arm()
+  }
+
+  /**
+   * Reads the board's ready tasks, puts the ones it lacks on the clock (since the event that last
+   * changed each), and raises each whose time is up and that's a seat's to claim, once: a task for a
+   * seat, or for no one in a queue a seat serves. What it raised: the tasks' IDs.
+   */
+  async sweep(): Promise<{ raised: string[] }> {
+    const app = bus()
+    const now = Date.now()
+    const LIMIT = 200
+    const { tasks } = (await app.tasks.list({ state: 'ready', limit: LIMIT })) as { tasks: { message: TaskMessage }[] }
+    const ready = tasks.map(({ message }) => message)
+    const since = new Map<string, number>()
+    for (const message of untracked(this.sql, ready)) {
+      const at = await this.#lastChange(message).catch(() => null)
+      if (at !== null) since.set(message.id, at)
+    }
+    reconcileReady(this.sql, ready, ready.length < LIMIT, since)
+    this.ctx.storage.kv.put('swept', now)
+    const due = dueRows(this.sql, now, this.#unclaimedMs)
+    const raised: string[] = []
+    if (!due.length) return { raised }
+    const seats = await this.#seatViews()
+    for (const row of due) {
+      const message = ready.find((one) => one.id === row.task)
+      const stall = message ? stallOf(message, seats) : null
+      if (!message || !stall) {
+        mark(this.sql, row.task, 2)
+        continue
+      }
+      mark(this.sql, row.task, 1)
+      if (await this.raise({ kind: 'unclaimed', ref: row.task + ':' + row.since, thread: row.task, text: stallText(message, stall, row.since, now) })) raised.push(row.task)
+    }
+    return { raised }
+  }
+
+  /** When a task last changed: the time of the event its version names (GET /events), else when it was made. */
+  async #lastChange(message: TaskMessage): Promise<number | null> {
+    const version = Number(message.version)
+    if (Number.isInteger(version) && version > 0) {
+      const { events } = (await bus().events({ after: String(version - 1) })) as { events: { cursor: string; createdAt: string }[] }
+      const at = events[0]?.cursor === String(version) ? Date.parse(events[0].createdAt) : NaN
+      if (Number.isFinite(at)) return at
+    }
+    const made = Date.parse(message.createdAt ?? '')
+    return Number.isFinite(made) ? made : null
+  }
+
   /** Tells the operator, once per (kind, ref): a wake-up on its Seat in the thread it concerns. */
   async raise(raised: Raised): Promise<boolean> {
     if (!raised.thread) return false
@@ -131,58 +226,62 @@ export class Watch extends DurableObject<Env> {
     return true
   }
 
-  /** The daily brief's body (§5.8): the 24 hours to until, short and factual. */
+  /** The daily brief's body (§5.8): the 24 hours to until, short and factual (brief.ts). */
   async brief(until: number, date: string): Promise<string> {
-    const since = until - 24 * 60 * 60 * 1000
+    const { since } = windowOf(until)
     const facts = this.sql.exec<Fact>('select * from facts where at >= ? and at < ? order by at', since, until).toArray()
     const raised = this.sql.exec<{ id: string; kind: string; thread: string; text: string }>('select * from raised where at >= ? and at < ? order by at', since, until).toArray()
-    const of = (kind: string) => facts.filter((fact) => fact.kind === kind)
-    const list = (rows: Fact[], empty: string) => (rows.length ? rows.map((row) => '- ' + row.text + (row.seat ? ' (' + row.seat + ')' : '')).join('\n') : empty)
+    // A sweep first: a stall whose time is up is raised now, and the clock knows each ready task's start.
+    await this.sweep().catch((error: unknown) => console.warn("watch: the brief's stall sweep", error))
     const seats = await this.#seats(since)
     const held = await this.#held(seats)
-    const lines = [
-      '# Brief, ' + date,
-      '',
-      'The 24 hours to ' + new Date(until).toISOString().slice(0, 16).replace('T', ' ') + ' UTC.',
-      '',
-      '## Done',
-      '',
-      of('completed').length ? of('completed').length + (of('completed').length === 1 ? ' task' : ' tasks') + ' completed:\n\n' + list(of('completed'), '') : 'No tasks completed.',
-      '',
-      '## Failed',
-      '',
-      list(of('failed'), 'No tasks failed.'),
-      '',
-      '## Seats',
-      '',
-      'Hired: ' + (of('hired').map((row) => row.seat).join(', ') || 'none') + '. Let go: ' + (of('let_go').map((row) => row.seat).join(', ') || 'none') + '.',
-      '',
-      '| Seat | State | Runs | Spend, 24h | This month | Budget |',
-      '| --- | --- | --- | --- | --- | --- |',
-      ...seats.map((seat) => '| ' + seat.key + ' | ' + seat.state + ' | ' + seat.runs + ' | $' + seat.day.toFixed(4) + ' | $' + seat.month.toFixed(4) + ' | ' + (seat.budget === null ? 'none' : '$' + seat.budget) + ' |'),
-      '',
-      '## Held for you',
-      '',
-      held.length ? held.map((one) => '- ' + one).join('\n') : 'Nothing.',
-      '',
-      '## Raised by the watchdog',
-      '',
-      raised.length ? raised.map((one) => '- ' + one.kind + ', #' + one.thread + ': ' + one.text).join('\n') : 'Nothing.',
-      '',
-    ]
-    return lines.join('\n')
+    const older = Number((this.env as { WATCHDOG_WAITING_MS?: string }).WATCHDOG_WAITING_MS ?? WAITING_MS)
+    const waiting = await this.#waiting(seats.map((seat) => seat.view), older).catch((error: unknown) => (console.warn("watch: the brief's waiting tasks", error), null))
+    return briefText({ date, until, facts, raised, seats, held, waiting, older })
   }
 
   /** Each seat's state and spend: the day's from its runs, the month's from its totals. */
   async #seats(since: number) {
-    const keys = (await readOrg(bus())).filter((doc) => doc.channel === 'org/seats').map((doc) => doc.slug).sort()
+    const keys = await this.#seatKeys()
     return Promise.all(
       keys.map(async (key) => {
-        const stub = this.env.SEAT.getByName(key) as unknown as { status(): Promise<any>; spentSince(since: string): Promise<{ runs: number; cost: number }> }
+        const stub = this.#seat(key)
         const [status, day] = await Promise.all([stub.status(), stub.spentSince(new Date(since).toISOString())])
-        return { key, state: String(status.state), runs: day.runs, day: day.cost, month: status.spend?.cost ?? 0, budget: status.runtime?.budget?.month ?? null, status }
+        return { key, state: String(status.state), runs: day.runs, day: day.cost, month: status.spend?.cost ?? 0, budget: status.runtime?.budget?.month ?? null, status, view: seatView(key, status) }
       }),
     )
+  }
+
+  /** The org's seats, as the stall rules need them (stalls.ts). */
+  async #seatViews(): Promise<SeatView[]> {
+    return Promise.all((await this.#seatKeys()).map(async (key) => seatView(key, await this.#seat(key).status())))
+  }
+
+  async #seatKeys(): Promise<string[]> {
+    return (await readOrg(bus())).filter((doc) => doc.channel === 'org/seats').map((doc) => doc.slug).sort()
+  }
+
+  #seat(key: string) {
+    return this.env.SEAT.getByName(key) as unknown as { status(): Promise<any>; spentSince(since: string): Promise<{ runs: number; cost: number }> }
+  }
+
+  /** The brief's Waiting (stalls.ts): open tasks older than older, with who they're for and why they wait. */
+  async #waiting(seats: SeatView[], older: number): Promise<string[]> {
+    const app = bus()
+    const { tasks } = (await app.tasks.list({ state: 'open', limit: 200 })) as { tasks: { message: TaskMessage }[] }
+    const open = tasks.map(({ message }) => message)
+    const names = new Map<string, string>()
+    const { actors } = ((await app.actors().catch(() => null)) ?? { actors: [] }) as { actors: { id: string; handle?: string }[] }
+    for (const actor of actors) if (actor.handle) names.set(actor.id, actor.handle)
+    // A need that isn't open is done, or will never be (canceled, failed): read the few that matter.
+    const ids = new Set(open.map((message) => message.id))
+    const needState = new Map<string, string>()
+    const missing = [...new Set(open.filter((message) => message.task.state === 'waiting').flatMap((message) => message.task.needs ?? []))].filter((need) => !ids.has(need)).slice(0, 20)
+    for (const need of missing) {
+      const read = await app.message(need, { limit: 1 }).catch(() => null)
+      needState.set(need, read ? (read.message.deleted ? 'deleted' : (read.message.task?.state ?? 'not a task')) : 'unreadable')
+    }
+    return waitingLines({ open, seats, names, since: sinceOf(this.sql), needState, now: Date.now(), older })
   }
 
   /** What waits on the principal: tasks held (blocked) that the app sees, and each seat's own holds (approvals, budget). */
