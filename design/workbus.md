@@ -341,7 +341,7 @@ In code it's the `operator` role. It's called Operator, `@op`, until the princip
 - **Decomposes** a request into tasks with needs (`tasks.createMany`), so the board keeps the order, not the operator's memory.
 - **Routes** each task to a seat (by charter, team, and load) or to a queue.
 - **Supervises** failed and stalled tasks, expired claims, and seats over budget. It decides whether to retry, reassign, or ask.
-- **Briefs** the principal daily, in `ops/briefs/<date>`: its own schedule (every day at 07:00 UTC) wakes it in `ops/briefs`, and the brief is written then, from the watchdog's facts, by code and as the operator: tasks done and failed, hires and lets-go, each seat's state, runs, and spend, what's held for the principal, and what the watchdog raised. The numbers come from the board and the Seats, not from a model.
+- **Briefs** the principal daily, in `ops/briefs/<date>`: its own schedule (every day at 07:00 UTC) wakes it in `ops/briefs`, and the brief is written then, from the watchdog's facts, by code and as the operator: first the day's requests (`org.request`), each with a link to its page, who asked and where, its tasks done with who did each and what it used (the web, the sandbox, code) and the approvals the principal answered, what's held or still open, and what its runs cost by seat; then the rest of what was done and failed, hires and lets-go by name, each seat's state, runs, and spend, what's held for the principal, what waits, and what the watchdog raised. Who asked is mentioned, so the brief reaches them; a person a task's text only quotes is written by handle. The numbers come from the board and the Seats, not from a model.
 - **Proposes** hires, restructures, and charter changes, as proposals.
 
 ### 5.9 The advisor

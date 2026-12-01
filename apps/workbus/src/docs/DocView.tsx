@@ -14,8 +14,13 @@ import { cn } from '@/lib/utils'
 import { useDocsBus } from './bus'
 import { DocHistory } from './DocHistory'
 import { DocPaths, Markdown } from './markdown'
+import { Mention, mentionExtension } from '@/thread/mentions'
 import { parseDoc, type Section } from './sections'
 import { initialsFor } from '@/seats/initials'
+
+/** A doc's mentions (@[actor], as the board writes @handle) render as a message's do: a brief's, a plan's. */
+const extensions = [mentionExtension]
+const components = { mention: Mention }
 
 type Editing = { draft: string; revision: string; saving: boolean; conflict: { theirs: string; revision: string; message: string } | null; error: string | null }
 
@@ -118,7 +123,7 @@ function DocSection({ docId, section, revision, comments }: { docId: string; sec
     <section id={anchor(section.key)} data-section={section.key} className="group relative scroll-mt-6">
       {section.key !== '' && (
         <div className="relative">
-          <Markdown>{section.head}</Markdown>
+          <Markdown extensions={extensions} components={components}>{section.head}</Markdown>
           <SectionTools onEdit={editing ? undefined : start} onComment={() => setCommenting((on) => !on)} comments={comments.length} label={section.title} />
         </div>
       )}
@@ -127,7 +132,7 @@ function DocSection({ docId, section, revision, comments }: { docId: string; sec
       ) : (
         <div className={cn(section.key === '' && 'relative', editing?.saving && 'opacity-70')} data-saving={editing?.saving ? 'yes' : undefined}>
           {section.key === '' && section.own.trim() !== '' && <SectionTools onEdit={editing ? undefined : start} onComment={() => setCommenting((on) => !on)} comments={comments.length} label="the introduction" />}
-          <Markdown>{section.own}</Markdown>
+          <Markdown extensions={extensions} components={components}>{section.own}</Markdown>
         </div>
       )}
       {(comments.length > 0 || commenting) && (
@@ -166,7 +171,7 @@ function SectionEditor({ editing, setDraft, onSave, onCancel, onTakeTheirs }: { 
           <p className="font-medium">Someone changed this section after you opened it (now revision {editing.conflict.revision}). Your text is below, unchanged.</p>
           <p className="mt-2 text-small text-muted-foreground">What it says now:</p>
           <div className="mt-1 rounded border border-line-control bg-surface px-3 py-1" data-testid="section-theirs">
-            <Markdown>{editing.conflict.theirs || '*(empty)*'}</Markdown>
+            <Markdown extensions={extensions} components={components}>{editing.conflict.theirs || '*(empty)*'}</Markdown>
           </div>
         </div>
       )}
@@ -225,7 +230,7 @@ function Comment({ comment, detached = false }: { comment: Message; detached?: b
         <span className="ml-auto font-mono">{comment.pending ? 'sending…' : new Date(comment.createdAt).toLocaleTimeString([], { hour12: false }) + ' · #' + comment.id}</span>
         {detached && <> · on “{comment.labels['board.doc.section']}”</>}
       </p>
-      <Markdown>{comment.text}</Markdown>
+      <Markdown extensions={extensions} components={components}>{comment.text}</Markdown>
     </div>
   )
 }
