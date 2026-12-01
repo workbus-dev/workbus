@@ -363,3 +363,17 @@ function checkSeat(doc: OrgDoc, block: SeatBlock, holds: Record<string, Permissi
 }
 
 const atPatternOf = (can: Can, pattern: string): Permission[] => atPattern(Object.fromEntries(Object.entries(can).map(([key, grant]) => [key, expand(grant)])), pattern)
+
+/** Whether a seat's can (its doc's, or a template's) gives a permission in a channel, as the board reads it. 'all' gives everything. */
+export function permits(can: Can | string | null | undefined, channel: string, permission: Permission): boolean {
+  if (can === 'all') return true
+  if (!can || typeof can !== 'object') return false
+  return expand(atPatternOf(can, channel)).includes(permission)
+}
+
+/** Whether a seat may work a task in a channel: read it and claim it (label). */
+export const canWork = (can: Can | string | null | undefined, channel: string) => permits(can, channel, 'read') && permits(can, channel, 'label')
+
+/** The patterns in a can where a seat may do a task's work: read it, claim it (label), and reply in it (post). */
+export const workable = (can: Can | null | undefined) =>
+  Object.keys(can ?? {}).filter((pattern) => pattern !== '*' && !pattern.startsWith('dm/') && (['read', 'post', 'label'] as Permission[]).every((permission) => expand(atPatternOf(can!, pattern)).includes(permission)))

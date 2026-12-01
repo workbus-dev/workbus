@@ -22,6 +22,9 @@ export type Proposal = {
   link: { to: 'seat'; key: string } | { to: 'doc'; path: string }
 }
 
+/** A proposal its proposer withdrew (hire_propose, when its work couldn't be made), never the principal's decline: its reason says so. */
+export const withdrawn = (reason: string | null | undefined) => /^Withdrawn\b/.test(reason ?? '')
+
 /** The board's read of a proposal (GET /docs/proposals/:id): stale when applying it would be refused. */
 export type Preview = { kind: 'new' | 'edit'; path: string; current?: string | null; proposed: string; stale?: boolean }
 

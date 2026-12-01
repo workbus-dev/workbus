@@ -79,6 +79,11 @@ TOKEN=<owner token> node scripts/org-live-check.mjs <app> <bus> [boot,edit,bad,d
 `dm` and `run` call Haiku through the gateway; `run` is the phase-2 run, the approval included.
 `budget` (budgets and pauses, on a board where ada has no budget tasks this month) calls it once.
 
+`TOKEN=<owner token> node scripts/hiring-check.mjs <app> <bus> [cantwork,ended,flow]` checks the
+hiring path on dev servers (`ended` and `flow` call Haiku). `node scripts/charters.mjs <board url>
+[--apply]` shows (and with `--apply` writes, as the owner) where a board's seat and template docs
+differ from the seed's charters (`src/org/seed.ts`), keeping each doc's block as it is.
+
 ### The gateway's spend limit per seat
 
 The backstop under each seat's budget (design/workbus.md §5.6) is a rule on the AI Gateway
