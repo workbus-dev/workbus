@@ -5,7 +5,7 @@ import { busClient, cleaner } from './check/cleanup.mjs'
 // delivery once however often it comes, and (with "dm") a DM to @op wakes the operator, which
 // makes two tasks for the engineer, the second needing the first, and the engineer wakes.
 //   pnpm dev:bus & pnpm dev   (the bus's org set up: node scripts/org-setup.ts <board url> <owner token>)
-//   TOKEN=<owner token> node scripts/org-live-check.mjs http://127.0.0.1:8831 http://127.0.0.1:8832 [boot,edit,bad,dedupe,dm,run,docwake,budget,hire,watchdog,sequence,letgo]
+//   TOKEN=<owner token> node scripts/org-live-check.mjs http://127.0.0.1:8831 http://127.0.0.1:8832 [boot,edit,bad,dedupe,dm,run,docwake,budget,hire,watchdog,unclaimed,sequence,letgo]
 // Only "dm" and "run" call a model (Haiku): dm the operator's and the engineer's first turns, run the
 // whole of the phase-2 run, approval and all.
 const [app = 'http://127.0.0.1:8831', bus = 'http://127.0.0.1:8832', only = 'boot,edit,bad,dedupe'] = process.argv.slice(2)
@@ -521,6 +521,80 @@ if (pick.has('letgo')) {
   check(status?.spend?.runs === undefined ? (await seat({ seat: key, call: 'spentSince', args: ['2000-01-01T00:00:00Z'] })).runs === runs : true, 'its run records stay', { runs })
   const again = await (await fetch(app + '/api/seats/' + key + '/let-go', { method: 'POST' })).json()
   check(again.already === true && JSON.stringify(again.retired) === JSON.stringify(status?.retired), 'letting it go again says it was already, and changes nothing', again)
+}
+
+// Stalls nobody claims, and the brief (design/workbus.md §8.6, §5.8), on the dev stack with
+// WATCHDOG_UNCLAIMED_MS small (UNCLAIMED, 20000 by default) in the app's .dev.vars: a ready task for
+// a seat, one for no one in a queue a seat serves, and one for a seat that can't read its channel
+// each reach the operator once, as a notice, after the limit and not before; a task in no seat's
+// queue, a person's, and a claimed one don't. The brief lists them under Waiting and Raised. A hire
+// proposal applied is "Applied the hire …" in Done and the seat in Hired. No model: op and ada are
+// paused first (their wakes queue, and they stay paused after, so nothing queued runs).
+if (pick.has('unclaimed')) {
+  const UNCLAIMED = Number(process.env.UNCLAIMED ?? 20000)
+  const run = Date.now().toString(36)
+  const ADA = 'worker:workbus-app+ada'
+  const watchdog = await wakeOf('watchdog')
+  check(watchdog?.rules?.all?.tail === '' && watchdog?.rules?.seats?.docs === 'org/seats', "the watchdog's wake: its tail, and a docs rule for org/seats (a tail never brings doc events)", watchdog?.rules)
+  for (const key of ['op', 'ada']) {
+    if ((await status(key)).state !== 'paused') await editBlock('org/seats/' + key, (data) => (data.state = 'paused'))
+    check(Boolean(await until(async () => (await status(key)).state === 'paused', 30000)), key + ' is paused, so nothing runs a model')
+  }
+  const me = (await board('GET', '/me')).actor
+  const make = async (channel, text, extra = {}) => (await board('POST', '/tasks', { channel, text: 'Watchdog check ' + run + ': ' + text, ...extra })).task
+  const forAda = await make('eng/queue', 'a task for ada nobody claims.', { for: ADA })
+  const inQueue = await make('eng/queue', "a task for no one in ada's queue.")
+  const unreadable = await make('ops/checks', "a task for ada where ada can't read.", { for: ADA })
+  const unserved = await make('ops/checks', 'a task for no one where no seat serves.')
+  const person = await make('eng/queue', 'a task for the principal.', { for: me })
+  const claimed = await make('eng/queue', 'a task in her queue the principal claims at once.')
+  await board('POST', '/tasks/' + claimed.id + '/claim', { lease: 600 })
+  const stalls = [forAda, inQueue, unreadable]
+  const quiet = [unserved, person, claimed]
+  const unclaimedNotices = async () => (await status('op')).wakes.filter((wake) => wake.id.startsWith('notice:unclaimed:'))
+  const about = (notices, task) => notices.filter((wake) => wake.thread === task.id)
+  await sleep(UNCLAIMED / 2)
+  const early = await unclaimedNotices()
+  check([...stalls, ...quiet].every((task) => about(early, task).length === 0), 'nothing is raised before the limit', early.map((wake) => wake.id))
+  const raised = await until(async () => {
+    const notices = await unclaimedNotices()
+    return stalls.every((task) => about(notices, task).length > 0) ? notices : null
+  }, UNCLAIMED * 4)
+  check(Boolean(raised), 'past the limit, each stall reaches op as a notice in its thread: for ada, for no one in her queue, for ada where she can\'t read', (raised ?? (await unclaimedNotices())).map((wake) => wake.id))
+  // Once: more events and sweeps later, still one each; and never the ones that aren't a seat's stall.
+  await board('POST', '/messages', { channel: 'ops/checks', text: 'Watchdog check ' + run + ': an event, so the watchdog sweeps again.' })
+  await sleep(UNCLAIMED * 2)
+  await board('POST', '/messages', { channel: 'ops/checks', text: 'Watchdog check ' + run + ': another.' })
+  await sleep(3000)
+  const later = await unclaimedNotices()
+  check(stalls.every((task) => about(later, task).length === 1), 'each is raised once', later.map((wake) => wake.id))
+  check(quiet.every((task) => about(later, task).length === 0), "a task in no seat's queue, a person's, and a claimed one are never raised", later.filter((wake) => quiet.some((task) => wake.thread === task.id)).map((wake) => wake.id))
+  // A hire proposal, applied by the principal (as from the inbox): Done says the hire, and Hired names it.
+  const key = 'wd' + run
+  const body = '# Wendy\n\n\u0060\u0060\u0060json#seat@1\n' + JSON.stringify({ role: 'writer', name: 'Wendy', handle: key, tools: ['board'], can: { 'docs/': ['read', 'post'] }, wakes: ['assigned'], state: 'paused' }, null, 2) + '\n\u0060\u0060\u0060\n\n## Charter\n\nNone: a watchdog check.\n'
+  const proposed = await board('POST', '/docs', { channel: 'org/seats', slug: key, body, propose: true })
+  const proposal = proposed.proposal ?? proposed.task ?? proposed.message
+  await board('POST', '/tasks/' + proposal.id + '/complete', {})
+  const seatDoc = await until(async () => board('GET', '/docs?path=org/seats/' + key).catch(() => null), 15000)
+  check(Boolean(seatDoc), 'applying the proposal makes org/seats/' + key, proposal.id)
+  if (seatDoc) clean.track(seatDoc.doc.id)
+  // The brief as the operator's schedule writes it (its body, through the dev door: a brief written for today stays one a day).
+  const brief = await until(async () => {
+    const text = await seat({ call: 'watch.brief', args: [Date.now(), new Date().toISOString().slice(0, 10)] })
+    return text.includes('Applied the hire Wendy') && text.includes('Hired: ') && text.includes('Wendy (@' + key + ')') ? text : null
+  }, 30000)
+  const text = brief ?? (await seat({ call: 'watch.brief', args: [Date.now(), new Date().toISOString().slice(0, 10)] }))
+  const section = (name) => text.slice(text.indexOf('## ' + name), text.indexOf('\n## ', text.indexOf('## ' + name) + 3))
+  check(section('Done').includes('- Applied the hire Wendy (@' + key + '), #' + proposal.id + '.') && !section('Done').includes('Proposed new doc'), "Done says the hire applied, not the proposal's title", section('Done'))
+  check(/Hired: [^\n]*Wendy \(@/.test(section('Seats')) && section('Seats').includes('Wendy (@' + key + ')'), 'Hired names the new seat', section('Seats').split('\n')[2])
+  const waiting = section('Waiting')
+  const line = (task) => waiting.split('\n').find((one) => one.startsWith('- #' + task.id + ' '))
+  check(Boolean(line(unreadable)?.includes("for @ada: unclaimed since") && line(unreadable)?.includes("@ada can't read ops/checks")), 'Waiting lists the stall, its age, who it is for, and why', line(unreadable))
+  check(Boolean(line(unserved)?.includes('no seat serves ops/checks')) && Boolean(line(person)) && !line(claimed), "and the others that wait (a claimed one doesn't)", { unserved: line(unserved), person: line(person), claimed: line(claimed) ?? null })
+  const raisedSection = section('Raised by the watchdog')
+  check(stalls.every((task) => raisedSection.includes('unclaimed, #' + task.id + ':')), 'Raised lists each stall', raisedSection)
+  // The new seat goes again: its doc deleted (let go). Paused, it never wrote, so it has no actor to hide.
+  if (seatDoc) await board('POST', '/messages/' + seatDoc.doc.id + '/delete', {})
 }
 
 // What this run made goes again (scripts/check/cleanup.mjs), unless KEEP is set: it says what it
