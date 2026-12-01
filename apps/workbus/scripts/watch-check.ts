@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { briefText, windowOf, type Fact } from '../src/seats/brief.ts'
-import { READY_DDL, WAITING_MAX, age, canRead, dueRows, hireOf, mark, nextDue, queuesOf, reconcileReady, sinceOf, stallOf, stallText, track, untracked, waitingLines, type SeatView, type Sql, type TaskMessage } from '../src/seats/stalls.ts'
+import { READY_DDL, WAITING_MAX, age, canRead, dueRows, hireOf, mark, nextDue, queuesOf, reconcileReady, reopenHeld, sinceOf, stallOf, stallText, track, untracked, waitingLines, type SeatView, type Sql, type TaskMessage } from '../src/seats/stalls.ts'
 
 let checks = 0
 const check = (name: string, fn: () => void) => {
@@ -55,6 +55,18 @@ check('#1880: ready for @writer, which cannot read ops/plans: a stall, and why',
 check('a task for a seat that can read it: a stall, its state said; paused said so', () => {
   assert.match(stallOf(task('2', 'eng/queue', 'ready', { for: APP + 'ada' }), seats)!.why, /^@ada \(active\) has not claimed it\.$/)
   assert.match(stallOf(task('3', 'eng/queue', 'ready', { for: APP + 'qa' }), seats)!.why, /^@qa is paused/)
+})
+
+check('a task for a seat paused or over budget: held for the principal, not raised; retired is no hold', () => {
+  const dana: SeatView = { key: 'datecheck', handle: 'datecheck', state: 'over_budget', can: { 'eng/': ['read', 'post'] }, queues: [] }
+  // #1971 on 2026-12-01: ready for Dana, who was over her $0.01 budget, so she started nothing.
+  const over = stallOf(task('1971', 'eng/queue', 'ready', { for: APP + 'datecheck' }), [...seats, dana])!
+  assert.equal(over.held, true, 'over budget: the principal holds its budget task')
+  assert.match(over.why, /^@datecheck is over budget, so it starts nothing.$/)
+  assert.equal(stallOf(task('3', 'eng/queue', 'ready', { for: APP + 'qa' }), seats)!.held, true, 'paused: the principal paused it')
+  assert.equal(stallOf(task('2', 'eng/queue', 'ready', { for: APP + 'ada' }), seats)!.held, undefined, 'active and not claiming: raised')
+  const gone = stallOf(task('3', 'eng/queue', 'ready', { for: APP + 'old' }), [...seats, { ...dana, key: 'old', handle: 'old', state: 'retired' }])!
+  assert.equal(gone.held, undefined, 'retired: no one holds it, so it is raised')
 })
 
 check('a task for a seat that is gone: a stall', () => {
@@ -110,6 +122,20 @@ check('a task made ready starts its clock; due once, at the limit, and not again
   // The same spell, seen again (needs changed, the same assignee): the clock keeps its start and its raise.
   track(sql, task('20', 'eng/queue', 'ready', { for: APP + 'ada' }), T0 + 5 * LIMIT)
   assert.equal(dueRows(sql, T0 + 10 * LIMIT, LIMIT).length, 0, 'the same spell is not raised twice')
+})
+
+check('held (3): not due, not armed, and looked at again at the next sweep', () => {
+  const sql = clock()
+  track(sql, task('22', 'eng/queue', 'ready', { for: APP + 'datecheck' }), T0)
+  assert.deepEqual(dueRows(sql, T0 + LIMIT, LIMIT).map((row) => row.task), ['22'])
+  mark(sql, '22', 3)
+  assert.equal(dueRows(sql, T0 + 10 * LIMIT, LIMIT).length, 0, 'held: not due')
+  assert.equal(nextDue(sql, LIMIT), null, 'held: no alarm for it')
+  reopenHeld(sql)
+  assert.deepEqual(dueRows(sql, T0 + 10 * LIMIT, LIMIT).map((row) => [row.task, row.since]), [['22', T0]], 'reopened, from when it began to wait')
+  mark(sql, '22', 1)
+  reopenHeld(sql)
+  assert.equal(dueRows(sql, T0 + 10 * LIMIT, LIMIT).length, 0, 'a raised one stays raised')
 })
 
 check('claimed stops the clock; released starts a new spell; reassigned starts again', () => {

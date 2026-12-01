@@ -14,6 +14,14 @@ export const WAKES_DDL = 'create table if not exists wakes (id text primary key,
  * deleted task's root still comes as its task.canceled. And a doc made, edited, or moved, unless a
  * docs rule matched it: a mention or a follow in a doc's body isn't a message to the seat.
  */
-export const takesNoTurn = (event: { type: string }, rules: readonly string[]) => event.type === 'message.deleted' || (event.type.startsWith('doc.') && !rules.includes('docs'))
+export const takesNoTurn = (event: { type: string }, rules: readonly string[]) =>
+  event.type === 'message.deleted' || (event.type.startsWith('doc.') && !rules.includes('docs')) || (PROGRESS.has(event.type) && rules.length > 0 && rules.every((rule) => /^owned(-\d+)?$/.test(rule)))
+
+/**
+ * A task the seat made becoming ready or claimed is its plan going as planned: through 'owned'
+ * alone, no turn (a turn for each cost the operator ten runs that did nothing in the 2026-12-01
+ * rerun). It still hears when one ends (completed, failed, canceled), is held, or comes back.
+ */
+const PROGRESS = new Set(['task.ready', 'task.claimed'])
 
 export const RUNNING_UNHELD = "select distinct thread from wakes where state = 'running' and thread not in (select thread from wakes where state = 'held')"

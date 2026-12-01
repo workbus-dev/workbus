@@ -2,8 +2,9 @@
 // org, fed by the app's own wake on everything it can read ('watchdog', a tail of the whole board).
 // When a claim's lease runs out, a task fails, a sync fails, or a ready task for a seat (or in a
 // queue a seat serves) goes unclaimed too long, it raises it to the operator, once, as a wake-up
-// with the facts; the Seats raise theirs too (a session stopped for making no progress, a seat at
-// its budget). It also keeps what the daily brief reports (ops/briefs/<date>): tasks done and
+// with the facts; the Seats raise theirs too (a session stopped for making no progress). What the
+// principal holds already isn't raised: a seat at its budget (its budget task is theirs), and a task
+// waiting on a seat they paused or that is over budget. It also keeps what the daily brief reports (ops/briefs/<date>): tasks done and
 // failed, hires and lets-go, what waits, and what it raised. The operator decides what to do about each.
 import { DurableObject } from 'cloudflare:workers'
 
@@ -15,7 +16,7 @@ import { askedOf } from './asker.ts'
 import { endOf, hireEnded, type HireEnd } from './hire-ended.ts'
 import type { Delivered } from './seat.ts'
 import { briefText, windowOf, type Fact } from './brief.ts'
-import { READY_DDL, UNCLAIMED_MS, WAITING_MS, cut, dueRows, hireOf, mark, nextDue, queuesOf, reconcileReady, seatOfActor, sinceOf, stallOf, stallText, track, untracked, waitingLines, type SeatView, type TaskMessage } from './stalls.ts'
+import { READY_DDL, UNCLAIMED_MS, WAITING_MS, cut, dueRows, hireOf, mark, nextDue, queuesOf, reconcileReady, reopenHeld, seatOfActor, sinceOf, stallOf, stallText, track, untracked, waitingLines, type SeatView, type TaskMessage } from './stalls.ts'
 
 /** The operator's key: it stays op when the operator is renamed (§5.8). */
 export const OPERATOR = 'op'
@@ -207,6 +208,7 @@ export class Watch extends DurableObject<Env> {
       if (at !== null) since.set(message.id, at)
     }
     reconcileReady(this.sql, ready, ready.length < LIMIT, since)
+    reopenHeld(this.sql)
     this.ctx.storage.kv.put('swept', now)
     const due = dueRows(this.sql, now, this.#unclaimedMs)
     const raised: string[] = []
@@ -217,6 +219,12 @@ export class Watch extends DurableObject<Env> {
       const stall = message ? stallOf(message, seats) : null
       if (!message || !stall) {
         mark(this.sql, row.task, 2)
+        continue
+      }
+      // Its seat is paused or over budget: the principal did that, or holds its budget task. The
+      // operator can't change either, so it isn't woken; the brief's Waiting says why it waits.
+      if (stall.held) {
+        mark(this.sql, row.task, 3)
         continue
       }
       mark(this.sql, row.task, 1)

@@ -7,7 +7,7 @@
 // where they asked, or in the operator's DM with them when it can't post there.
 //   node scripts/hire-check.ts
 import assert from 'node:assert/strict'
-import { boardTools, type SeatBoard } from '../src/harness/board.ts'
+import { badMention, boardTools, type SeatBoard } from '../src/harness/board.ts'
 import { endOf, hireEnded } from '../src/seats/hire-ended.ts'
 import { withdrawn } from '../src/task/proposal.ts'
 
@@ -183,5 +183,28 @@ const OP_CAN = OPERATOR.can
   // Op's own withdrawal: hire_propose's answer told it; no raise.
   assert.equal(hireEnded({ how: 'withdrawn', path: 'org/seats/x', task: '9', reason: null, actor: 'worker:workbus-app+op', by: 'op', operator: 'op', asked: null, opCan: OP_CAN, canceled: [], left: [] }), null)
   ok("op's own withdrawal isn't raised to it")
+}
+{
+  // A post or reply whose mention would reach no one, or the app, is refused before it's posted: op
+  // wrote both on 2026-12-01 (#2012's @[principal], #2013's @[worker:workbus-app]), and neither reached the principal.
+  const posted: unknown[] = []
+  const board = {
+    post: async (channel: string, input: unknown) => (posted.push(['post', channel, input]), { message: { id: '1' } }),
+    reply: async (id: string, input: unknown) => (posted.push(['reply', id, input]), { message: { id: '2' } }),
+  } as unknown as SeatBoard
+  const tools = boardTools(() => board, { claimToken: () => 't', seat: () => OPERATOR as never })
+  const run = (name: string, input: Record<string, unknown>) => tools.find((one) => one.name === name)!.run(input as never, {} as never)
+  const app = await run('board_post', { channel: 'dm/op', text: "@[worker:workbus-app] Task #1971 is ready for @[worker:workbus-app+datecheck] (Dana) but she can't claim it." })
+  assert.equal(app.isError, true)
+  assert.match(app.text, /^@\[worker:workbus-app\] is the app that runs the seats, not the principal: it reads nothing\. Mention the principal by the actor their own messages carry \(by\.actor/)
+  const nobody = await run('board_reply', { id: '1976', text: '@[principal] only you can raise its budget.' })
+  assert.equal(nobody.isError, true)
+  assert.match(nobody.text, /^@\[principal\] mentions no one: inside @\[…\] goes an actor/)
+  assert.equal(posted.length, 0, 'nothing was posted')
+  assert.equal((await run('board_reply', { id: '1976', text: '@[access:user:d4f8] Dana is over budget; @[worker:workbus-app+datecheck] starts nothing. @op here.' })).isError, undefined, "a person's actor, a seat's, and a plain @handle: posted")
+  assert.equal((await run('board_post', { channel: 'dm/op', text: 'No mention at all.' })).isError, undefined)
+  assert.equal(posted.length, 2)
+  assert.equal(badMention('@[ worker:workbus-app ] hi'), badMention('@[worker:workbus-app] hi'), 'spaces inside the brackets change nothing')
+  ok("a post or reply mentioning the app, or no actor, is refused, and nothing is posted")
 }
 console.log(passed + ' checks passed')

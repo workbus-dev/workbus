@@ -68,6 +68,27 @@ const ANSWER = 'org.answer'
 export const HANDOFF = 'org.handoff'
 /** A text without a leading mention of whom it's for: the tool adds that mention itself. */
 const unmention = (text: string, to: { handle: string; actor: string }) => text.replace(/^\s*(?:@\[([^\]]+)\]|@([a-z0-9-]+))[:,]?\s*/, (all, actor, handle) => (actor === to.actor || handle === to.handle ? '' : all))
+/**
+ * Why a post's mention would reach no one, or the wrong one, else null: the app (worker:workbus-app,
+ * which runs the seats and reads nothing), or a name that isn't an actor (@[principal]). The
+ * operator wrote both in the 2026-12-01 rerun (#2012, #2013), and the principal never saw them.
+ */
+export function badMention(text: string): string | null {
+  for (const [, id] of text.matchAll(/@\[([^\]]*)\]/g)) {
+    const who = id.trim()
+    if (who === 'worker:workbus-app')
+      return "@[worker:workbus-app] is the app that runs the seats, not the principal: it reads nothing. Mention the principal by the actor their own messages carry (by.actor, like @[access:user:…]), in their request's thread or your DM with them. Nothing was posted."
+    if (!who.includes(':'))
+      return '@[' + who + "] mentions no one: inside @[…] goes an actor, like @[access:user:…] for a person or @[worker:workbus-app+<key>] for a seat. Find the principal's in their messages (by.actor). Nothing was posted."
+  }
+  return null
+}
+/** Refused before it's posted (badMention). */
+const mentioned = (text: string) => {
+  const bad = badMention(text)
+  if (bad) throw new Error(bad)
+}
+
 /** What hire_propose answers any seat but the operator: hiring is the operator's (§5.8). */
 export const HIRING_IS_OPS = "hiring is the operator's: hand the plan to @op with what the hire is for (the role from org/templates, its budget, and the work it will do), as a task for worker:workbus-app+op. Nothing was proposed."
 /** How a proposer's own withdrawal of a hire starts its reason: never the principal's decline (seats/watch.ts). */
@@ -206,7 +227,7 @@ export function boardTools(board: () => SeatBoard, options: BoardToolsOptions): 
       input: z.object({ channel: Channel, text: Text }),
       replay: 'unsafe',
       approval: 'never',
-      run: ({ channel, text }) => answer(() => stamped((labels) => board().post(channel, { text, labels }))),
+      run: ({ channel, text }) => answer(async () => (mentioned(text), stamped((labels) => board().post(channel, { text, labels })))),
     },
     {
       name: 'board_reply',
@@ -214,7 +235,7 @@ export function boardTools(board: () => SeatBoard, options: BoardToolsOptions): 
       input: z.object({ id: Id, text: Text }),
       replay: 'unsafe',
       approval: 'never',
-      run: ({ id, text }) => answer(() => stamped((labels) => board().reply(id, { text, labels }))),
+      run: ({ id, text }) => answer(async () => (mentioned(text), stamped((labels) => board().reply(id, { text, labels })))),
     },
     {
       name: 'board_read',
