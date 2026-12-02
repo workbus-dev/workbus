@@ -48,7 +48,7 @@ check('the seed plans three seats, with no problems', () => {
   assert.deepEqual(op.can['docs/plans/'], ['read'])
   const ada = planned.seats.find((seat) => seat.key === 'ada')!
   assert.deepEqual(ada.rules, { assigned: 'assigned', ready: { ready: 'eng/queue' }, mention: 'mention', dm: 'dm', follow: 'follow' })
-  assert.deepEqual(ada.tools, ['board', 'computer', 'sandbox', 'web'])
+  assert.deepEqual(ada.tools, ['board', 'computer', 'sandbox', 'web', 'code'])
   // Both ways of running code wait for the principal.
   assert.deepEqual(ada.approve, { exec: 'approval', sandbox_exec: 'approval' })
   assert.ok(ada.charter.startsWith('# Ada') && ada.charter.includes('## Charter') && !ada.charter.includes('json#seat'))

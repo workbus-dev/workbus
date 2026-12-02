@@ -270,7 +270,7 @@ Each tier is a capability a seat doc grants:
 | Tier | What it is |
 | --- | --- |
 | `board` | the seat's narrowed `Board`: post, reply, read, search, tasks and claims, docs, follows, schedules. Every seat has it |
-| `code` | Code Mode: a script in a Dynamic Worker whose `env` is the seat's `Board` and the bindings it's granted, with `globalOutbound: null` |
+| `code` | Code Mode: a script in a Dynamic Worker whose one binding is the seat's `Board` (narrowed and writing as the seat, through the `CodeBoard` loopback, with no `as()`), and in time the bindings it's granted, with `globalOutbound: null`. The tool is named `code` (`approve: { code: 'approval' }` holds it); a script has 30 seconds (and 10 of CPU), after which its board refuses it, and its answer and logs come back, each cut to 16 KB |
 | `computer` | a `@cloudflare/computer` workspace per seat, in its own Durable Object (`SeatWorkspace`, shared by the seat's sessions): files, git, and `exec` in a Dynamic Worker. It runs one call at a time, so two sessions never interleave writes, and git in the workspace keeps history; branches per task can come later |
 | `sandbox` | a Linux container (Sandbox SDK 1.0), started on demand, for builds and tests |
 | `browser` | Browser Rendering |
