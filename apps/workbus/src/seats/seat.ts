@@ -22,9 +22,10 @@ import { REQUEST, requestOf } from './request.ts'
 import { OPERATOR, type Raised } from './watch.ts'
 import { render } from './turn.ts'
 import { WEEKLY, weekOf, weeklyPrompt, type SeatWeek } from './weekly.ts'
+import { chartersOf, type CharterRuns, type OutcomeRow } from '../ops/model.ts'
 
 /** Which code this Seat runs, in its status(): after a deploy, a check waits until the Seats answer with this. Bump it with each change a check depends on. */
-export const SEAT_CODE = 'app-small-2026-12-02.1'
+export const SEAT_CODE = 'app-small-2026-12-02.2'
 
 export type SeatState = 'active' | 'working' | 'waiting' | 'paused' | 'over_budget' | 'retired'
 
@@ -320,7 +321,23 @@ export class Seat extends DurableObject<Env> {
     const since = until - 7 * 24 * 60 * 60 * 1000
     const facts = await (this.env.WATCH.getByName('bus') as unknown as { weeklyFacts(since: number): Promise<Parameters<typeof weekOf>[0]> }).weeklyFacts(since)
     const weeks = weekOf({ ...facts, now: until })
-    const text = weeklyPrompt({ thread, since: new Date(since).toISOString(), until: new Date(until).toISOString(), weeks, started })
+    // Each seat by charter, from its own run records and the Watch's outcomes (Ops' by charter): current, where Basin trails by minutes.
+    const sinceIso = new Date(since).toISOString()
+    const own = this.runtime?.key
+    // A seat that can't be read is named, not left out: a table missing its rows would mislead as Basin's lag did.
+    const read = await Promise.all(
+      facts.seats.map(async (key) => {
+        try {
+          return { key, rows: await (key === own ? this.runsByCharter(sinceIso) : (this.env.SEAT.getByName(key) as unknown as { runsByCharter(since: string): Promise<CharterRuns[]> }).runsByCharter(sinceIso)) }
+        } catch (error) {
+          console.warn('weekly: reading the runs of ' + key, error)
+          return { key, rows: null }
+        }
+      }),
+    )
+    const charters = chartersOf(read.flatMap((one) => one.rows ?? []), facts.outcomes as unknown as OutcomeRow[])
+    const unread = read.filter((one) => one.rows === null).map((one) => one.key)
+    const text = weeklyPrompt({ thread, since: sinceIso, until: new Date(until).toISOString(), weeks, started, charters, unread })
     const input: Turn = { type: 'turn', parts: [{ type: 'text', text }] }
     const result = this.sql.exec('insert or ignore into wakes (id, thread, task, input, state, at, request) values (?, ?, ?, ?, ?, ?, ?)', 'weekly:' + cursor, thread, null, JSON.stringify(input), 'queued', Date.now(), JSON.stringify(null))
     if (result.rowsWritten > 0) await this.pump()
