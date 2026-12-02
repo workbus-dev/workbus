@@ -41,6 +41,8 @@ export type AiSpend = { period: string; spent: number; calls: number; month: num
 
 export type AppStatus = {
   name: string | null
+  /** The handle its profile claims (app-<name>), false when another actor held it, null before it's decided. */
+  handle?: string | false | null
   manifest: AppManifestState | null
   grants: Grants
   wants: WantStatus[]
