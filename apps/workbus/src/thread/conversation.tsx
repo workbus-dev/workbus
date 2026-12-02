@@ -44,13 +44,34 @@ export function Conversation({ id }: { id: string }) {
   const atBottom = useRef(focus === null)
   // The message a search opened it at: brought into view once it's there, and the list left there.
   const shown = useRef<string | null>(null)
+  // Another thread, or another message to show: kept from none of the one before (a thread opened after
+  // one opened at a message goes to its end). Before the effects below, so they see it.
+  const opened = useRef(id + '\n' + (focus ?? ''))
+  if (opened.current !== id + '\n' + (focus ?? '')) {
+    opened.current = id + '\n' + (focus ?? '')
+    atBottom.current = focus === null
+    shown.current = null
+  }
   const present = focus !== null && sorted.some((message) => message.id === focus)
   useLayoutEffect(() => {
     if (focus === null || !present || shown.current === focus) return
     shown.current = focus
     atBottom.current = false
-    list.current?.querySelector('[data-id="' + focus + '"]')?.scrollIntoView({ block: 'center' })
+    // On the next frame: in the same thread, a scroll in this commit is undone by the pane's own layout.
+    const row = list.current?.querySelector('[data-id="' + focus + '"]')
+    row?.scrollIntoView({ block: 'center' })
+    const frame = requestAnimationFrame(() => row?.scrollIntoView({ block: 'center' }))
+    return () => cancelAnimationFrame(frame)
   }, [focus, present])
+  // Opened (or opened again) with no message to show: at its end, now and on the next frame.
+  useLayoutEffect(() => {
+    if (focus !== null) return
+    const scroller = list.current?.closest('[data-pane-scroll]')
+    if (!scroller) return
+    scroller.scrollTop = scroller.scrollHeight
+    const frame = requestAnimationFrame(() => (scroller.scrollTop = scroller.scrollHeight))
+    return () => cancelAnimationFrame(frame)
+  }, [focus])
   const lastKey = replies.at(-1)?.pending ?? replies.at(-1)?.id
   useLayoutEffect(() => {
     const scroller = list.current?.closest('[data-pane-scroll]')

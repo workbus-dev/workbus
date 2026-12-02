@@ -61,12 +61,21 @@ export function hitHref(hit: Hit, places: { thread: (id: string) => string; mess
 /** A hit's title line: a doc's path and section, else where it was said. */
 export const hitTitle = (hit: Hit) => (hit.kind === 'doc' ? (hit.path ?? '') + (hit.sectionTitle ? ' › ' + hit.sectionTitle : '') : hit.channel)
 
-/** A snippet as pieces, each marked or not, in order: what the view draws. */
+/** A mark widened to the whole word it's in: "app" marked inside "apps-check" marks "apps". */
+function wholeWord(text: string, from: number, to: number): [number, number] {
+  const wordy = (char: string | undefined) => char !== undefined && /[\p{L}\p{N}_']/u.test(char)
+  while (from > 0 && wordy(text[from - 1])) from--
+  while (to < text.length && wordy(text[to])) to++
+  return [from, to]
+}
+
+/** A snippet as pieces, each marked or not, in order, each mark a whole word: what the view draws. */
 export function piecesOf(snippet: Snippet): { text: string; mark: boolean }[] {
   const out: { text: string; mark: boolean }[] = []
   let at = 0
-  for (const [from, to] of [...snippet.marks].sort((a, b) => a[0] - b[0])) {
-    if (from < at || to > snippet.text.length || to <= from) continue
+  const marks = snippet.marks.filter(([from, to]) => from >= 0 && to <= snippet.text.length && to > from).map(([from, to]) => wholeWord(snippet.text, from, to))
+  for (const [from, to] of marks.sort((a, b) => a[0] - b[0])) {
+    if (from < at) continue
     if (from > at) out.push({ text: snippet.text.slice(at, from), mark: false })
     out.push({ text: snippet.text.slice(from, to), mark: true })
     at = to

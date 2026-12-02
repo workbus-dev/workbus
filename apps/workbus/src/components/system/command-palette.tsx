@@ -59,7 +59,7 @@ export function CommandPalette({ query, groups, onQueryChange, open, onOpenChang
         {groups.map((g) => (
           <CommandGroup key={g.name} heading={g.name}>
             {g.items.map((it) => (
-              <CommandItem key={it.id ?? it.label} value={key(g.name, it)} onSelect={it.onSelect} data-testid={it.testId}>
+              <CommandItem key={it.id ?? it.label} value={key(g.name, it)} onSelect={it.onSelect} data-testid={it.testId} className={it.snippet ? 'h-auto min-h-8 items-start py-1.5 [&_svg]:mt-0.5' : undefined}>
                 {it.avatar ? <Avatar size="xs" {...it.avatar} /> : it.task ? <TaskState state={it.task} /> : it.icon ? <Icon name={it.icon} size={14} /> : null}
                 {it.snippet ? (
                   <span className="flex min-w-0 flex-col">
