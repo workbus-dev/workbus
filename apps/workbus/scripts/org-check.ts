@@ -31,10 +31,16 @@ const check = (name: string, fn: () => void) => {
   console.log('ok ' + name)
 }
 
-check('the seed plans three seats, with no problems', () => {
+check('the seed plans four seats, with no problems', () => {
   const planned = plan(seed(), holds)
   assert.deepEqual(planned.problems, [])
-  assert.deepEqual(planned.seats.map((seat) => seat.key), ['ada', 'advisor', 'op'])
+  assert.deepEqual(planned.seats.map((seat) => seat.key), ['ada', 'advisor', 'builder', 'op'])
+  // The builder (§7.4): posts in apps/ but can't edit there, so every spec doc is a proposal the principal applies.
+  const builder = planned.seats.find((seat) => seat.key === 'builder')!
+  assert.deepEqual(builder.can['apps/'], ['read', 'post', 'react', 'label'])
+  assert.deepEqual(builder.rules, { dm: 'dm', mention: 'mention', docs: { docs: 'apps/' } })
+  assert.deepEqual(builder.tools, ['board', 'computer', 'code', 'sandbox', 'web'])
+  assert.equal(builder.team, 'core')
   const op = planned.seats.find((seat) => seat.key === 'op')!
   assert.equal(op.name, 'Operator')
   assert.equal(op.handle, 'op')
@@ -100,7 +106,7 @@ check('an edge or a seat that names no seat doc is refused, and the team lends i
 check("a seat doc with no block, or two, is refused, and the others still plan", () => {
   const docs = seed().map((doc) => (doc.slug === 'ada' ? { ...doc, blocks: [] } : doc))
   assert.match(why(docs)[0]!, /org\/seats\/ada: it has no `json#seat@1` or `json#seat@2` block/)
-  assert.deepEqual(plan(docs, holds).seats.map((seat) => seat.key), ['advisor', 'op'])
+  assert.deepEqual(plan(docs, holds).seats.map((seat) => seat.key), ['advisor', 'builder', 'op'])
 })
 
 check('a slug that is no profile key is refused', () => {
@@ -170,11 +176,11 @@ check('edges have their meaning: escalations, consults, reviews, and assigning',
 
 check('the org-chart profile: one tree of delegations, answered when an edit breaks it', () => {
   const optIn = (docs: OrgDoc[]) => docs.map((doc) => (doc.slug === 'structure' ? { ...doc, revision: next++, blocks: [{ schema: 'org', version: 1, data: { profile: 'org-chart' } }] } : doc))
-  // The seed is a tree: advisor → op → ada.
+  // The seed is a tree: advisor → op → ada, and op → builder.
   const tree = plan(optIn(seed()), holds)
   assert.deepEqual(tree.problems, [])
   // Under the profile, every seat assigns only along its delegations.
-  assert.deepEqual(tree.seats.find((one) => one.key === 'op')!.assigns, ['worker:workbus-app+ada'])
+  assert.deepEqual([...tree.seats.find((one) => one.key === 'op')!.assigns!].sort(), ['worker:workbus-app+ada', 'worker:workbus-app+builder'])
   assert.deepEqual(tree.seats.find((one) => one.key === 'ada')!.assigns, [])
   // Two delegations into ada.
   const two = why(optIn(replace(seed(), 'org/teams/eng', (data) => data.edges.push({ from: 'advisor', kind: 'delegates_to', to: 'ada' }))))

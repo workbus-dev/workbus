@@ -138,10 +138,12 @@ GET  /api/apps/<name>/ui                             # head's UI and methods, dr
 POST /api/apps/<name>/call {method, args}            # one call from that frame (Cap'n Web over a MessageChannel to the shell): data in, data out
 ANY  /apps/<name>/api/<path>                         # the app's own HTTP, as /<path>: sandboxed (CSP sandbox, no cookies), no cross-site writes
 node scripts/app-check.ts                            # the manifest, the egress's app mode, and serving, in node
+node scripts/builder-check.ts                        # the builder's seat, its app tools, and its starter
 node scripts/release-check.ts                        # what a preview gets, naming versions, the release card's words
 node scripts/ui-check.ts                             # the frame's document, sandbox, and CSP; the bootstrap over a real MessageChannel; callable methods
 node scripts/powerbox-check.ts                       # the cards a manifest makes and closes, answers, revokes, the words, the AI's price
 TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/app-live-check.mjs http://localhost:8831 http://127.0.0.1:8832 [ai]
+TOKEN=<owner token> node scripts/with-containers.mjs --server "pnpm dev:bus" http://127.0.0.1:8832/ --server "pnpm dev" http://localhost:8831/ -- sh -c 'node scripts/org-setup.ts http://127.0.0.1:8832/b/bus $TOKEN && node scripts/builder-live-check.mjs http://localhost:8831'   # the builder end to end: Haiku, and its sandbox
 TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/release-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # previews and releases, no model
 TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/powerbox-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # three Haiku calls
 ```

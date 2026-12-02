@@ -463,6 +463,16 @@ export class AppHost extends DurableObject<Env> {
     return facet
   }
 
+  /** A version's preview, made (and seeded by the app) now: what the builder shows the principal before it asks for a release. */
+  async preview(name: string, ref: string | number): Promise<{ hash: string; n: number | null; seeded: boolean; path: string }> {
+    this.#claim(name)
+    const hash = resolveVersion(ref, this.#versions())
+    if (!hash) throw new Error('no_version: no version ' + String(ref) + ' of ' + name)
+    await this.#previewFacet(name, hash)
+    const state = this.#get<{ hash: string; n: number | null; seeded: boolean }>('preview')!
+    return { hash, n: state.n, seeded: state.seeded, path: '/apps/' + name + '?preview=' + versionLabel(state.n) }
+  }
+
   /** Which version a call or a UI is for: head, or a version previewed (its number or hash). */
   #which(preview: string | number | null | undefined): { hash: string | null; preview: boolean } {
     if (preview === undefined || preview === null || preview === '') return { hash: this.#get<string>('head'), preview: false }
