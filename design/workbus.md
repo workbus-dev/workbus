@@ -670,6 +670,8 @@ Each phase ends with a real run recorded in STATUS.md.
    5. The app runs at `workbus.dev/apps/<name>` in its sandboxed page, reading the board and writing as its own actor.
    6. A seat granted `app:<name>` calls one of the app's methods from Code Mode.
    7. The principal edits the spec doc, and accepts the new version the builder makes.
+
+   Done on 2026-12-02: request #2160 on workbus.dev reached every step (STATUS.md).
 5. **Improvement:** K2 session recording and replay, eval sets, the weekly loop, and the Ops views.
 
 ## 13. Risks
