@@ -148,6 +148,15 @@ export function outcomeOf(event: BoardEvent): Draft | null {
   return Draft.parse({ ...base, kind: 'task', result, seat: worker ?? seatOf(by), task, made })
 }
 
+/** The apps on the board, from their spec docs (apps/<name>): whose cards the Watch reads as each app's profile. */
+export function appNamesOf(messages: readonly { doc?: { path?: string } | null; deleted?: boolean }[]): string[] {
+  const names = messages.flatMap((message) => {
+    const name = message.deleted ? null : /^apps\/([a-z][a-z0-9-]{0,27})$/.exec(message.doc?.path ?? '')?.[1]
+    return name ? [name] : []
+  })
+  return [...new Set(names)].sort()
+}
+
 /** Whether an outcome has runs behind it to read: work on a task (not a reaction, not a release card). */
 export const joins = (draft: Draft) => draft.kind === 'task' || draft.kind === 'proposal' || draft.kind === 'review'
 

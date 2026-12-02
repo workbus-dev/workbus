@@ -17,7 +17,9 @@ import { endOf, hireEnded, type HireEnd } from './hire-ended.ts'
 import type { Delivered } from './seat.ts'
 import { briefText, windowOf, type Fact, type RequestBrief } from './brief.ts'
 import { Outcomes } from '../outcomes/store.ts'
-import { outcomeOf, seatOf as seatKeyOf, type RunLike } from '../outcomes/outcome.ts'
+import { appNamesOf, outcomeOf, seatOf as seatKeyOf, type RunLike } from '../outcomes/outcome.ts'
+import { appKey } from '../apps/manifest.ts'
+import { cardChannel } from '../apps/powerbox.ts'
 import { READY_DDL, UNCLAIMED_MS, WAITING_MS, cut, dueRows, hireOf, mark, nextDue, queuesOf, reconcileReady, reopenHeld, seatOfActor, sinceOf, stallOf, stallText, track, untracked, waitingLines, type SeatView, type TaskMessage } from './stalls.ts'
 
 /** What a run's tools say it used, for the brief: the web, the sandbox, running code. */
@@ -215,7 +217,12 @@ export class Watch extends DurableObject<Env> {
 
   /** The alarm's outcomes: a few pages of the backfill, then those due settled with their runs, then the settled sent to Basin. */
   async #outcomesWork(): Promise<{ backfilled: number; settled: number; sent: number }> {
-    const backfilled = await this.#backfillPages()
+    let backfilled = await this.#backfillPages()
+    // Once: every app's cards so far (their releases), which the board's tail never brings.
+    if (!this.ctx.storage.kv.get<boolean>('outcomes.cards')) {
+      backfilled += (await this.appCards()).kept
+      this.ctx.storage.kv.put('outcomes.cards', true)
+    }
     const settled = await this.#settleDue()
     let sent = 0
     try {
@@ -245,6 +252,38 @@ export class Watch extends DurableObject<Env> {
     }
     this.ctx.storage.kv.put('outcomes.backfill', state)
     return kept
+  }
+
+  /**
+   * An app's cards, read as its profile: its dm/app-<name> is private to the owners and that
+   * profile, so the board's tail never brings them. Their outcomes (a release applied or declined)
+   * from the events since the last read, through the same outcomeOf, so each has its event's cursor
+   * as its id and a second read adds nothing. The AppHost calls it when it answers a release card;
+   * the first alarm after this reads every app's (the backfill). No name: every app in apps/.
+   */
+  async appCards(name?: string): Promise<{ read: number; kept: number }> {
+    const app = bus()
+    const names = name ? [name] : appNamesOf(((await app.threads({ channel: 'apps/', limit: 200 })) as { threads: { message: any }[] }).threads.map(({ message }) => message))
+    let read = 0
+    let kept = 0
+    for (const one of names) {
+      const key = 'outcomes.cards:' + one
+      const profile = (app.as as unknown as (profile: string) => typeof app)(appKey(one))
+      let after = this.ctx.storage.kv.get<string>(key) ?? '0'
+      for (let page = 0; page < 50; page++) {
+        const answer = (await profile.events({ channel: cardChannel(one), after })) as { events: Delivered[]; cursor: string }
+        for (const event of answer.events) {
+          read++
+          const draft = outcomeOf(event)
+          if (draft && this.outcomes.add(draft, 0)) kept++
+        }
+        if (!answer.events.length || answer.cursor === after) break
+        after = answer.cursor
+      }
+      this.ctx.storage.kv.put(key, after)
+    }
+    if (kept) await this.#arm()
+    return { read, kept }
   }
 
   /** Settles the outcomes due: each seat's runs in their tasks' threads read once, and a review's worker read from the task it reviewed. */
@@ -289,7 +328,8 @@ export class Watch extends DurableObject<Env> {
   async #arm(): Promise<void> {
     const now = Date.now()
     const backfill = this.#backfill
-    const want = Math.min(this.#sweepAt(now), this.outcomes.nextDue() ?? Infinity, backfill && !backfill.done ? now : Infinity)
+    const cards = backfill && !this.ctx.storage.kv.get<boolean>('outcomes.cards')
+    const want = Math.min(this.#sweepAt(now), this.outcomes.nextDue() ?? Infinity, (backfill && !backfill.done) || cards ? now : Infinity)
     if (want === Infinity) return
     const armed = await this.ctx.storage.getAlarm()
     if (armed === null || want < armed) await this.ctx.storage.setAlarm(Math.max(want, now))
