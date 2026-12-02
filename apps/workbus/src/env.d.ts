@@ -15,6 +15,8 @@ declare namespace Cloudflare {
     BASIN_SQL_TOKEN?: string
     /** vite dev only: a stand-in for Basin SQL's endpoint, for the telemetry tool. */
     BASIN_SQL_URL?: string
+    /** What the eval of a proposal to change a seat may spend in all (USD; 0.5 when unset). */
+    EVALS_PROPOSAL_CAP?: string
     /** A K2 API token with K2 Consume on the transcripts stream: the store reads its subscription with it (a Worker secret). */
     K2_CONSUME_TOKEN?: string
   }

@@ -535,12 +535,15 @@ export function boardTools(board: () => SeatBoard, options: BoardToolsOptions): 
       run: ({ id, ...input }) =>
         answer(async () => {
           if (!input.propose) delete input.note
+          let revision: string | undefined
           if (input.propose) {
-            const { doc } = (await board().docs.read(id)) as { doc: { id: string; path: string } }
+            const { doc } = (await board().docs.read(id)) as { doc: { id: string; path: string; revision: string } }
             const open = await openProposal(doc.path.slice(0, doc.path.lastIndexOf('/')), doc.id)
             if (open) throw new Error(proposedAlready(open, doc.path))
+            revision = doc.revision
           }
-          const made = await board().docs.edit(id, input)
+          // A whole body proposed names the revision it was read at, or applying it is refused ("a whole-body edit names the revision you read").
+          const made = await board().docs.edit(id, input.propose && input.body !== undefined ? { ...input, revision } : input)
           if (input.propose) await stampAfter((made as { proposal?: unknown })?.proposal)
           return made
         }),

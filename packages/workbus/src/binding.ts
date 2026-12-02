@@ -389,6 +389,11 @@ export class Docs extends RpcTarget {
     return call(this.#seat, 'editDoc', checked('editDoc', input, { id }))
   }
 
+  /** A proposal's doc as it would be: { task, kind: 'new' | 'edit', path, proposed, … } (GET /docs/proposals/:id). */
+  proposal(id: string) {
+    return call(this.#seat, 'docProposal', checked('docProposal', undefined, { id }))
+  }
+
   /** Moves a doc to a new channel, slug, or both: its ID, and every link to it, stay. */
   move(id: string, to: { channel?: string; slug?: string }) {
     return call(this.#seat, 'moveDoc', checked('moveDoc', to, { id }))

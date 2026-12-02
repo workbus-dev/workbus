@@ -21,6 +21,7 @@ import { RUNNING_UNHELD, WAKES_DDL, takesNoTurn } from './queue.ts'
 import { REQUEST, requestOf } from './request.ts'
 import { OPERATOR, type Raised } from './watch.ts'
 import { render } from './turn.ts'
+import { WEEKLY, weekOf, weeklyPrompt, type SeatWeek } from './weekly.ts'
 
 /** Which code this Seat runs, in its status(): after a deploy, a check waits until the Seats answer with this. Bump it with each change a check depends on. */
 export const SEAT_CODE = 'app-small-2026-12-01.1'
@@ -179,6 +180,12 @@ export class Seat extends DurableObject<Env> {
       await this.#brief(this.runtime, event)
       return { queued: false, thread: threadOf(event) }
     }
+    // The operator's weekly review in ops/weekly (§8.5): a turn of its own, with the week per seat counted by code (weekly.ts).
+    if (event.type === 'message.posted' && event.message?.schedule && event.message.channel === WEEKLY && this.runtime?.role === 'operator') {
+      const thread = String(event.message.re ?? event.message.id)
+      await this.#weekly(thread, 'schedule', event.cursor)
+      return { queued: true, thread }
+    }
     // The operator hears of a failed task or a lease run out from the watchdog, once, with the facts
     // (watch.ts), not also through its follow of the tasks it made.
     if (this.runtime?.role === 'operator' && context.wake.startsWith('seat.') && RAISED_BY_WATCHDOG.has(event.type)) return { queued: false, thread: threadOf(event) }
@@ -296,6 +303,28 @@ export class Seat extends DurableObject<Env> {
     const at = new Date().toISOString()
     await this.#brief(runtime, { cursor: 'now', type: 'message.posted', createdAt: at, message: null })
     return { written: BRIEFS + '/' + at.slice(0, 10) }
+  }
+
+  /** The weekly review now (POST /api/weekly): a thread in ops/weekly, and the operator woken in it. */
+  async weeklyNow(): Promise<{ thread: string | null; weeks?: SeatWeek[] }> {
+    const runtime = this.runtime
+    if (!runtime || runtime.role !== 'operator') return { thread: null }
+    const posted = (await seatBoard(bus(), runtime).post(WEEKLY, { text: 'The weekly review, started by the principal.' })) as { message: { id: string } }
+    const weeks = await this.#weekly(String(posted.message.id), 'principal', 'now-' + Date.now())
+    return { thread: String(posted.message.id), weeks }
+  }
+
+  /** Queues the weekly review's turn in its thread: the week per seat from the Watch and the board, and what to do (weekly.ts). */
+  async #weekly(thread: string, started: 'schedule' | 'principal', cursor: string): Promise<SeatWeek[]> {
+    const until = Date.now()
+    const since = until - 7 * 24 * 60 * 60 * 1000
+    const facts = await (this.env.WATCH.getByName('bus') as unknown as { weeklyFacts(since: number): Promise<Parameters<typeof weekOf>[0]> }).weeklyFacts(since)
+    const weeks = weekOf({ ...facts, now: until })
+    const text = weeklyPrompt({ thread, since: new Date(since).toISOString(), until: new Date(until).toISOString(), weeks, started })
+    const input: Turn = { type: 'turn', parts: [{ type: 'text', text }] }
+    const result = this.sql.exec('insert or ignore into wakes (id, thread, task, input, state, at, request) values (?, ?, ?, ?, ?, ?, ?)', 'weekly:' + cursor, thread, null, JSON.stringify(input), 'queued', Date.now(), JSON.stringify(null))
+    if (result.rowsWritten > 0) await this.pump()
+    return weeks
   }
 
   /** Writes the daily brief, ops/briefs/<date>, as the operator: the watchdog's facts, in its own words (watch.ts). */
@@ -538,6 +567,17 @@ export class Seat extends DurableObject<Env> {
       )
       .toArray()
       .map((row) => ({ day: row.day, seat: row.seat || key, runs: row.runs, cost: row.cost ?? 0, failed: row.failed }))
+  }
+
+  /** Its runs by charter (the seat doc's revision each ran on) since a time: before and after a change (Ops' by charter). */
+  async runsByCharter(since: string): Promise<{ seat: string; charter: string | null; runs: number; cost: number; failed: number; first: string; last: string }[]> {
+    return this.sql
+      .exec<{ seat: string; charter: string | null; runs: number; cost: number | null; failed: number; first: string; last: string }>(
+        "select seat, json_extract(record, '$.charter') as charter, count(*) as runs, sum(cost) as cost, sum(case when json_extract(record, '$.outcome') in ('failed', 'aborted') then 1 else 0 end) as failed, min(json_extract(record, '$.started')) as first, max(json_extract(record, '$.ended')) as last from telemetry_runs where json_extract(record, '$.ended') >= ? group by seat, charter order by first",
+        since,
+      )
+      .toArray()
+      .map((row) => ({ ...row, charter: row.charter === null ? null : String(row.charter), cost: row.cost ?? 0 }))
   }
 
   /** Its runs that failed or were aborted since a time, newest first: the Ops views' failures. */

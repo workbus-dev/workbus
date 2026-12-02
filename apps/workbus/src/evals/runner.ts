@@ -13,6 +13,7 @@ import type { SeatRuntime } from '../org/rules.ts'
 import type { TranscriptRecord } from '../transcripts/record.ts'
 import type { SeatRef } from '../harness/types.ts'
 import { judge } from './judge.ts'
+import { candidateOf, proposalReply } from './proposal.ts'
 import { SABOTAGE, seederOf, calibrate, caseOf, grade, remapWake, summaryOf, verdictOf, type Case, type CaseResult, type Check, type Done, type ThreadMessage, type Variant } from './model.ts'
 
 /** The scratch board evals run on: on the same bus, never the org's. */
@@ -25,6 +26,7 @@ export const MAX_CAP = 5
 const SEAT_ACTOR = 'worker:workbus-app+'
 
 type Candidate = { charter?: string; model?: string }
+type Job = { task: string; seat: string; candidate: Candidate; step: 'build' | 'calibrate-current' | 'calibrated-current' | 'calibrate-sabotage' | 'calibrated-sabotage' | 'compare' | 'compared' | 'done'; run: string | null; calibrated: string | null; at: string }
 type RunState = 'queued' | 'running' | 'done' | 'capped' | 'failed'
 export type EvalRun = { id: string; seat: string; kind: 'calibrate' | 'compare'; candidate: Candidate; cap: number; state: RunState; spent: number; created: string; finished: string | null; plan: { case: string; variant: Variant['label'] }[]; next: number; results: CaseResult[]; error: string | null }
 
@@ -44,6 +46,8 @@ export class Evals extends DurableObject<Env> {
     super(ctx, env)
     this.sql.exec('CREATE TABLE IF NOT EXISTS eval_cases (id TEXT PRIMARY KEY, seat TEXT NOT NULL, run TEXT NOT NULL, dropped INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, data TEXT NOT NULL, UNIQUE (seat, run))')
     this.sql.exec('CREATE TABLE IF NOT EXISTS eval_runs (id TEXT PRIMARY KEY, seat TEXT NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL)')
+    // A proposal's eval (proposal.ts): its steps, one run at a time, each started when the one before has finished.
+    this.sql.exec('CREATE TABLE IF NOT EXISTS eval_jobs (task TEXT PRIMARY KEY, seat TEXT NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL)')
   }
 
   #seat(key: string): SeatStub {
@@ -166,10 +170,128 @@ export class Evals extends DurableObject<Env> {
     this.sql.exec('UPDATE eval_runs SET data = ? WHERE id = ?', JSON.stringify(run), run.id)
   }
 
-  /** One step of the oldest run not finished: its next variant, or its end. */
+  /**
+   * A proposal to change a seat (org/seats/<seat>), evaluated before the principal decides
+   * (proposal.ts): build the seat's set if it's empty; prove its checks if none is, first with the
+   * seat's current charter as the seeded regression (a proposal says the current mishandles work, and
+   * its failures are what the checks must catch), then, if that proves nothing (the current passes all),
+   * with one that does nothing; then the current against the proposed; and the summary in the
+   * proposal's thread. Once per proposal. A change an eval can't tell apart (a budget) is said so.
+   */
+  async forProposal(task: string): Promise<{ started: boolean; why?: string }> {
+    if (this.sql.exec('SELECT 1 FROM eval_jobs WHERE task = ?', task).toArray().length) return { started: false, why: 'evaluated already' }
+    const read = (await bus().docs.proposal(task).catch(() => null)) as { kind?: string; path?: string; current?: string; proposed?: string } | null
+    const seat = /^org\/seats\/([a-z][a-z0-9-]{0,31})$/.exec(read?.path ?? '')?.[1]
+    if (!read || read.kind !== 'edit' || !seat || read.current === undefined || read.proposed === undefined) return { started: false, why: 'not a proposal to change a seat doc' }
+    const candidate = candidateOf(read.current, read.proposed)
+    const job: Job = { task, seat, candidate: { ...(candidate.charter ? { charter: candidate.charter } : {}), ...(candidate.model ? { model: candidate.model } : {}) }, step: 'build', run: null, calibrated: null, at: new Date().toISOString() }
+    this.sql.exec('INSERT INTO eval_jobs (task, seat, at, data) VALUES (?, ?, ?, ?)', task, seat, Date.now(), JSON.stringify(job))
+    if (!candidate.charter && !candidate.model) {
+      await this.#say(job, candidate.other ? 'This proposal changes what an eval can\'t tell apart (its budget, tools, or wakes, not its charter or model), so no eval ran.' : 'This proposal changes nothing an eval runs, so no eval ran.')
+      return { started: false, why: 'nothing to evaluate' }
+    }
+    await this.ctx.storage.setAlarm(Date.now())
+    return { started: true }
+  }
+
+  #saveJob(job: Job): void {
+    this.sql.exec('UPDATE eval_jobs SET data = ? WHERE task = ?', JSON.stringify(job), job.task)
+  }
+
+  async #say(job: Job, text: string): Promise<void> {
+    job.step = 'done'
+    this.#saveJob(job)
+    await bus().reply(job.task, { text, id: 'eval-' + job.task }).catch((error: unknown) => console.warn('evals: replying in #' + job.task, error))
+  }
+
+  /** The next step of a proposal's eval, when no run is going. */
+  async #jobs(): Promise<boolean> {
+    const row = this.sql.exec<{ data: string }>("SELECT data FROM eval_jobs WHERE json_extract(data, '$.step') != 'done' ORDER BY at LIMIT 1").toArray()[0]
+    if (!row) return false
+    const job = JSON.parse(row.data) as Job
+    const cap = Number((this.env as { EVALS_PROPOSAL_CAP?: string }).EVALS_PROPOSAL_CAP ?? DEFAULT_CAP)
+    const done = job.run ? this.run(job.seat, job.run) : null
+    if (job.run && done && !['done', 'capped', 'failed'].includes(done.state)) return false
+    const trusted = () => this.#cases(job.seat).some((one) => one.checks.some((check) => check.trusted))
+    // A proposal applied, declined, or withdrawn before its eval is done: the eval stops (nothing more is spent on it, and nothing is said).
+    {
+      const read = (await bus().message(job.task, { limit: 1 }).catch(() => null)) as { message?: { task?: { state?: string } } } | null
+      const open = ['ready', 'waiting', 'claimed', 'blocked'].includes(String(read?.message?.task?.state))
+      if (!open) {
+        job.step = 'done'
+        this.#saveJob(job)
+        return true
+      }
+    }
+    if (job.step === 'build') {
+      if (!this.#cases(job.seat).length) await this.build(job.seat)
+      if (!this.#cases(job.seat).length) {
+        await this.#say(job, '@' + job.seat + ' has no eval set yet (no work of its that went well has a transcript to replay), so this proposal couldn\'t be evaluated.')
+        return true
+      }
+      job.step = trusted() ? 'compare' : 'calibrate-current'
+    }
+    if (job.step === 'calibrate-current') {
+      const current = (await this.#seat(job.seat).status()).runtime?.charter
+      if (!current) {
+        await this.#say(job, '@' + job.seat + ' has no runtime to evaluate (retired, or not reconciled).')
+        return true
+      }
+      const started = await this.start(job.seat, 'calibrate', { charter: current }, cap / 4)
+      job.step = 'calibrated-current'
+      job.run = 'id' in started ? started.id : null
+      this.#saveJob(job)
+      return true
+    }
+    if (job.step === 'calibrated-current') {
+      job.calibrated = trusted() ? 'a run of the current charter (' + job.run + ')' : null
+      job.step = trusted() ? 'compare' : 'calibrate-sabotage'
+    }
+    if (job.step === 'calibrate-sabotage') {
+      const started = await this.start(job.seat, 'calibrate', {}, cap / 4)
+      job.step = 'calibrated-sabotage'
+      job.run = 'id' in started ? started.id : null
+      this.#saveJob(job)
+      return true
+    }
+    if (job.step === 'calibrated-sabotage') {
+      job.calibrated = trusted() ? 'a run that does nothing (' + job.run + ')' : null
+      job.step = 'compare'
+    }
+    if (job.step === 'compare') {
+      const started = await this.start(job.seat, 'compare', job.candidate, cap / 2)
+      if (!('id' in started)) {
+        await this.#say(job, 'The eval of this proposal could not run: ' + started.error)
+        return true
+      }
+      job.step = 'compared'
+      job.run = started.id
+      this.#saveJob(job)
+      return true
+    }
+    if (job.step === 'compared' && done) {
+      const result = this.result(job.seat, done.id)!
+      const cases = this.#cases(job.seat, true)
+      const verdict = (row: CaseResult, label: Variant['label']) => row.variants.find((v) => v.label === label)?.verdict ?? 'not run'
+      await this.#say(job, proposalReply({ seat: job.seat, run: done.id, summary: result.summary.text, spent: this.#jobSpend(job), calibrated: job.calibrated, cases: done.results.map((row) => ({ ask: (cases.find((one) => one.id === row.case)?.wake.split('\n').find((line) => line.startsWith('>'))?.slice(1).trim() ?? row.case).replace(/@\[worker:workbus-app\+([a-z0-9-]+)\]/g, '@$1'), current: verdict(row, 'current'), candidate: verdict(row, 'candidate') })) }))
+      return true
+    }
+    this.#saveJob(job)
+    return true
+  }
+
+  /** What a proposal's eval spent across its runs. */
+  #jobSpend(job: Job): number {
+    return this.sql.exec<{ data: string }>('SELECT data FROM eval_runs WHERE seat = ? AND at >= ?', job.seat, Date.parse(job.at)).toArray().reduce((sum, row) => sum + (JSON.parse(row.data) as EvalRun).spent, 0)
+  }
+
+  /** One step of the oldest run not finished: its next variant, or its end; with none going, a proposal's eval's next step. */
   async alarm(): Promise<void> {
     const row = this.sql.exec<{ data: string }>("SELECT data FROM eval_runs WHERE json_extract(data, '$.state') IN ('queued', 'running') ORDER BY at LIMIT 1").toArray()[0]
-    if (!row) return
+    if (!row) {
+      if (await this.#jobs().catch((error: unknown) => (console.warn('evals: a proposal\'s eval', error), false))) await this.ctx.storage.setAlarm(Date.now() + 100)
+      return
+    }
     const run = JSON.parse(row.data) as EvalRun
     run.state = 'running'
     try {
@@ -202,8 +324,8 @@ export class Evals extends DurableObject<Env> {
     run.state = state
     run.finished = new Date().toISOString()
     this.#saveRun(run)
-    // The next queued run, if any.
-    if (this.sql.exec("SELECT 1 FROM eval_runs WHERE json_extract(data, '$.state') = 'queued' LIMIT 1").toArray().length) await this.ctx.storage.setAlarm(Date.now() + 100)
+    // The next queued run, or a proposal's eval's next step.
+    if (this.sql.exec("SELECT 1 FROM eval_runs WHERE json_extract(data, '$.state') = 'queued' LIMIT 1").toArray().length || this.sql.exec("SELECT 1 FROM eval_jobs WHERE json_extract(data, '$.step') != 'done' LIMIT 1").toArray().length) await this.ctx.storage.setAlarm(Date.now() + 100)
   }
 
   /** The seat as an eval runs it: on the scratch board, replaying its case's tools, asking nothing, with the variant's charter and model. */

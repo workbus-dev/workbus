@@ -21,7 +21,7 @@ import type { AppCode, Grants } from './apps/manifest.ts'
 import { SHELL_CSP } from './apps/frame.ts'
 import { confine, crossSite, hostFailed, toApp, CROSS_SITE } from './apps/serve.ts'
 import { OPERATOR } from './seats/watch.ts'
-import { opsOf, type Lapse, type OutcomeRow, type RunDay } from './ops/model.ts'
+import { opsOf, type CharterRuns, type Lapse, type OutcomeRow, type RunDay } from './ops/model.ts'
 import { appNamesOf } from './outcomes/outcome.ts'
 import { readOrg } from './org/reconcile.ts'
 
@@ -77,6 +77,12 @@ export default {
     if (leaving && request.method === 'POST') return letGo(env, leaving, request)
     // The daily brief now, as the operator's schedule writes it at 07:00 UTC (seats/seat.ts): behind Access, like the rest.
     if (new URL(request.url).pathname === '/api/briefs' && request.method === 'POST') return Response.json(await (env.SEAT.getByName(OPERATOR) as unknown as { briefNow(): Promise<unknown> }).briefNow())
+    // The weekly review now (seats/weekly.ts), as its Monday schedule would start it: the board's owner alone.
+    if (new URL(request.url).pathname === '/api/weekly' && request.method === 'POST') {
+      if (crossSite(request)) return Response.json(CROSS_SITE, { status: 403 })
+      if ((await roleOf(env, request)) !== 'owner') return Response.json({ error: "only the board's owner starts the weekly review" }, { status: 403 })
+      return Response.json(await (env.SEAT.getByName(OPERATOR) as unknown as { weeklyNow(): Promise<unknown> }).weeklyNow())
+    }
     // What the brief would say now, not written (a date's brief is written once): the board's owner alone.
     if (new URL(request.url).pathname === '/api/briefs' && request.method === 'GET') return briefPreview(env, request)
     // Outcomes (outcomes/, seats/watch.ts): what happened to the work, for the Ops views; the board's owner alone.
@@ -334,9 +340,9 @@ async function readOps(env: Env, request: Request): Promise<Response> {
   const app = bus()
   const [org, docs] = await Promise.all([readOrg(app), app.threads({ channel: 'apps/', limit: 200 }) as Promise<{ threads: { message: any }[] }>])
   const seats = org.filter((doc) => doc.channel === 'org/seats').map((doc) => doc.slug).sort()
-  type SeatOps = { runsByDay(since: string): Promise<RunDay[]>; failedRuns(since: string): Promise<{ at: number; seat: string; text: string }[]> }
+  type SeatOps = { runsByDay(since: string): Promise<RunDay[]>; failedRuns(since: string): Promise<{ at: number; seat: string; text: string }[]>; runsByCharter(since: string): Promise<CharterRuns[]> }
   const watch = env.WATCH.getByName('bus') as unknown as { readOutcomes(query: { since: number; limit: number }): Promise<{ outcomes: OutcomeRow[] }>; lapses(since: number): Promise<Lapse[]> }
-  const [runs, failedRuns, outcomes, lapses, apps] = await Promise.all([
+  const [runs, failedRuns, outcomes, lapses, apps, charters] = await Promise.all([
     Promise.all(seats.map((key) => (env.SEAT.getByName(key) as unknown as SeatOps).runsByDay(iso).catch(() => []))).then((all) => all.flat()),
     Promise.all(seats.map((key) => (env.SEAT.getByName(key) as unknown as SeatOps).failedRuns(iso).catch(() => []))).then((all) => all.flat()),
     watch.readOutcomes({ since, limit: 2000 }).then((answer) => answer.outcomes),
@@ -347,8 +353,9 @@ async function readOps(env: Env, request: Request): Promise<Response> {
         return { name, title: status?.manifest?.title ?? name, period: status?.ai?.period ?? '', spent: status?.ai?.spent ?? 0, calls: status?.ai?.calls ?? 0, month: status?.ai?.month ?? null }
       }),
     ),
+    Promise.all(seats.map((key) => (env.SEAT.getByName(key) as unknown as SeatOps).runsByCharter(iso).catch(() => []))).then((all) => all.flat()),
   ])
-  return Response.json(opsOf({ since, now, seats, runs, outcomes, lapses, failedRuns, apps }))
+  return Response.json(opsOf({ since, now, seats, runs, outcomes, lapses, failedRuns, apps, charters }))
 }
 
 type EvalsStub = {
