@@ -5,7 +5,7 @@
   "description": "The Workbus app at workbus.dev: TanStack Start on Workers (workbus-app), and the bus it reads (workbus-bus, in bus/).",
   "scripts": {
     "dev": "CLOUDFLARE_DEV_REGISTRY_PATH=.wrangler/registry vite dev --port 8831 --strictPort",
-    "dev:bus": "CLOUDFLARE_DEV_REGISTRY_PATH=.wrangler/registry wrangler dev -c bus/wrangler.jsonc --port 8832 --inspector-port 9832 --ip 127.0.0.1",
+    "dev:bus": "CLOUDFLARE_DEV_REGISTRY_PATH=.wrangler/registry wrangler dev -c bus/wrangler.dev.jsonc --port 8832 --inspector-port 9832 --ip 127.0.0.1",
     "build": "vite build",
     "preview": "vite build && vite preview --port 8833",
     "typecheck": "wrangler types -c wrangler.jsonc >/dev/null && tsc --noEmit -p . && tsc --noEmit -p bus",

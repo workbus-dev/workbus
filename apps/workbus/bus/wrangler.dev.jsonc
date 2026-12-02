@@ -1,0 +1,41 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  // The bus in local runs (pnpm dev:bus): wrangler.jsonc as it is but for what's live alone. No routes,
+  // and search by meaning on the dev index, workbus-search-dev (remote, as Workers AI is), so a dev board
+  // named bus never writes into live's namespaces. Keep the two in step.
+  "name": "workbus-bus",
+  "main": "worker.ts",
+  "compatibility_date": "2026-11-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    // One origin for both hosts: the issuer, every token's audience, and the board's own URL.
+    "BOARD_ORIGIN": "https://workbus.dev",
+    "ACCESS_TEAM": "dry-hat-4b71",
+    "ACCESS_AUD": "542ecc9a8a6c7697f75072ec34267695839de8ceb7e7a7d0d02e4126c94e97bb"
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "LEDGER", "class_name": "Ledger" },
+      { "name": "RELAY", "class_name": "Relay" },
+      { "name": "MAILBOX", "class_name": "Mailbox" },
+      { "name": "INBOX", "class_name": "Inbox" },
+      // GET /search: one SearchIndex per board searched (worker.ts names them).
+      { "name": "SEARCH", "class_name": "SearchIndex" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Ledger", "Relay", "Mailbox", "Inbox"] },
+    { "tag": "v2", "new_sqlite_classes": ["SearchIndex"] }
+  ],
+  // The "wake" sink (worker.ts): wakes the app sets for its seats and its reconciler are
+  // delivered to the app's Wake entrypoint.
+  "services": [{ "binding": "WAKE", "service": "workbus-app", "entrypoint": "Wake" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "workbus-bus-files" }],
+  "worker_loaders": [{ "binding": "LOADER" }],
+  // Search by meaning (worker.ts), on the dev index.
+  "ai": { "binding": "AI", "remote": true },
+  "vectorize": [{ "binding": "VECTORS", "index_name": "workbus-search-dev", "remote": true }],
+  "observability": { "enabled": true }
+}

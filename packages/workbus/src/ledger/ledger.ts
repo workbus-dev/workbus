@@ -22,6 +22,7 @@ import './domains.ts'
 import { ROUTES } from '../protocol/routes.ts'
 import '../protocol/core.ts'
 import type { Namespace } from '../gateway/gateway.ts'
+import type { Meaning } from '../search/meaning.ts'
 
 export type Answer = { ok: true; value: unknown } | { ok: false; failure: Failure }
 
@@ -58,6 +59,12 @@ export type WorkbusConfig = {
    * and off without a SEARCH binding (the SearchIndex class) in env.
    */
   search?: boolean | readonly string[] | ((board: string) => boolean)
+  /**
+   * Search by meaning (design/workbus.md §12 phase 6 step 3): what embeds and where the vectors go
+   * (search/meaning.ts, workersAiMeaning for Workers AI and Vectorize), for every board searched, or a
+   * board's (null: words only there). Off unless given.
+   */
+  meaning?: Meaning | ((board: string) => Meaning | null)
 }
 
 /** Whether a deployment's config indexes this board. */

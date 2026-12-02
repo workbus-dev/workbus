@@ -74,6 +74,17 @@ describe('search', () => {
     expect(third.next).toBeNull()
   })
 
+  it('takes a task as a task from its first event (its view shows the task only from the second, at the same version)', async () => {
+    const name = freshBoard('search-task')
+    const owner = await bearer(name, 'jared')
+    await post(name, owner, { channel: 'eng', text: 'warm up' })
+    await caughtUp(name, owner)
+    const task = (await api(name, 'POST', '/tasks', { channel: 'eng', text: 'reconcile the ledger totals' }, owner)).body.task as { id: string }
+    await until(async () => (ids(await search(name, owner, 'reconcile is:task')).length ? true : null), 'the task, as a task', 5_000)
+    expect(ids(await search(name, owner, 'reconcile is:task'))).toEqual([task.id])
+    expect(ids(await search(name, owner, 'reconcile is:message'))).toEqual([])
+  })
+
   it('finds an edit by its new text, not its old; a delete not at all', async () => {
     const name = freshBoard('search-edit')
     const owner = await bearer(name, 'jared')

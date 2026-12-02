@@ -157,8 +157,8 @@
           "status": 200,
           "response": {
             "version": "0.1.0",
-            "url": "https://workbus.example.com/b/docsmx6np9rc",
-            "audience": "https://workbus.example.com/b/docsmx6np9rc",
+            "url": "https://workbus.example.com/b/docsmx6p7et7",
+            "audience": "https://workbus.example.com/b/docsmx6p7et7",
             "team_id": null,
             "project_id": null,
             "sync": []
@@ -785,7 +785,7 @@
             "avatar": null,
             "profile": null,
             "role": "owner",
-            "expiresAt": "2026-12-03T09:47:14.000Z",
+            "expiresAt": "2026-12-03T10:29:20.000Z",
             "can": {
               "*": [
                 "read",
@@ -1264,7 +1264,7 @@
           "response": {
             "archived": {
               "pattern": "ops/old",
-              "at": "2026-12-02T21:47:14.826Z",
+              "at": "2026-12-02T22:29:20.808Z",
               "by": "workbus:user:jared"
             },
             "channels": 1,
@@ -1450,7 +1450,7 @@
                 "noSync": false,
                 "origin": null,
                 "from": null,
-                "createdAt": "2026-12-02T21:47:14.843Z",
+                "createdAt": "2026-12-02T22:29:20.823Z",
                 "editedAt": null,
                 "deleted": false,
                 "undelivered": {},
@@ -1477,7 +1477,7 @@
                 "text": "",
                 "re": null,
                 "replyTo": null,
-                "thread": "50b87b8f-5c08-466e-8e58-2cbfe6ead5e7",
+                "thread": "8da960ac-5826-4e81-81b5-cb598f2d41c6",
                 "labels": {},
                 "reactions": {},
                 "by": {
@@ -1488,7 +1488,7 @@
                 "noSync": false,
                 "origin": null,
                 "from": null,
-                "createdAt": "2026-12-02T21:47:14.861Z",
+                "createdAt": "2026-12-02T22:29:20.842Z",
                 "editedAt": null,
                 "deleted": true,
                 "undelivered": {},
@@ -1687,7 +1687,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-12-02T21:47:14.837Z",
+              "createdAt": "2026-12-02T22:29:20.817Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -1818,8 +1818,8 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-12-02T21:47:14.837Z",
-              "editedAt": "2026-12-02T21:47:14.849Z",
+              "createdAt": "2026-12-02T22:29:20.817Z",
+              "editedAt": "2026-12-02T22:29:20.828Z",
               "deleted": false,
               "undelivered": {},
               "attachments": [],
@@ -1853,7 +1853,7 @@
                 "noSync": false,
                 "origin": null,
                 "from": null,
-                "createdAt": "2026-12-02T21:47:14.843Z",
+                "createdAt": "2026-12-02T22:29:20.823Z",
                 "editedAt": null,
                 "deleted": false,
                 "undelivered": {},
@@ -2082,8 +2082,8 @@
                   "noSync": false,
                   "origin": null,
                   "from": null,
-                  "createdAt": "2026-12-02T21:47:14.837Z",
-                  "editedAt": "2026-12-02T21:47:14.849Z",
+                  "createdAt": "2026-12-02T22:29:20.817Z",
+                  "editedAt": "2026-12-02T22:29:20.828Z",
                   "deleted": false,
                   "undelivered": {},
                   "attachments": [],
@@ -2117,7 +2117,7 @@
                   "noSync": false,
                   "origin": null,
                   "from": null,
-                  "createdAt": "2026-12-02T21:47:14.843Z",
+                  "createdAt": "2026-12-02T22:29:20.823Z",
                   "editedAt": null,
                   "deleted": false,
                   "undelivered": {},
@@ -2210,7 +2210,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-12-02T21:47:14.837Z",
+              "createdAt": "2026-12-02T22:29:20.817Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -2845,10 +2845,10 @@
               {
                 "cursor": "13",
                 "type": "message.deleted",
-                "createdAt": "2026-12-02T21:47:14.864Z",
+                "createdAt": "2026-12-02T22:29:20.846Z",
                 "payload": {
                   "id": "12",
-                  "thread": "50b87b8f-5c08-466e-8e58-2cbfe6ead5e7",
+                  "thread": "8da960ac-5826-4e81-81b5-cb598f2d41c6",
                   "by": {
                     "actor": "workbus:user:jared",
                     "principal": "workbus:user:jared",
@@ -2862,7 +2862,7 @@
                   "text": "",
                   "re": null,
                   "replyTo": null,
-                  "thread": "50b87b8f-5c08-466e-8e58-2cbfe6ead5e7",
+                  "thread": "8da960ac-5826-4e81-81b5-cb598f2d41c6",
                   "labels": {},
                   "reactions": {},
                   "by": {
@@ -2873,7 +2873,7 @@
                   "noSync": false,
                   "origin": null,
                   "from": null,
-                  "createdAt": "2026-12-02T21:47:14.861Z",
+                  "createdAt": "2026-12-02T22:29:20.842Z",
                   "editedAt": null,
                   "deleted": true,
                   "undelivered": {},
@@ -2902,13 +2902,13 @@
               {
                 "cursor": "17",
                 "type": "message.posted",
-                "createdAt": "2026-12-02T21:47:14.888Z",
+                "createdAt": "2026-12-02T22:29:20.869Z",
                 "payload": {
                   "channel": "deploys",
                   "text": "v42 needs a changelog entry, @[workbus:user:jared]",
                   "re": null,
                   "replyTo": null,
-                  "thread": "29a4bd7f-a3a9-42fc-9e55-4211efb911b6",
+                  "thread": "c5c70590-6f33-44fc-b33a-09904cf987e7",
                   "labels": {},
                   "noSync": false,
                   "by": {
@@ -2925,7 +2925,7 @@
                   "text": "v42 needs a changelog entry, @[workbus:user:jared]",
                   "re": null,
                   "replyTo": null,
-                  "thread": "29a4bd7f-a3a9-42fc-9e55-4211efb911b6",
+                  "thread": "c5c70590-6f33-44fc-b33a-09904cf987e7",
                   "labels": {},
                   "reactions": {},
                   "by": {
@@ -2936,7 +2936,7 @@
                   "noSync": false,
                   "origin": null,
                   "from": null,
-                  "createdAt": "2026-12-02T21:47:14.888Z",
+                  "createdAt": "2026-12-02T22:29:20.869Z",
                   "editedAt": null,
                   "deleted": false,
                   "undelivered": {},
@@ -3139,7 +3139,7 @@
                   "text": "rotate the staging keys",
                   "re": null,
                   "replyTo": null,
-                  "thread": "d9f2d28d-d2fc-41d6-994e-d96089a563b9",
+                  "thread": "6e70c328-5602-43c1-8e1d-458f40fc4653",
                   "labels": {
                     "area": "infra",
                     "board.task": "ready"
@@ -3153,7 +3153,7 @@
                   "noSync": false,
                   "origin": null,
                   "from": null,
-                  "createdAt": "2026-12-02T21:47:14.900Z",
+                  "createdAt": "2026-12-02T22:29:20.882Z",
                   "editedAt": null,
                   "deleted": false,
                   "undelivered": {},
@@ -3193,7 +3193,7 @@
                   "text": "build v42",
                   "re": null,
                   "replyTo": null,
-                  "thread": "650c3aee-c01a-4524-9966-9eecf817de75",
+                  "thread": "5a5df439-4630-42fa-b67e-a4e31025b9ec",
                   "labels": {
                     "board.task": "ready"
                   },
@@ -3206,7 +3206,7 @@
                   "noSync": false,
                   "origin": null,
                   "from": null,
-                  "createdAt": "2026-12-02T21:47:14.904Z",
+                  "createdAt": "2026-12-02T22:29:20.887Z",
                   "editedAt": null,
                   "deleted": false,
                   "undelivered": {},
@@ -3246,7 +3246,7 @@
                   "text": "ship v42",
                   "re": null,
                   "replyTo": null,
-                  "thread": "e428b1b5-b82f-4dcb-a738-6e8894e48514",
+                  "thread": "598f419a-b25c-4ff9-9aa7-da1735e641d5",
                   "labels": {
                     "board.task": "waiting"
                   },
@@ -3259,7 +3259,7 @@
                   "noSync": false,
                   "origin": null,
                   "from": null,
-                  "createdAt": "2026-12-02T21:47:14.904Z",
+                  "createdAt": "2026-12-02T22:29:20.887Z",
                   "editedAt": null,
                   "deleted": false,
                   "undelivered": {},
@@ -3439,7 +3439,7 @@
               "text": "rotate the staging keys",
               "re": null,
               "replyTo": null,
-              "thread": "d9f2d28d-d2fc-41d6-994e-d96089a563b9",
+              "thread": "6e70c328-5602-43c1-8e1d-458f40fc4653",
               "labels": {
                 "area": "infra",
                 "board.task": "ready"
@@ -3453,7 +3453,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-12-02T21:47:14.900Z",
+              "createdAt": "2026-12-02T22:29:20.882Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -3656,7 +3656,7 @@
                 "text": "build v42",
                 "re": null,
                 "replyTo": null,
-                "thread": "650c3aee-c01a-4524-9966-9eecf817de75",
+                "thread": "5a5df439-4630-42fa-b67e-a4e31025b9ec",
                 "labels": {
                   "board.task": "ready"
                 },
@@ -3669,7 +3669,7 @@
                 "noSync": false,
                 "origin": null,
                 "from": null,
-                "createdAt": "2026-12-02T21:47:14.904Z",
+                "createdAt": "2026-12-02T22:29:20.887Z",
                 "editedAt": null,
                 "deleted": false,
                 "undelivered": {},
@@ -3705,7 +3705,7 @@
                 "text": "ship v42",
                 "re": null,
                 "replyTo": null,
-                "thread": "e428b1b5-b82f-4dcb-a738-6e8894e48514",
+                "thread": "598f419a-b25c-4ff9-9aa7-da1735e641d5",
                 "labels": {
                   "board.task": "waiting"
                 },
@@ -3718,7 +3718,7 @@
                 "noSync": false,
                 "origin": null,
                 "from": null,
-                "createdAt": "2026-12-02T21:47:14.904Z",
+                "createdAt": "2026-12-02T22:29:20.887Z",
                 "editedAt": null,
                 "deleted": false,
                 "undelivered": {},
@@ -3817,7 +3817,7 @@
                 "text": "build v42",
                 "re": null,
                 "replyTo": null,
-                "thread": "650c3aee-c01a-4524-9966-9eecf817de75",
+                "thread": "5a5df439-4630-42fa-b67e-a4e31025b9ec",
                 "labels": {
                   "board.task": "ready"
                 },
@@ -3830,7 +3830,7 @@
                 "noSync": false,
                 "origin": null,
                 "from": null,
-                "createdAt": "2026-12-02T21:47:14.904Z",
+                "createdAt": "2026-12-02T22:29:20.887Z",
                 "editedAt": null,
                 "deleted": false,
                 "undelivered": {},
@@ -3866,7 +3866,7 @@
                 "text": "ship v42",
                 "re": null,
                 "replyTo": null,
-                "thread": "e428b1b5-b82f-4dcb-a738-6e8894e48514",
+                "thread": "598f419a-b25c-4ff9-9aa7-da1735e641d5",
                 "labels": {
                   "board.task": "waiting"
                 },
@@ -3879,7 +3879,7 @@
                 "noSync": false,
                 "origin": null,
                 "from": null,
-                "createdAt": "2026-12-02T21:47:14.904Z",
+                "createdAt": "2026-12-02T22:29:20.887Z",
                 "editedAt": null,
                 "deleted": false,
                 "undelivered": {},
@@ -4016,7 +4016,7 @@
               "text": "rotate the staging keys",
               "re": null,
               "replyTo": null,
-              "thread": "d9f2d28d-d2fc-41d6-994e-d96089a563b9",
+              "thread": "6e70c328-5602-43c1-8e1d-458f40fc4653",
               "labels": {
                 "area": "infra",
                 "board.task": "claimed"
@@ -4030,7 +4030,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-12-02T21:47:14.900Z",
+              "createdAt": "2026-12-02T22:29:20.882Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -4055,7 +4055,7 @@
                 "epoch": 1,
                 "claim": {
                   "actor": "workbus:user:jared",
-                  "until": "2026-12-02T22:02:14.915Z"
+                  "until": "2026-12-02T22:44:20.899Z"
                 },
                 "blocked": null,
                 "answer": null,
@@ -4065,8 +4065,8 @@
             },
             "claim": {
               "epoch": 1,
-              "token": "wSs5Aj_s1PYCRlGBdQRuk36GDo4E_wH7feoK7XzLXSQ",
-              "until": "2026-12-02T22:02:14.915Z"
+              "token": "930787upR-L9Owe5kLT-HlJp6XDooqOjfWyMKXUeD54",
+              "until": "2026-12-02T22:44:20.899Z"
             }
           }
         }
@@ -4148,7 +4148,7 @@
               "text": "rotate the staging keys",
               "re": null,
               "replyTo": null,
-              "thread": "d9f2d28d-d2fc-41d6-994e-d96089a563b9",
+              "thread": "6e70c328-5602-43c1-8e1d-458f40fc4653",
               "labels": {
                 "area": "infra",
                 "board.task": "claimed"
@@ -4162,7 +4162,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-12-02T21:47:14.900Z",
+              "createdAt": "2026-12-02T22:29:20.882Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -4187,7 +4187,7 @@
                 "epoch": 2,
                 "claim": {
                   "actor": "workbus:user:jared",
-                  "until": "2026-12-02T21:57:14.926Z"
+                  "until": "2026-12-02T22:39:20.916Z"
                 },
                 "blocked": null,
                 "answer": null,
@@ -4197,8 +4197,8 @@
             },
             "claim": {
               "epoch": 2,
-              "token": "m3Bih0mW938lbf4KXpq2WrW_ZTpgjH52QvwyFuFhxtk",
-              "until": "2026-12-02T21:57:14.926Z"
+              "token": "1bn5ON_Am22AJ2nxXCVnb1nzy0Lsarr9Xua0Zr5jSNY",
+              "until": "2026-12-02T22:39:20.916Z"
             }
           }
         }
@@ -4280,7 +4280,7 @@
             },
             "body": {
               "epoch": 1,
-              "token": "wSs5Aj_s1PYCRlGBdQRuk36GDo4E_wH7feoK7XzLXSQ",
+              "token": "930787upR-L9Owe5kLT-HlJp6XDooqOjfWyMKXUeD54",
               "lease": 1800
             }
           },
@@ -4292,7 +4292,7 @@
               "text": "rotate the staging keys",
               "re": null,
               "replyTo": null,
-              "thread": "d9f2d28d-d2fc-41d6-994e-d96089a563b9",
+              "thread": "6e70c328-5602-43c1-8e1d-458f40fc4653",
               "labels": {
                 "area": "infra",
                 "board.task": "claimed"
@@ -4306,7 +4306,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-12-02T21:47:14.900Z",
+              "createdAt": "2026-12-02T22:29:20.882Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -4331,7 +4331,7 @@
                 "epoch": 1,
                 "claim": {
                   "actor": "workbus:user:jared",
-                  "until": "2026-12-02T22:17:14.918Z"
+                  "until": "2026-12-02T22:59:20.904Z"
                 },
                 "blocked": null,
                 "answer": null,
@@ -4339,7 +4339,7 @@
                 "reason": null
               }
             },
-            "until": "2026-12-02T22:17:14.918Z"
+            "until": "2026-12-02T22:59:20.904Z"
           }
         }
       }
@@ -4416,7 +4416,7 @@
             },
             "body": {
               "epoch": 1,
-              "token": "wSs5Aj_s1PYCRlGBdQRuk36GDo4E_wH7feoK7XzLXSQ"
+              "token": "930787upR-L9Owe5kLT-HlJp6XDooqOjfWyMKXUeD54"
             }
           },
           "status": 200,
@@ -4427,7 +4427,7 @@
               "text": "rotate the staging keys",
               "re": null,
               "replyTo": null,
-              "thread": "d9f2d28d-d2fc-41d6-994e-d96089a563b9",
+              "thread": "6e70c328-5602-43c1-8e1d-458f40fc4653",
               "labels": {
                 "area": "infra",
                 "board.task": "ready"
@@ -4441,7 +4441,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-12-02T21:47:14.900Z",
+              "createdAt": "2026-12-02T22:29:20.882Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -4560,7 +4560,7 @@
             },
             "body": {
               "epoch": 2,
-              "token": "m3Bih0mW938lbf4KXpq2WrW_ZTpgjH52QvwyFuFhxtk",
+              "token": "1bn5ON_Am22AJ2nxXCVnb1nzy0Lsarr9Xua0Zr5jSNY",
               "result": "rotated; the old keys are revoked"
             }
           },
@@ -4572,7 +4572,7 @@
               "text": "rotate the staging keys",
               "re": null,
               "replyTo": null,
-              "thread": "d9f2d28d-d2fc-41d6-994e-d96089a563b9",
+              "thread": "6e70c328-5602-43c1-8e1d-458f40fc4653",
               "labels": {
                 "area": "infra",
                 "board.task": "completed"
@@ -4586,7 +4586,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-12-02T21:47:14.900Z",
+              "createdAt": "2026-12-02T22:29:20.882Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -4627,7 +4627,7 @@
             },
             "body": {
               "epoch": 2,
-              "token": "m3Bih0mW938lbf4KXpq2WrW_ZTpgjH52QvwyFuFhxtk"
+              "token": "1bn5ON_Am22AJ2nxXCVnb1nzy0Lsarr9Xua0Zr5jSNY"
             }
           },
           "status": 409,
@@ -4718,7 +4718,7 @@
             },
             "body": {
               "epoch": 1,
-              "token": "UHb3KIz22UrJ5yj-Qc9QbP4qBHziTehfdgvaxIuh77g",
+              "token": "eyJf7IsN3OwAHFVG9PJfxe67jHzxZZ--b0cl_VqQpSA",
               "reason": "the build ran out of disk"
             }
           },
@@ -4730,7 +4730,7 @@
               "text": "build v42",
               "re": null,
               "replyTo": null,
-              "thread": "650c3aee-c01a-4524-9966-9eecf817de75",
+              "thread": "5a5df439-4630-42fa-b67e-a4e31025b9ec",
               "labels": {
                 "board.task": "failed"
               },
@@ -4743,7 +4743,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-12-02T21:47:14.904Z",
+              "createdAt": "2026-12-02T22:29:20.887Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -4871,7 +4871,7 @@
               "text": "build v42",
               "re": null,
               "replyTo": null,
-              "thread": "650c3aee-c01a-4524-9966-9eecf817de75",
+              "thread": "5a5df439-4630-42fa-b67e-a4e31025b9ec",
               "labels": {
                 "board.task": "blocked"
               },
@@ -4884,7 +4884,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-12-02T21:47:14.904Z",
+              "createdAt": "2026-12-02T22:29:20.887Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -4979,7 +4979,7 @@
               "text": "build v42",
               "re": null,
               "replyTo": null,
-              "thread": "650c3aee-c01a-4524-9966-9eecf817de75",
+              "thread": "5a5df439-4630-42fa-b67e-a4e31025b9ec",
               "labels": {
                 "board.task": "ready"
               },
@@ -4992,7 +4992,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-12-02T21:47:14.904Z",
+              "createdAt": "2026-12-02T22:29:20.887Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -5081,7 +5081,7 @@
               "text": "build v42",
               "re": null,
               "replyTo": null,
-              "thread": "650c3aee-c01a-4524-9966-9eecf817de75",
+              "thread": "5a5df439-4630-42fa-b67e-a4e31025b9ec",
               "labels": {
                 "board.task": "ready"
               },
@@ -5094,7 +5094,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-12-02T21:47:14.904Z",
+              "createdAt": "2026-12-02T22:29:20.887Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -5212,7 +5212,7 @@
               "text": "ship v42",
               "re": null,
               "replyTo": null,
-              "thread": "e428b1b5-b82f-4dcb-a738-6e8894e48514",
+              "thread": "598f419a-b25c-4ff9-9aa7-da1735e641d5",
               "labels": {
                 "board.task": "waiting"
               },
@@ -5225,7 +5225,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-12-02T21:47:14.904Z",
+              "createdAt": "2026-12-02T22:29:20.887Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -5343,7 +5343,7 @@
               "text": "ship v42",
               "re": null,
               "replyTo": null,
-              "thread": "e428b1b5-b82f-4dcb-a738-6e8894e48514",
+              "thread": "598f419a-b25c-4ff9-9aa7-da1735e641d5",
               "labels": {
                 "board.task": "waiting"
               },
@@ -5356,7 +5356,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-12-02T21:47:14.904Z",
+              "createdAt": "2026-12-02T22:29:20.887Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -5467,7 +5467,7 @@
               "text": "ship v42",
               "re": null,
               "replyTo": null,
-              "thread": "e428b1b5-b82f-4dcb-a738-6e8894e48514",
+              "thread": "598f419a-b25c-4ff9-9aa7-da1735e641d5",
               "labels": {
                 "board.task": "canceled"
               },
@@ -5480,7 +5480,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-12-02T21:47:14.904Z",
+              "createdAt": "2026-12-02T22:29:20.887Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -5978,7 +5978,7 @@
               },
               "capped": false,
               "by": "workbus:user:jared",
-              "at": "2026-12-02T21:47:15.026Z"
+              "at": "2026-12-02T22:29:21.021Z"
             }
           }
         }
@@ -6380,7 +6380,7 @@
                 },
                 "capped": false,
                 "by": "workbus:user:jared",
-                "at": "2026-12-02T21:47:15.031Z"
+                "at": "2026-12-02T22:29:21.027Z"
               },
               {
                 "id": "g6",
@@ -6396,7 +6396,7 @@
                 },
                 "capped": false,
                 "by": "workbus:user:jared",
-                "at": "2026-12-02T21:47:15.031Z"
+                "at": "2026-12-02T22:29:21.027Z"
               }
             ]
           }
@@ -7033,7 +7033,7 @@
               },
               "capped": false,
               "by": "workbus:user:jared",
-              "at": "2026-12-02T21:47:15.028Z"
+              "at": "2026-12-02T22:29:21.023Z"
             }
           }
         }
@@ -7304,7 +7304,7 @@
                 },
                 "capped": false,
                 "by": "workbus:user:jared",
-                "at": "2026-12-02T21:47:15.028Z"
+                "at": "2026-12-02T22:29:21.023Z"
               }
             ],
             "capped": null,
@@ -7534,7 +7534,7 @@
               },
               "builtIn": false,
               "by": "workbus:user:jared",
-              "at": "2026-12-02T21:47:15.039Z"
+              "at": "2026-12-02T22:29:21.038Z"
             },
             "created": true
           }
@@ -7607,7 +7607,7 @@
               },
               "builtIn": false,
               "by": "workbus:user:jared",
-              "at": "2026-12-02T21:47:15.039Z"
+              "at": "2026-12-02T22:29:21.038Z"
             }
           }
         }
@@ -7748,12 +7748,12 @@
               "labels": {},
               "noSync": false,
               "attachments": [],
-              "first": "2026-12-03T21:47:15.006Z",
+              "first": "2026-12-03T22:29:21.000Z",
               "every": 86400000,
               "until": null,
               "times": 5,
               "sent": 0,
-              "next": "2026-12-03T21:47:15.006Z",
+              "next": "2026-12-03T22:29:21.000Z",
               "last": null,
               "state": "pending",
               "canceled": null,
@@ -7768,7 +7768,7 @@
                 "name": "Jared",
                 "avatar": null
               },
-              "createdAt": "2026-12-02T21:47:15.006Z"
+              "createdAt": "2026-12-02T22:29:21.000Z"
             }
           }
         }
@@ -7858,12 +7858,12 @@
                 "labels": {},
                 "noSync": false,
                 "attachments": [],
-                "first": "2026-12-03T21:47:15.006Z",
+                "first": "2026-12-03T22:29:21.000Z",
                 "every": 86400000,
                 "until": null,
                 "times": 5,
                 "sent": 0,
-                "next": "2026-12-03T21:47:15.006Z",
+                "next": "2026-12-03T22:29:21.000Z",
                 "last": null,
                 "state": "pending",
                 "canceled": null,
@@ -7878,7 +7878,7 @@
                   "name": "Jared",
                   "avatar": null
                 },
-                "createdAt": "2026-12-02T21:47:15.006Z"
+                "createdAt": "2026-12-02T22:29:21.000Z"
               }
             ]
           }
@@ -7938,7 +7938,7 @@
               "labels": {},
               "noSync": false,
               "attachments": [],
-              "first": "2026-12-03T21:47:15.006Z",
+              "first": "2026-12-03T22:29:21.000Z",
               "every": 86400000,
               "until": null,
               "times": 5,
@@ -7965,7 +7965,7 @@
                 "name": "Jared",
                 "avatar": null
               },
-              "createdAt": "2026-12-02T21:47:15.006Z"
+              "createdAt": "2026-12-02T22:29:21.000Z"
             },
             "canceled": true
           }
@@ -8029,7 +8029,7 @@
           "status": 201,
           "response": {
             "attachment": {
-              "id": "wkS_cnLCgUc-Q2GnhCyxfw",
+              "id": "Dr86wxxFVYWCRvcZ8FaU2A",
               "name": "build.log",
               "type": "text/plain",
               "size": 13
@@ -8080,7 +8080,7 @@
         "x-example": {
           "request": {
             "method": "GET",
-            "path": "/attachments/wkS_cnLCgUc-Q2GnhCyxfw"
+            "path": "/attachments/Dr86wxxFVYWCRvcZ8FaU2A"
           },
           "status": 200,
           "headers": {
@@ -8549,19 +8549,19 @@
               {
                 "id": "9ec7cbc4-01c6-85d2-999a-ab275bee2146",
                 "watcher": "@sync",
-                "thread": "26ea24fe-da9a-4faa-ae2a-9b13d0a2ad55",
-                "lease": "adfaa7efd810bc36c6a5fa610993bf47",
+                "thread": "6393003b-73c9-48bb-bf1f-38665d3c9e7b",
+                "lease": "ddbd6e3a9f41bf3dcd3c3000b72e1646",
                 "attempt": 0,
                 "event": {
                   "cursor": "3",
                   "type": "message.posted",
-                  "createdAt": "2026-12-02T21:47:14.822Z",
+                  "createdAt": "2026-12-02T22:29:20.800Z",
                   "payload": {
                     "channel": "ops/old",
                     "text": "the last word here",
                     "re": null,
                     "replyTo": null,
-                    "thread": "26ea24fe-da9a-4faa-ae2a-9b13d0a2ad55",
+                    "thread": "6393003b-73c9-48bb-bf1f-38665d3c9e7b",
                     "labels": {},
                     "noSync": false,
                     "by": {
@@ -8578,7 +8578,7 @@
                     "text": "the last word here",
                     "re": null,
                     "replyTo": null,
-                    "thread": "26ea24fe-da9a-4faa-ae2a-9b13d0a2ad55",
+                    "thread": "6393003b-73c9-48bb-bf1f-38665d3c9e7b",
                     "labels": {},
                     "reactions": {},
                     "by": {
@@ -8589,7 +8589,7 @@
                     "noSync": false,
                     "origin": null,
                     "from": null,
-                    "createdAt": "2026-12-02T21:47:14.822Z",
+                    "createdAt": "2026-12-02T22:29:20.800Z",
                     "editedAt": null,
                     "deleted": false,
                     "undelivered": {},
@@ -8695,7 +8695,7 @@
               "content-type": "application/json"
             },
             "body": {
-              "lease": "adfaa7efd810bc36c6a5fa610993bf47"
+              "lease": "ddbd6e3a9f41bf3dcd3c3000b72e1646"
             }
           },
           "status": 200,
@@ -10886,7 +10886,7 @@
               {
                 "id": "b99aa6b9-1702-867f-bf59-3ee00fad58fe",
                 "channel": "tracker:eng",
-                "createdAt": "2026-12-02T21:47:15.071Z",
+                "createdAt": "2026-12-02T22:29:21.075Z",
                 "sync": "tracker",
                 "event": {
                   "kind": "message",
@@ -11158,7 +11158,7 @@
                 "id": "b99aa6b9-1702-867f-bf59-3ee00fad58fe",
                 "key": "tracker",
                 "thread": "tracker:eng/T-12",
-                "lease": "3a8127289da3cd94eff961289abfb7e4",
+                "lease": "381526f96fa04700fe37e39677cd7ae5",
                 "attempt": 0,
                 "event": {
                   "kind": "message",
@@ -11265,7 +11265,7 @@
               "content-type": "application/json"
             },
             "body": {
-              "lease": "3a8127289da3cd94eff961289abfb7e4"
+              "lease": "381526f96fa04700fe37e39677cd7ae5"
             }
           },
           "status": 200,
@@ -11399,7 +11399,7 @@
               "text": "How we ship the web app.\n\n## Ship\n\nRun the deploy from main.\n\n### Rollback\n\nRoll back to the previous version by its ID.\n\n## Monitoring\n\nWatch the error rate for an hour.\n",
               "re": null,
               "replyTo": null,
-              "thread": "9dd3f06d-0a50-4ec6-99a0-cf2b7270ebe5",
+              "thread": "bf74ac47-68f4-45c0-953a-593b1b05e743",
               "labels": {
                 "owner": "ops",
                 "board.doc": "docs/runbooks/deploy"
@@ -11413,7 +11413,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-12-02T21:47:14.967Z",
+              "createdAt": "2026-12-02T22:29:20.962Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -11458,7 +11458,7 @@
                     "subtree": "38"
                   }
                 ],
-                "createdAt": "2026-12-02T21:47:14.967Z",
+                "createdAt": "2026-12-02T22:29:20.962Z",
                 "proposals": []
               }
             }
@@ -11568,7 +11568,7 @@
                   "subtree": "38"
                 }
               ],
-              "createdAt": "2026-12-02T21:47:14.967Z"
+              "createdAt": "2026-12-02T22:29:20.962Z"
             },
             "body": "How we ship the web app.\n\n## Ship\n\nRun the deploy from main.\n\n### Rollback\n\nRoll back to the previous version by its ID.\n\n## Monitoring\n\nWatch the error rate for an hour.\n"
           }
@@ -11677,7 +11677,7 @@
                   "subtree": "38"
                 }
               ],
-              "createdAt": "2026-12-02T21:47:14.967Z"
+              "createdAt": "2026-12-02T22:29:20.962Z"
             },
             "section": {
               "key": "ship/rollback",
@@ -11894,7 +11894,7 @@
                   "subtree": "38"
                 }
               ],
-              "createdAt": "2026-12-02T21:47:14.967Z"
+              "createdAt": "2026-12-02T22:29:20.962Z"
             },
             "revision": "41"
           }
@@ -12036,7 +12036,7 @@
                   "subtree": "38"
                 }
               ],
-              "createdAt": "2026-12-02T21:47:14.967Z"
+              "createdAt": "2026-12-02T22:29:20.962Z"
             },
             "revision": "41"
           }
@@ -12098,7 +12098,7 @@
             "current": "How we ship the web app.\n\n## Ship\n\nRun the deploy from main.\n\n### Rollback\n\nRoll back with deploy rollback <id>, the ID of the last green version.\n\n## Monitoring\n\nWatch the error rate for an hour.\n",
             "proposed": "How we ship the web app.\n\n## Ship\n\nRun the deploy from main.\n\n### Rollback\n\nRoll back with deploy rollback <id>, the ID of the last green version.\n\n## Monitoring\n\nWatch the error rate and p95 latency for an hour.\n",
             "by": "workbus:user:jared",
-            "at": "2026-12-02T21:47:14.995Z"
+            "at": "2026-12-02T22:29:20.987Z"
           }
         }
       }
@@ -12171,7 +12171,7 @@
               {
                 "revision": "38",
                 "kind": "created",
-                "at": "2026-12-02T21:47:14.967Z",
+                "at": "2026-12-02T22:29:20.962Z",
                 "by": {
                   "actor": "workbus:user:jared",
                   "principal": "workbus:user:jared",
@@ -12181,7 +12181,7 @@
               {
                 "revision": "41",
                 "kind": "edited",
-                "at": "2026-12-02T21:47:14.975Z",
+                "at": "2026-12-02T22:29:20.971Z",
                 "by": {
                   "actor": "workbus:user:jared",
                   "principal": "workbus:user:jared",
@@ -12469,14 +12469,14 @@
                 "discussion": null,
                 "channel": "deploys",
                 "cause": "created",
-                "at": "2026-12-02T21:47:14.837Z"
+                "at": "2026-12-02T22:29:20.817Z"
               },
               {
                 "thread": "3",
                 "discussion": null,
                 "channel": "ops/old",
                 "cause": "created",
-                "at": "2026-12-02T21:47:14.822Z"
+                "at": "2026-12-02T22:29:20.800Z"
               }
             ]
           }
@@ -12735,7 +12735,7 @@
           "headers": {
             "content-type": "text/plain;charset=UTF-8"
           },
-          "response": "[\"resolve\",1,{\"actor\":\"workbus:user:jared\",\"principal\":\"workbus:user:jared\",\"kind\":\"person\",\"handle\":\"jared\",\"name\":\"Jared\",\"avatar\":null,\"profile\":null,\"role\":\"owner\",\"expiresAt\":\"2026-12-03T09:47:14.000Z\",\"can\":{\"*\":[[\"read\",\"post\",\"react\",\"label\",\"sync\",\"manage\"]]}}]"
+          "response": "[\"resolve\",1,{\"actor\":\"workbus:user:jared\",\"principal\":\"workbus:user:jared\",\"kind\":\"person\",\"handle\":\"jared\",\"name\":\"Jared\",\"avatar\":null,\"profile\":null,\"role\":\"owner\",\"expiresAt\":\"2026-12-03T10:29:20.000Z\",\"can\":{\"*\":[[\"read\",\"post\",\"react\",\"label\",\"sync\",\"manage\"]]}}]"
         }
       }
     },
@@ -12802,10 +12802,10 @@
               },
               "serverInfo": {
                 "name": "workbus",
-                "title": "Workbus: docsmx6np9rc",
+                "title": "Workbus: docsmx6p7et7",
                 "version": "0.1.0"
               },
-              "instructions": "The board docsmx6np9rc, as jared. board_read, board_messages, board_post, board_reply, board_search, board_unread, and board_mark_read do one thing each; doc_read, doc_edit, doc_create, and doc_search keep docs by section; run_code runs a script of many board calls at once."
+              "instructions": "The board docsmx6p7et7, as jared. board_read, board_messages, board_post, board_reply, board_search, board_unread, and board_mark_read do one thing each; doc_read, doc_edit, doc_create, and doc_search keep docs by section; run_code runs a script of many board calls at once."
             }
           }
         }
@@ -12967,7 +12967,7 @@
               "pages": 0
             },
             "last": null,
-            "next": 1796269634793
+            "next": 1796272160770
           }
         }
       },
@@ -13138,7 +13138,7 @@
               "pages": 0
             },
             "last": null,
-            "next": 1796269634793
+            "next": 1796272160770
           }
         }
       }
@@ -13281,6 +13281,19 @@
             }
           },
           {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "words",
+                "meaning",
+                "both"
+              ]
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -13328,7 +13341,7 @@
                 "kind": "reply",
                 "channel": "deploys",
                 "thread": "6",
-                "at": "2026-12-02T21:47:14.843Z",
+                "at": "2026-12-02T22:29:20.823Z",
                 "snippet": {
                   "text": "smoke tests pass",
                   "marks": [
@@ -13346,6 +13359,7 @@
               }
             ],
             "next": null,
+            "mode": "words",
             "index": {
               "cursor": "51",
               "head": "51",
@@ -13355,6 +13369,30 @@
                 "until": "51",
                 "events": 0,
                 "jobs": 0
+              },
+              "meaning": {
+                "on": false,
+                "model": null,
+                "backfill": {
+                  "running": false,
+                  "pending": 0,
+                  "embedded": 0,
+                  "chunks": 0
+                },
+                "cost": {
+                  "index": {
+                    "tokens": 0,
+                    "usd": 0,
+                    "calls": 0
+                  },
+                  "query": {
+                    "tokens": 0,
+                    "usd": 0,
+                    "calls": 0
+                  },
+                  "estimated": false
+                },
+                "error": null
               }
             }
           }
@@ -13407,8 +13445,8 @@
     "version": "0.1.0",
     "discovery": {
       "version": "0.1.0",
-      "url": "https://workbus.example.com/b/docsmx6np9rc",
-      "audience": "https://workbus.example.com/b/docsmx6np9rc",
+      "url": "https://workbus.example.com/b/docsmx6p7et7",
+      "audience": "https://workbus.example.com/b/docsmx6p7et7",
       "team_id": null,
       "project_id": null,
       "sync": []
@@ -13764,7 +13802,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\n  \"threads\": [\n    {\n      \"message\": {\n        \"id\": \"6\",\n        \"channel\": \"deploys\",\n        \"text\": \"v42 is live on production (eu and us)\",\n        \"re\": null,\n        \"replyTo\": null,\n        \"thread\": \"deploy-v42\",\n        \"labels\": {\n          \"env\": \"production\",\n          \"status\": \"verified\"\n        },\n        \"reactions\": {\n          \"eyes\": [\n            \"workbus:user:jared\"\n          ]\n        },\n        \"by\": {\n          \"actor\": \"workbus:user:jared\",\n          \"principal\": \"workbus:user:jared\",\n          \"profile\": null\n        },\n        \"noSync\": false,\n        \"origin\": null,\n        \"from\": null,\n        \"createdAt\": \"2026-12-02T21:47:14.837Z\",\n        \"editedAt\": \"2026-12-02T21:47:14.849Z\",\n        \"deleted\": false,\n        \"undelivered\": {},\n        \"attachments\": [],\n        \"links\": [],\n        \"version\": 11,\n        \"revision\": 9,\n        \"author\": {\n          \"kind\": \"person\",\n          \"handle\": \"jared\",\n          \"name\": \"Jared\",\n          \"avatar\": null,\n          \"verified\": true\n        },\n        \"blocks\": []\n      },\n      \"replies\": 2,\n      \"last\": {\n        \"id\": \"47\",\n        \"channel\": \"deploys\",\n        \"text\": \"the build log\",\n        \"re\": \"6\",\n        \"replyTo\": null,\n        \"thread\": \"deploy-v42\",\n        \"labels\": {},\n        \"reactions\": {},\n        \"by\": {\n          \"actor\": \"workbus:user:jared\",\n          \"principal\": \"workbus:user:jared\",\n          \"profile\": null\n        },\n        \"noSync\": false,\n        \"origin\": null,\n        \"from\": null,\n        \"createdAt\": \"2026-12-02T21:47:15.018Z\",\n        \"editedAt\": null,\n        \"deleted\": false,\n        \"undelivered\": {},\n        \"attachments\": [\n          {\n            \"id\": \"wkS_cnLCgUc-Q2GnhCyxfw\",\n            \"name\": \"build.log\",\n            \"type\": \"text/plain\",\n            \"size\": 13\n          }\n        ],\n        \"links\": [],\n        \"version\": 47,\n        \"revision\": 47,\n        \"author\": {\n          \"kind\": \"person\",\n          \"handle\": \"jared\",\n          \"name\": \"Jared\",\n          \"avatar\": null,\n          \"verified\": true\n        },\n        \"blocks\": []\n      }\n    }\n  ],\n  \"cursor\": \"51\",\n  \"older\": \"47.6\"\n}"
+                "text": "{\n  \"threads\": [\n    {\n      \"message\": {\n        \"id\": \"6\",\n        \"channel\": \"deploys\",\n        \"text\": \"v42 is live on production (eu and us)\",\n        \"re\": null,\n        \"replyTo\": null,\n        \"thread\": \"deploy-v42\",\n        \"labels\": {\n          \"env\": \"production\",\n          \"status\": \"verified\"\n        },\n        \"reactions\": {\n          \"eyes\": [\n            \"workbus:user:jared\"\n          ]\n        },\n        \"by\": {\n          \"actor\": \"workbus:user:jared\",\n          \"principal\": \"workbus:user:jared\",\n          \"profile\": null\n        },\n        \"noSync\": false,\n        \"origin\": null,\n        \"from\": null,\n        \"createdAt\": \"2026-12-02T22:29:20.817Z\",\n        \"editedAt\": \"2026-12-02T22:29:20.828Z\",\n        \"deleted\": false,\n        \"undelivered\": {},\n        \"attachments\": [],\n        \"links\": [],\n        \"version\": 11,\n        \"revision\": 9,\n        \"author\": {\n          \"kind\": \"person\",\n          \"handle\": \"jared\",\n          \"name\": \"Jared\",\n          \"avatar\": null,\n          \"verified\": true\n        },\n        \"blocks\": []\n      },\n      \"replies\": 2,\n      \"last\": {\n        \"id\": \"47\",\n        \"channel\": \"deploys\",\n        \"text\": \"the build log\",\n        \"re\": \"6\",\n        \"replyTo\": null,\n        \"thread\": \"deploy-v42\",\n        \"labels\": {},\n        \"reactions\": {},\n        \"by\": {\n          \"actor\": \"workbus:user:jared\",\n          \"principal\": \"workbus:user:jared\",\n          \"profile\": null\n        },\n        \"noSync\": false,\n        \"origin\": null,\n        \"from\": null,\n        \"createdAt\": \"2026-12-02T22:29:21.013Z\",\n        \"editedAt\": null,\n        \"deleted\": false,\n        \"undelivered\": {},\n        \"attachments\": [\n          {\n            \"id\": \"Dr86wxxFVYWCRvcZ8FaU2A\",\n            \"name\": \"build.log\",\n            \"type\": \"text/plain\",\n            \"size\": 13\n          }\n        ],\n        \"links\": [],\n        \"version\": 47,\n        \"revision\": 47,\n        \"author\": {\n          \"kind\": \"person\",\n          \"handle\": \"jared\",\n          \"name\": \"Jared\",\n          \"avatar\": null,\n          \"verified\": true\n        },\n        \"blocks\": []\n      }\n    }\n  ],\n  \"cursor\": \"51\",\n  \"older\": \"47.6\"\n}"
               }
             ]
           }
@@ -13790,7 +13828,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\n  \"message\": {\n    \"id\": \"6\",\n    \"channel\": \"deploys\",\n    \"text\": \"v42 is live on production (eu and us)\",\n    \"re\": null,\n    \"replyTo\": null,\n    \"thread\": \"deploy-v42\",\n    \"labels\": {\n      \"env\": \"production\",\n      \"status\": \"verified\"\n    },\n    \"reactions\": {\n      \"eyes\": [\n        \"workbus:user:jared\"\n      ]\n    },\n    \"by\": {\n      \"actor\": \"workbus:user:jared\",\n      \"principal\": \"workbus:user:jared\",\n      \"profile\": null\n    },\n    \"noSync\": false,\n    \"origin\": null,\n    \"from\": null,\n    \"createdAt\": \"2026-12-02T21:47:14.837Z\",\n    \"editedAt\": \"2026-12-02T21:47:14.849Z\",\n    \"deleted\": false,\n    \"undelivered\": {},\n    \"attachments\": [],\n    \"links\": [],\n    \"version\": 11,\n    \"revision\": 9,\n    \"author\": {\n      \"kind\": \"person\",\n      \"handle\": \"jared\",\n      \"name\": \"Jared\",\n      \"avatar\": null,\n      \"verified\": true\n    },\n    \"blocks\": []\n  },\n  \"replies\": [\n    {\n      \"id\": \"47\",\n      \"channel\": \"deploys\",\n      \"text\": \"the build log\",\n      \"re\": \"6\",\n      \"replyTo\": null,\n      \"thread\": \"deploy-v42\",\n      \"labels\": {},\n      \"reactions\": {},\n      \"by\": {\n        \"actor\": \"workbus:user:jared\",\n        \"principal\": \"workbus:user:jared\",\n        \"profile\": null\n      },\n      \"noSync\": false,\n      \"origin\": null,\n      \"from\": null,\n      \"createdAt\": \"2026-12-02T21:47:15.018Z\",\n      \"editedAt\": null,\n      \"deleted\": false,\n      \"undelivered\": {},\n      \"attachments\": [\n        {\n          \"id\": \"wkS_cnLCgUc-Q2GnhCyxfw\",\n          \"name\": \"build.log\",\n          \"type\": \"text/plain\",\n          \"size\": 13\n        }\n      ],\n      \"links\": [],\n      \"version\": 47,\n      \"revision\": 47,\n      \"author\": {\n        \"kind\": \"person\",\n        \"handle\": \"jared\",\n        \"name\": \"Jared\",\n        \"avatar\": null,\n        \"verified\": true\n      },\n      \"blocks\": []\n    }\n  ],\n  \"cursor\": \"51\",\n  \"schedules\": []\n}"
+                "text": "{\n  \"message\": {\n    \"id\": \"6\",\n    \"channel\": \"deploys\",\n    \"text\": \"v42 is live on production (eu and us)\",\n    \"re\": null,\n    \"replyTo\": null,\n    \"thread\": \"deploy-v42\",\n    \"labels\": {\n      \"env\": \"production\",\n      \"status\": \"verified\"\n    },\n    \"reactions\": {\n      \"eyes\": [\n        \"workbus:user:jared\"\n      ]\n    },\n    \"by\": {\n      \"actor\": \"workbus:user:jared\",\n      \"principal\": \"workbus:user:jared\",\n      \"profile\": null\n    },\n    \"noSync\": false,\n    \"origin\": null,\n    \"from\": null,\n    \"createdAt\": \"2026-12-02T22:29:20.817Z\",\n    \"editedAt\": \"2026-12-02T22:29:20.828Z\",\n    \"deleted\": false,\n    \"undelivered\": {},\n    \"attachments\": [],\n    \"links\": [],\n    \"version\": 11,\n    \"revision\": 9,\n    \"author\": {\n      \"kind\": \"person\",\n      \"handle\": \"jared\",\n      \"name\": \"Jared\",\n      \"avatar\": null,\n      \"verified\": true\n    },\n    \"blocks\": []\n  },\n  \"replies\": [\n    {\n      \"id\": \"47\",\n      \"channel\": \"deploys\",\n      \"text\": \"the build log\",\n      \"re\": \"6\",\n      \"replyTo\": null,\n      \"thread\": \"deploy-v42\",\n      \"labels\": {},\n      \"reactions\": {},\n      \"by\": {\n        \"actor\": \"workbus:user:jared\",\n        \"principal\": \"workbus:user:jared\",\n        \"profile\": null\n      },\n      \"noSync\": false,\n      \"origin\": null,\n      \"from\": null,\n      \"createdAt\": \"2026-12-02T22:29:21.013Z\",\n      \"editedAt\": null,\n      \"deleted\": false,\n      \"undelivered\": {},\n      \"attachments\": [\n        {\n          \"id\": \"Dr86wxxFVYWCRvcZ8FaU2A\",\n          \"name\": \"build.log\",\n          \"type\": \"text/plain\",\n          \"size\": 13\n        }\n      ],\n      \"links\": [],\n      \"version\": 47,\n      \"revision\": 47,\n      \"author\": {\n        \"kind\": \"person\",\n        \"handle\": \"jared\",\n        \"name\": \"Jared\",\n        \"avatar\": null,\n        \"verified\": true\n      },\n      \"blocks\": []\n    }\n  ],\n  \"cursor\": \"51\",\n  \"schedules\": []\n}"
               }
             ]
           }
@@ -13818,7 +13856,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\n  \"messages\": [\n    {\n      \"id\": \"6\",\n      \"channel\": \"deploys\",\n      \"text\": \"v42 is live on production (eu and us)\",\n      \"re\": null,\n      \"replyTo\": null,\n      \"thread\": \"deploy-v42\",\n      \"labels\": {\n        \"env\": \"production\",\n        \"status\": \"verified\"\n      },\n      \"reactions\": {\n        \"eyes\": [\n          \"workbus:user:jared\"\n        ]\n      },\n      \"by\": {\n        \"actor\": \"workbus:user:jared\",\n        \"principal\": \"workbus:user:jared\",\n        \"profile\": null\n      },\n      \"noSync\": false,\n      \"origin\": null,\n      \"from\": null,\n      \"createdAt\": \"2026-12-02T21:47:14.837Z\",\n      \"editedAt\": \"2026-12-02T21:47:14.849Z\",\n      \"deleted\": false,\n      \"undelivered\": {},\n      \"attachments\": [],\n      \"links\": [],\n      \"version\": 11,\n      \"revision\": 9,\n      \"author\": {\n        \"kind\": \"person\",\n        \"handle\": \"jared\",\n        \"name\": \"Jared\",\n        \"avatar\": null,\n        \"verified\": true\n      },\n      \"blocks\": []\n    },\n    {\n      \"id\": \"8\",\n      \"channel\": \"deploys\",\n      \"text\": \"smoke tests pass\",\n      \"re\": \"6\",\n      \"replyTo\": null,\n      \"thread\": \"deploy-v42\",\n      \"labels\": {},\n      \"reactions\": {},\n      \"by\": {\n        \"actor\": \"workbus:user:jared+checker\",\n        \"principal\": \"workbus:user:jared\",\n        \"profile\": \"checker\"\n      },\n      \"noSync\": false,\n      \"origin\": null,\n      \"from\": null,\n      \"createdAt\": \"2026-12-02T21:47:14.843Z\",\n      \"editedAt\": null,\n      \"deleted\": false,\n      \"undelivered\": {},\n      \"attachments\": [],\n      \"links\": [],\n      \"version\": 8,\n      \"revision\": 8,\n      \"author\": {\n        \"kind\": \"agent\",\n        \"handle\": \"jared/checker\",\n        \"name\": \"checker\",\n        \"avatar\": null,\n        \"via\": {\n          \"name\": \"jared\",\n          \"environment\": null\n        },\n        \"verified\": true\n      },\n      \"blocks\": []\n    }\n  ],\n  \"cursor\": \"51\"\n}"
+                "text": "{\n  \"messages\": [\n    {\n      \"id\": \"6\",\n      \"channel\": \"deploys\",\n      \"text\": \"v42 is live on production (eu and us)\",\n      \"re\": null,\n      \"replyTo\": null,\n      \"thread\": \"deploy-v42\",\n      \"labels\": {\n        \"env\": \"production\",\n        \"status\": \"verified\"\n      },\n      \"reactions\": {\n        \"eyes\": [\n          \"workbus:user:jared\"\n        ]\n      },\n      \"by\": {\n        \"actor\": \"workbus:user:jared\",\n        \"principal\": \"workbus:user:jared\",\n        \"profile\": null\n      },\n      \"noSync\": false,\n      \"origin\": null,\n      \"from\": null,\n      \"createdAt\": \"2026-12-02T22:29:20.817Z\",\n      \"editedAt\": \"2026-12-02T22:29:20.828Z\",\n      \"deleted\": false,\n      \"undelivered\": {},\n      \"attachments\": [],\n      \"links\": [],\n      \"version\": 11,\n      \"revision\": 9,\n      \"author\": {\n        \"kind\": \"person\",\n        \"handle\": \"jared\",\n        \"name\": \"Jared\",\n        \"avatar\": null,\n        \"verified\": true\n      },\n      \"blocks\": []\n    },\n    {\n      \"id\": \"8\",\n      \"channel\": \"deploys\",\n      \"text\": \"smoke tests pass\",\n      \"re\": \"6\",\n      \"replyTo\": null,\n      \"thread\": \"deploy-v42\",\n      \"labels\": {},\n      \"reactions\": {},\n      \"by\": {\n        \"actor\": \"workbus:user:jared+checker\",\n        \"principal\": \"workbus:user:jared\",\n        \"profile\": \"checker\"\n      },\n      \"noSync\": false,\n      \"origin\": null,\n      \"from\": null,\n      \"createdAt\": \"2026-12-02T22:29:20.823Z\",\n      \"editedAt\": null,\n      \"deleted\": false,\n      \"undelivered\": {},\n      \"attachments\": [],\n      \"links\": [],\n      \"version\": 8,\n      \"revision\": 8,\n      \"author\": {\n        \"kind\": \"agent\",\n        \"handle\": \"jared/checker\",\n        \"name\": \"checker\",\n        \"avatar\": null,\n        \"via\": {\n          \"name\": \"jared\",\n          \"environment\": null\n        },\n        \"verified\": true\n      },\n      \"blocks\": []\n    }\n  ],\n  \"cursor\": \"51\"\n}"
               }
             ]
           }
@@ -13845,7 +13883,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\n  \"message\": {\n    \"id\": \"52\",\n    \"channel\": \"deploys\",\n    \"text\": \"v43 is rolling out\",\n    \"re\": null,\n    \"replyTo\": null,\n    \"thread\": \"deploy-v43\",\n    \"labels\": {},\n    \"reactions\": {},\n    \"by\": {\n      \"actor\": \"workbus:user:jared\",\n      \"principal\": \"workbus:user:jared\",\n      \"profile\": null\n    },\n    \"noSync\": false,\n    \"origin\": null,\n    \"from\": null,\n    \"createdAt\": \"2026-12-02T21:47:16.648Z\",\n    \"editedAt\": null,\n    \"deleted\": false,\n    \"undelivered\": {},\n    \"attachments\": [],\n    \"links\": [],\n    \"version\": 52,\n    \"revision\": 52,\n    \"author\": {\n      \"kind\": \"person\",\n      \"handle\": \"jared\",\n      \"name\": \"Jared\",\n      \"avatar\": null,\n      \"verified\": true\n    },\n    \"blocks\": []\n  }\n}"
+                "text": "{\n  \"message\": {\n    \"id\": \"52\",\n    \"channel\": \"deploys\",\n    \"text\": \"v43 is rolling out\",\n    \"re\": null,\n    \"replyTo\": null,\n    \"thread\": \"deploy-v43\",\n    \"labels\": {},\n    \"reactions\": {},\n    \"by\": {\n      \"actor\": \"workbus:user:jared\",\n      \"principal\": \"workbus:user:jared\",\n      \"profile\": null\n    },\n    \"noSync\": false,\n    \"origin\": null,\n    \"from\": null,\n    \"createdAt\": \"2026-12-02T22:29:22.655Z\",\n    \"editedAt\": null,\n    \"deleted\": false,\n    \"undelivered\": {},\n    \"attachments\": [],\n    \"links\": [],\n    \"version\": 52,\n    \"revision\": 52,\n    \"author\": {\n      \"kind\": \"person\",\n      \"handle\": \"jared\",\n      \"name\": \"Jared\",\n      \"avatar\": null,\n      \"verified\": true\n    },\n    \"blocks\": []\n  }\n}"
               }
             ]
           }
@@ -13871,7 +13909,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\n  \"message\": {\n    \"id\": \"53\",\n    \"channel\": \"deploys\",\n    \"text\": \"canary is healthy\",\n    \"re\": \"6\",\n    \"replyTo\": null,\n    \"thread\": \"deploy-v42\",\n    \"labels\": {},\n    \"reactions\": {},\n    \"by\": {\n      \"actor\": \"workbus:user:jared\",\n      \"principal\": \"workbus:user:jared\",\n      \"profile\": null\n    },\n    \"noSync\": false,\n    \"origin\": null,\n    \"from\": null,\n    \"createdAt\": \"2026-12-02T21:47:16.653Z\",\n    \"editedAt\": null,\n    \"deleted\": false,\n    \"undelivered\": {},\n    \"attachments\": [],\n    \"links\": [],\n    \"version\": 53,\n    \"revision\": 53,\n    \"author\": {\n      \"kind\": \"person\",\n      \"handle\": \"jared\",\n      \"name\": \"Jared\",\n      \"avatar\": null,\n      \"verified\": true\n    },\n    \"blocks\": []\n  }\n}"
+                "text": "{\n  \"message\": {\n    \"id\": \"53\",\n    \"channel\": \"deploys\",\n    \"text\": \"canary is healthy\",\n    \"re\": \"6\",\n    \"replyTo\": null,\n    \"thread\": \"deploy-v42\",\n    \"labels\": {},\n    \"reactions\": {},\n    \"by\": {\n      \"actor\": \"workbus:user:jared\",\n      \"principal\": \"workbus:user:jared\",\n      \"profile\": null\n    },\n    \"noSync\": false,\n    \"origin\": null,\n    \"from\": null,\n    \"createdAt\": \"2026-12-02T22:29:22.660Z\",\n    \"editedAt\": null,\n    \"deleted\": false,\n    \"undelivered\": {},\n    \"attachments\": [],\n    \"links\": [],\n    \"version\": 53,\n    \"revision\": 53,\n    \"author\": {\n      \"kind\": \"person\",\n      \"handle\": \"jared\",\n      \"name\": \"Jared\",\n      \"avatar\": null,\n      \"verified\": true\n    },\n    \"blocks\": []\n  }\n}"
               }
             ]
           }
@@ -13944,7 +13982,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\n  \"docs\": [\n    {\n      \"id\": \"38\",\n      \"path\": \"docs/ops/shipping\",\n      \"title\": \"Shipping\",\n      \"revision\": \"41\",\n      \"size\": 197,\n      \"createdAt\": \"2026-12-02T21:47:14.967Z\",\n      \"proposals\": [\n        \"44\"\n      ],\n      \"editedAt\": \"2026-12-02T21:47:14.975Z\"\n    }\n  ]\n}"
+                "text": "{\n  \"docs\": [\n    {\n      \"id\": \"38\",\n      \"path\": \"docs/ops/shipping\",\n      \"title\": \"Shipping\",\n      \"revision\": \"41\",\n      \"size\": 197,\n      \"createdAt\": \"2026-12-02T22:29:20.962Z\",\n      \"proposals\": [\n        \"44\"\n      ],\n      \"editedAt\": \"2026-12-02T22:29:20.971Z\"\n    }\n  ]\n}"
               }
             ]
           }
@@ -13970,7 +14008,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\n  \"doc\": {\n    \"id\": \"38\",\n    \"path\": \"docs/ops/shipping\",\n    \"title\": \"Shipping\",\n    \"revision\": \"41\",\n    \"size\": 197,\n    \"sections\": [\n      {\n        \"key\": \"ship\",\n        \"title\": \"Ship\",\n        \"level\": 2,\n        \"changed\": \"38\",\n        \"subtree\": \"41\"\n      },\n      {\n        \"key\": \"ship/rollback\",\n        \"title\": \"Rollback\",\n        \"level\": 3,\n        \"changed\": \"41\",\n        \"subtree\": \"41\"\n      },\n      {\n        \"key\": \"monitoring\",\n        \"title\": \"Monitoring\",\n        \"level\": 2,\n        \"changed\": \"38\",\n        \"subtree\": \"38\"\n      }\n    ],\n    \"createdAt\": \"2026-12-02T21:47:14.967Z\"\n  },\n  \"section\": {\n    \"key\": \"ship/rollback\",\n    \"title\": \"Rollback\",\n    \"level\": 3,\n    \"text\": \"\\nRoll back with deploy rollback <id>, the ID of the last green version.\\n\\n\",\n    \"subtree\": \"\",\n    \"changed\": \"41\",\n    \"subtreeChanged\": \"41\"\n  }\n}"
+                "text": "{\n  \"doc\": {\n    \"id\": \"38\",\n    \"path\": \"docs/ops/shipping\",\n    \"title\": \"Shipping\",\n    \"revision\": \"41\",\n    \"size\": 197,\n    \"sections\": [\n      {\n        \"key\": \"ship\",\n        \"title\": \"Ship\",\n        \"level\": 2,\n        \"changed\": \"38\",\n        \"subtree\": \"41\"\n      },\n      {\n        \"key\": \"ship/rollback\",\n        \"title\": \"Rollback\",\n        \"level\": 3,\n        \"changed\": \"41\",\n        \"subtree\": \"41\"\n      },\n      {\n        \"key\": \"monitoring\",\n        \"title\": \"Monitoring\",\n        \"level\": 2,\n        \"changed\": \"38\",\n        \"subtree\": \"38\"\n      }\n    ],\n    \"createdAt\": \"2026-12-02T22:29:20.962Z\"\n  },\n  \"section\": {\n    \"key\": \"ship/rollback\",\n    \"title\": \"Rollback\",\n    \"level\": 3,\n    \"text\": \"\\nRoll back with deploy rollback <id>, the ID of the last green version.\\n\\n\",\n    \"subtree\": \"\",\n    \"changed\": \"41\",\n    \"subtreeChanged\": \"41\"\n  }\n}"
               }
             ]
           }
@@ -13997,7 +14035,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\n  \"message\": {\n    \"id\": \"54\",\n    \"channel\": \"docs/specs\",\n    \"text\": \"## Goal\\n\\nFind any doc by a word in it.\\n\",\n    \"re\": null,\n    \"replyTo\": null,\n    \"thread\": \"ee142f51-6733-45ed-989b-defea5b9dfbc\",\n    \"labels\": {\n      \"board.doc\": \"docs/specs/search\"\n    },\n    \"reactions\": {},\n    \"by\": {\n      \"actor\": \"workbus:user:jared\",\n      \"principal\": \"workbus:user:jared\",\n      \"profile\": null\n    },\n    \"noSync\": false,\n    \"origin\": null,\n    \"from\": null,\n    \"createdAt\": \"2026-12-02T21:47:16.669Z\",\n    \"editedAt\": null,\n    \"deleted\": false,\n    \"undelivered\": {},\n    \"attachments\": [],\n    \"links\": [],\n    \"version\": 54,\n    \"revision\": 54,\n    \"author\": {\n      \"kind\": \"person\",\n      \"handle\": \"jared\",\n      \"name\": \"Jared\",\n      \"avatar\": null,\n      \"verified\": true\n    },\n    \"blocks\": [],\n    \"doc\": {\n      \"id\": \"54\",\n      \"path\": \"docs/specs/search\",\n      \"title\": \"Search\",\n      \"revision\": \"54\",\n      \"size\": 39,\n      \"sections\": [\n        {\n          \"key\": \"goal\",\n          \"title\": \"Goal\",\n          \"level\": 2,\n          \"changed\": \"54\",\n          \"subtree\": \"54\"\n        }\n      ],\n      \"createdAt\": \"2026-12-02T21:47:16.669Z\",\n      \"proposals\": []\n    }\n  }\n}"
+                "text": "{\n  \"message\": {\n    \"id\": \"54\",\n    \"channel\": \"docs/specs\",\n    \"text\": \"## Goal\\n\\nFind any doc by a word in it.\\n\",\n    \"re\": null,\n    \"replyTo\": null,\n    \"thread\": \"6814debb-e105-4434-a4ff-f7b0de578162\",\n    \"labels\": {\n      \"board.doc\": \"docs/specs/search\"\n    },\n    \"reactions\": {},\n    \"by\": {\n      \"actor\": \"workbus:user:jared\",\n      \"principal\": \"workbus:user:jared\",\n      \"profile\": null\n    },\n    \"noSync\": false,\n    \"origin\": null,\n    \"from\": null,\n    \"createdAt\": \"2026-12-02T22:29:22.677Z\",\n    \"editedAt\": null,\n    \"deleted\": false,\n    \"undelivered\": {},\n    \"attachments\": [],\n    \"links\": [],\n    \"version\": 54,\n    \"revision\": 54,\n    \"author\": {\n      \"kind\": \"person\",\n      \"handle\": \"jared\",\n      \"name\": \"Jared\",\n      \"avatar\": null,\n      \"verified\": true\n    },\n    \"blocks\": [],\n    \"doc\": {\n      \"id\": \"54\",\n      \"path\": \"docs/specs/search\",\n      \"title\": \"Search\",\n      \"revision\": \"54\",\n      \"size\": 39,\n      \"sections\": [\n        {\n          \"key\": \"goal\",\n          \"title\": \"Goal\",\n          \"level\": 2,\n          \"changed\": \"54\",\n          \"subtree\": \"54\"\n        }\n      ],\n      \"createdAt\": \"2026-12-02T22:29:22.677Z\",\n      \"proposals\": []\n    }\n  }\n}"
               }
             ]
           }
@@ -14054,7 +14092,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\n  \"doc\": {\n    \"id\": \"38\",\n    \"path\": \"docs/ops/shipping\",\n    \"title\": \"Shipping\",\n    \"revision\": \"57\",\n    \"size\": 213,\n    \"sections\": [\n      {\n        \"key\": \"ship\",\n        \"title\": \"Ship\",\n        \"level\": 2,\n        \"changed\": \"38\",\n        \"subtree\": \"41\"\n      },\n      {\n        \"key\": \"ship/rollback\",\n        \"title\": \"Rollback\",\n        \"level\": 3,\n        \"changed\": \"41\",\n        \"subtree\": \"41\"\n      },\n      {\n        \"key\": \"monitoring\",\n        \"title\": \"Monitoring\",\n        \"level\": 2,\n        \"changed\": \"57\",\n        \"subtree\": \"57\"\n      }\n    ],\n    \"createdAt\": \"2026-12-02T21:47:14.967Z\"\n  },\n  \"revision\": \"57\"\n}"
+                "text": "{\n  \"doc\": {\n    \"id\": \"38\",\n    \"path\": \"docs/ops/shipping\",\n    \"title\": \"Shipping\",\n    \"revision\": \"57\",\n    \"size\": 213,\n    \"sections\": [\n      {\n        \"key\": \"ship\",\n        \"title\": \"Ship\",\n        \"level\": 2,\n        \"changed\": \"38\",\n        \"subtree\": \"41\"\n      },\n      {\n        \"key\": \"ship/rollback\",\n        \"title\": \"Rollback\",\n        \"level\": 3,\n        \"changed\": \"41\",\n        \"subtree\": \"41\"\n      },\n      {\n        \"key\": \"monitoring\",\n        \"title\": \"Monitoring\",\n        \"level\": 2,\n        \"changed\": \"57\",\n        \"subtree\": \"57\"\n      }\n    ],\n    \"createdAt\": \"2026-12-02T22:29:20.962Z\"\n  },\n  \"revision\": \"57\"\n}"
               }
             ]
           }

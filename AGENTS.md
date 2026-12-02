@@ -30,7 +30,8 @@ agent on a board that takes GitHub issues to pull requests. `apps/workbus` is th
   outbound copies with receipts) and `secrets.ts` (a Worker secret or a Secrets Store binding).
 - `search/`: the `SearchIndex` Durable Object (FTS5 over messages, tasks, and doc sections, fed by
   the Ledger's dispatch from `ledger/search.ts`'s feed), q's parser (`query.ts`), and what an entry
-  is (`entries.ts`); `protocol/search.ts` serves `GET /search`, reading each hit as the caller.
+  is (`entries.ts`), and by meaning (`meaning.ts`: Workers AI and Vectorize, chunks, fusion);
+  `protocol/search.ts` serves `GET /search`, reading each hit as the caller.
 - `index.ts`: `defineWorkbus(configure)` returns the classes a Worker exports.
 
 People are `workbus:user:<sub>` (the board's issuer) or `access:user:<sub>`; Workers are
