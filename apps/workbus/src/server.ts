@@ -349,7 +349,7 @@ async function readOps(env: Env, request: Request): Promise<Response> {
   const seats = org.filter((doc) => doc.channel === 'org/seats').map((doc) => doc.slug).sort()
   type SeatOps = { runsByDay(since: string): Promise<RunDay[]>; failedRuns(since: string): Promise<{ at: number; seat: string; text: string }[]>; runsByCharter(since: string): Promise<CharterRuns[]> }
   const watch = env.WATCH.getByName('bus') as unknown as { readOutcomes(query: { since: number; limit: number }): Promise<{ outcomes: OutcomeRow[] }>; lapses(since: number): Promise<Lapse[]> }
-  const [runs, failedRuns, outcomes, lapses, apps, charters] = await Promise.all([
+  const [runs, failedRuns, outcomes, lapses, apps, charters, search] = await Promise.all([
     Promise.all(seats.map((key) => (env.SEAT.getByName(key) as unknown as SeatOps).runsByDay(iso).catch(() => []))).then((all) => all.flat()),
     Promise.all(seats.map((key) => (env.SEAT.getByName(key) as unknown as SeatOps).failedRuns(iso).catch(() => []))).then((all) => all.flat()),
     watch.readOutcomes({ since, limit: 2000 }).then((answer) => answer.outcomes),
@@ -361,8 +361,10 @@ async function readOps(env: Env, request: Request): Promise<Response> {
       }),
     ),
     Promise.all(seats.map((key) => (env.SEAT.getByName(key) as unknown as SeatOps).runsByCharter(iso).catch(() => []))).then((all) => all.flat()),
+    // Search's embedding cost, read as the person asking, alongside the rest.
+    searchCosts(env, request),
   ])
-  return Response.json({ ...opsOf({ since, now, seats, runs, outcomes, lapses, failedRuns, apps, charters }), search: await searchCosts(env, request) })
+  return Response.json({ ...opsOf({ since, now, seats, runs, outcomes, lapses, failedRuns, apps, charters }), search })
 }
 
 

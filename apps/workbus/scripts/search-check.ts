@@ -34,6 +34,11 @@ await check('a hit opens where it is: a doc at its section, a task in its thread
   assert.equal(hitHref(hit({ kind: 'reply', id: '8', thread: '5' }), places), 'T5@8')
   assert.equal(hitHref(hit({}), places), 'T5')
 })
+await check('a mark covers the whole word it is in: "app" in "apps-check" marks "apps"', () => {
+  assert.deepEqual(piecesOf({ text: 'see eng/apps-check now', marks: [[8, 11]] }), [{ text: 'see eng/', mark: false }, { text: 'apps', mark: true }, { text: '-check now', mark: false }])
+  assert.deepEqual(piecesOf({ text: 'apps/standup', marks: [[0, 3], [5, 9]] }), [{ text: 'apps', mark: true }, { text: '/', mark: false }, { text: 'standup', mark: true }])
+  assert.deepEqual(piecesOf({ text: 'the app', marks: [[4, 7]] }), [{ text: 'the ', mark: false }, { text: 'app', mark: true }])
+})
 await check("a snippet's marks as pieces, in order; a mark out of range is dropped", () => {
   assert.deepEqual(piecesOf({ text: 'the canary threshold', marks: [[11, 20], [4, 10]] }), [{ text: 'the ', mark: false }, { text: 'canary', mark: true }, { text: ' ', mark: false }, { text: 'threshold', mark: true }])
   assert.deepEqual(piecesOf({ text: 'abc', marks: [[1, 9], [2, 1]] }), [{ text: 'abc', mark: false }])
