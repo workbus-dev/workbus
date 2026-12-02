@@ -1,6 +1,6 @@
 // Ops (design/workbus.md §8.7, §9.3): how the org's seats are doing, over the last days. Runs, spend,
 // and outcomes per seat by day (TanStack Charts), cost per completed task, failures and lapses, and
-// each app's AI spend. Read from GET /api/ops (the board's owner alone): the Seats' runs, the Watch's
+// each app's AI spend, and what search's embedding costs per board. Read from GET /api/ops (the board's owner alone): the Seats' runs, the Watch's
 // outcomes and facts, and the AppHosts. Basin SQL is for analysis and the seats' telemetry tool.
 import { useEffect, useMemo, useState } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
@@ -200,6 +200,44 @@ function OpsPage() {
                   ))}
                 </ul>
               )}
+            </Section>
+            <Section title="Search's embedding" testid="ops-search">
+              {!ops.search?.length ? (
+                <p className="text-[13px] text-muted-foreground">No boards are searched.</p>
+              ) : (
+                <table className="w-full text-[13px]">
+                  <thead>
+                    <tr className="text-left text-muted-foreground">
+                      <th className="py-1 font-normal">Board</th>
+                      <th className="py-1 text-right font-normal">Embedded</th>
+                      <th className="py-1 text-right font-normal">Indexing</th>
+                      <th className="py-1 text-right font-normal">Queries</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ops.search.map((board) => (
+                      <tr key={board.board} data-board={board.board} className="border-t border-line">
+                        <td className="py-1">
+                          /b/{board.board}
+                          {board.model ? <span className="ml-2 font-mono text-mono-ui text-muted-foreground">{board.model.replace(/^@cf\//, '')}</span> : null}
+                        </td>
+                        {board.error ? (
+                          <td colSpan={3} className="py-1 text-right text-muted-foreground">couldn't be read: {board.error}</td>
+                        ) : !board.on ? (
+                          <td colSpan={3} className="py-1 text-right text-muted-foreground">by words only</td>
+                        ) : (
+                          <>
+                            <td className="py-1 text-right font-mono tabular-nums">{board.embedded}{board.pending ? ' (+' + board.pending + ' to go)' : ''}</td>
+                            <td className="py-1 text-right font-mono tabular-nums" data-testid="search-index-cost">{usd(board.index.usd)} · {board.index.tokens.toLocaleString()} tokens</td>
+                            <td className="py-1 text-right font-mono tabular-nums" data-testid="search-query-cost">{usd(board.query.usd)} · {board.query.calls} {board.query.calls === 1 ? 'query' : 'queries'}</td>
+                          </>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {ops.search?.some((board) => board.estimated) ? <p className="mt-1 text-[12px] text-muted-foreground">Some of it estimated: a model that reported no usage.</p> : null}
             </Section>
             <Section title="Apps' AI spend, this month" testid="ops-apps">
               {ops.apps.length === 0 ? (

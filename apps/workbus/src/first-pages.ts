@@ -1,7 +1,8 @@
 // The first pages, read on the server for a page's first paint (design/workbus.md §9.2), as the
 // person: the BUS binding carries their Access assertion to the bus, which verifies it itself. In
 // wrangler dev, where there's no Access, a board token in .dev.vars (WORKBUS_DEV_TOKEN) stands in,
-// and the page gets it too, for its own reads and the feed.
+// and the page gets it too, for its own reads and the feed; an x-dev-token header stands in for
+// someone else (a member, in a check), as the app's own APIs take it in dev.
 import { createServerFn } from '@tanstack/react-start'
 import { getRequestHeader } from '@tanstack/react-start/server'
 import { env } from 'cloudflare:workers'
@@ -15,7 +16,7 @@ export const firstPages = createServerFn()
   .validator((input: { channel?: string }) => ({ ...(typeof input.channel === 'string' && input.channel.length <= 500 ? { channel: input.channel } : {}) }))
   .handler(async ({ data }) => {
   const assertion = getRequestHeader('cf-access-jwt-assertion')
-  const token = import.meta.env.DEV ? env.WORKBUS_DEV_TOKEN : undefined
+  const token = import.meta.env.DEV ? (getRequestHeader('x-dev-token') ?? env.WORKBUS_DEV_TOKEN) : undefined
   const forwarded = (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init)
     if (assertion) request.headers.set('cf-access-jwt-assertion', assertion)

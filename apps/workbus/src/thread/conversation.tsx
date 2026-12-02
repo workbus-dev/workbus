@@ -1,10 +1,10 @@
 // The thread pane's conversation (design/workbus.md §4.1): the root and its replies, live, a box to
 // reply in, and follow or unfollow. Opening it marks the thread read, and so does each reply that
 // comes while it's open and the tab is visible. A new reply moves the list only when you're at its
-// bottom.
+// bottom. Opened at a message (?at=, a search hit), it shows that one, marked, instead of the bottom.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLiveQuery } from '@tanstack/react-db'
-import { useLocation } from '@tanstack/react-router'
+import { useLocation, useSearch } from '@tanstack/react-router'
 import { eq, or } from '@tanstack/db'
 import { useBus } from '@/data'
 import { threadKey } from '@/data/unread'
@@ -40,7 +40,17 @@ export function Conversation({ id }: { id: string }) {
   }, [bus, id, unread, bus.unread.status, fromInbox])
 
   const list = useRef<HTMLOListElement>(null)
-  const atBottom = useRef(true)
+  const focus = useSearch({ strict: false, select: (search: { at?: number }) => (search.at === undefined ? null : String(search.at)) })
+  const atBottom = useRef(focus === null)
+  // The message a search opened it at: brought into view once it's there, and the list left there.
+  const shown = useRef<string | null>(null)
+  const present = focus !== null && sorted.some((message) => message.id === focus)
+  useLayoutEffect(() => {
+    if (focus === null || !present || shown.current === focus) return
+    shown.current = focus
+    atBottom.current = false
+    list.current?.querySelector('[data-id="' + focus + '"]')?.scrollIntoView({ block: 'center' })
+  }, [focus, present])
   const lastKey = replies.at(-1)?.pending ?? replies.at(-1)?.id
   useLayoutEffect(() => {
     const scroller = list.current?.closest('[data-pane-scroll]')
@@ -73,7 +83,7 @@ export function Conversation({ id }: { id: string }) {
       <div className="min-h-0 flex-1 overflow-y-auto pb-2" data-pane-scroll>
       <ol ref={list} data-testid="conversation">
         {root ? (
-          <li key={root.id} data-id={root.id} className="border-b pb-2">
+          <li key={root.id} data-id={root.id} data-at={focus === root.id ? 'yes' : undefined} className={'border-b pb-2' + (focus === root.id ? ' bg-held-soft' : '')}>
             <MessageItem message={root} editing={editing === root.id} onEditing={(on) => setEditing(on ? root.id : null)} />
           </li>
         ) : null}
@@ -81,7 +91,7 @@ export function Conversation({ id }: { id: string }) {
           const previous = at > 0 ? replies[at - 1]! : null
           const grouped = previous !== null && !previous.deleted && previous.by.actor === message.by.actor && Date.parse(message.createdAt) - Date.parse(previous.createdAt) < 5 * 60_000
           return (
-            <li key={message.pending ?? message.id} data-id={message.id} data-pending={message.pending ? 'yes' : undefined}>
+            <li key={message.pending ?? message.id} data-id={message.id} data-pending={message.pending ? 'yes' : undefined} data-at={focus === message.id ? 'yes' : undefined} className={focus === message.id ? 'bg-held-soft' : undefined}>
               <MessageItem message={message} grouped={grouped} editing={editing === message.id} onEditing={(on) => setEditing(on ? message.id : null)} />
             </li>
           )

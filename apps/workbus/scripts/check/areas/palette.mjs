@@ -1,6 +1,7 @@
 // ⌘K (design/workbus.md §9.3): it opens from anywhere, even a text field; it finds a doc and opens
-// it; text that is no command searches threads and docs, and Enter opens the top result in the
-// pane; a new post from it lands; ? lists the shortcuts.
+// it; text that is no command searches (GET /search, as the owner), and Enter opens the top hit in the
+// pane; a new post from it lands; ? lists the shortcuts. (The search area checks hits, their sections,
+// messages, and a member's view.)
 import { hydrated, until } from '../lib.mjs'
 
 export async function run({ page, base, owner, other, run: id, channel, must, step }) {
@@ -63,10 +64,10 @@ export async function run({ page, base, owner, other, run: id, channel, must, st
   await step('choosing it opens the doc, in the pane', await until(() => page.url().includes('thread=' + doc.id) && page.url().includes('face=doc'), 5_000), page.url())
 
   await open()
-  // The board's text filter matches a run of text: this run's question, by its tail.
-  await page.keyboard.type('current? ' + id)
+  // Search's words: this run's question, by its tail.
+  await page.keyboard.type('palette search current ' + id)
   const results = page.locator('[cmdk-group]', { hasText: 'Search: ' })
-  await step('text that is no command searches threads and docs', await until(async () => (await results.innerText()).includes(id), 8_000))
+  await step('text that is no command searches threads and docs', await until(async () => (await results.innerText().catch(() => '')).includes(id), 12_000))
   await page.keyboard.press('Enter')
   await step('Enter opens the top result in the thread pane', await until(() => page.url().includes('thread=' + found.id), 5_000), page.url())
 

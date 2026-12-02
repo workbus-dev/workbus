@@ -22,6 +22,7 @@ import { SHELL_CSP } from './apps/frame.ts'
 import { confine, crossSite, hostFailed, toApp, CROSS_SITE } from './apps/serve.ts'
 import { OPERATOR } from './seats/watch.ts'
 import { opsOf, type CharterRuns, type Lapse, type OutcomeRow, type RunDay } from './ops/model.ts'
+import { searchCosts } from './ops/search-cost.ts'
 import { appNamesOf } from './outcomes/outcome.ts'
 import { readOrg } from './org/reconcile.ts'
 
@@ -361,8 +362,9 @@ async function readOps(env: Env, request: Request): Promise<Response> {
     ),
     Promise.all(seats.map((key) => (env.SEAT.getByName(key) as unknown as SeatOps).runsByCharter(iso).catch(() => []))).then((all) => all.flat()),
   ])
-  return Response.json(opsOf({ since, now, seats, runs, outcomes, lapses, failedRuns, apps, charters }))
+  return Response.json({ ...opsOf({ since, now, seats, runs, outcomes, lapses, failedRuns, apps, charters }), search: await searchCosts(env, request) })
 }
+
 
 type EvalsStub = {
   list(seat: string): Promise<unknown>

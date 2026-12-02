@@ -5,6 +5,7 @@
 import { handleOf } from '@/data/text'
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from '@tanstack/react-db'
+import { useRouterState } from '@tanstack/react-router'
 import { History, MessageSquare, Pencil } from 'lucide-react'
 import { Button as IconButton } from '@/components/ui/button'
 import { Avatar, Button } from '@/components/system'
@@ -43,13 +44,17 @@ export function DocView({ id, inPane = false }: { id: string; inPane?: boolean }
     return () => void (inPane || bus.closeThread(id))
   }, [bus, id, inPane])
 
-  // Bring the section a link names into view once the body is there: by its key, or a key ending in it.
+  // Bring the section a link (or a search hit) names into view once the body is there, and again
+  // when the link names another: by its key, or a key ending in it. It's marked while it's named.
+  const hash = useRouterState({ select: (state) => state.location.hash })
+  const [named, setNamed] = useState<string | null>(null)
   useEffect(() => {
-    if (!body || !location.hash) return
-    const want = decodeURIComponent(location.hash.slice(1))
+    if (!body || !hash) return setNamed(null)
+    const want = decodeURIComponent(hash.replace(/^#/, ''))
     const key = parseDoc(body.body).find((section) => section.key === want || section.key.endsWith('/' + want))?.key
+    setNamed(key ?? null)
     if (key !== undefined) document.getElementById(anchor(key))?.scrollIntoView({ block: 'start' })
-  }, [body?.id, Boolean(body)])
+  }, [body?.id, Boolean(body), hash])
 
   if (failed) return <p className="p-8 text-danger">This doc didn't load: {failed}</p>
   if (!doc || !body) return <p className="p-8 text-muted-foreground">Loading…</p>
@@ -83,7 +88,7 @@ export function DocView({ id, inPane = false }: { id: string; inPane?: boolean }
         {showHistory && <DocHistory id={id} />}
         <div className="doc-body text-doc">
           {sections.map((section) => (
-            <DocSection key={section.key} docId={id} section={section} revision={body.revision} comments={bySection.get(section.key) ?? []} />
+            <DocSection key={section.key} docId={id} section={section} revision={body.revision} comments={bySection.get(section.key) ?? []} named={named === section.key} />
           ))}
         </div>
         {!inPane && <Comments docId={id} title="Comments on the doc" comments={general} />}
@@ -95,7 +100,7 @@ export function DocView({ id, inPane = false }: { id: string; inPane?: boolean }
 
 const anchor = (key: string) => (key === '' ? 'top' : key)
 
-function DocSection({ docId, section, revision, comments }: { docId: string; section: Section; revision: string; comments: Message[] }) {
+function DocSection({ docId, section, revision, comments, named = false }: { docId: string; section: Section; revision: string; comments: Message[]; named?: boolean }) {
   const bus = useDocsBus()
   const [editing, setEditing] = useState<Editing | null>(null)
   const [commenting, setCommenting] = useState(false)
@@ -120,7 +125,7 @@ function DocSection({ docId, section, revision, comments }: { docId: string; sec
   }
 
   return (
-    <section id={anchor(section.key)} data-section={section.key} className="group relative scroll-mt-6">
+    <section id={anchor(section.key)} data-section={section.key} data-named={named ? 'yes' : undefined} className={cn('group relative scroll-mt-6', named && 'rounded-md ring-2 ring-held/40 ring-offset-4')}>
       {section.key !== '' && (
         <div className="relative">
           <Markdown extensions={extensions} components={components}>{section.head}</Markdown>

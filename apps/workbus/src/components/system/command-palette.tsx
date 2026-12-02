@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { Command, CommandDialog, CommandFooter, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { Kbd } from './kbd'
@@ -17,6 +17,10 @@ export interface CommandPaletteItem {
   task?: TaskStateName
   state?: SeatStateName
   avatar?: AvatarProps
+  /** A second line under the label: a search hit's snippet, say. */
+  snippet?: ReactNode
+  /** Its data-testid, for checks. */
+  testId?: string
   onSelect?: () => void
 }
 export interface CommandPaletteProps {
@@ -55,9 +59,16 @@ export function CommandPalette({ query, groups, onQueryChange, open, onOpenChang
         {groups.map((g) => (
           <CommandGroup key={g.name} heading={g.name}>
             {g.items.map((it) => (
-              <CommandItem key={it.id ?? it.label} value={key(g.name, it)} onSelect={it.onSelect}>
+              <CommandItem key={it.id ?? it.label} value={key(g.name, it)} onSelect={it.onSelect} data-testid={it.testId}>
                 {it.avatar ? <Avatar size="xs" {...it.avatar} /> : it.task ? <TaskState state={it.task} /> : it.icon ? <Icon name={it.icon} size={14} /> : null}
-                {it.label}
+                {it.snippet ? (
+                  <span className="flex min-w-0 flex-col">
+                    <span className="truncate">{it.label}</span>
+                    <span className="line-clamp-2 text-xs text-muted-foreground">{it.snippet}</span>
+                  </span>
+                ) : (
+                  it.label
+                )}
                 <span className="ml-auto inline-flex items-center gap-2">
                   {it.path ? <span className="font-mono text-mono-ui text-muted-foreground">{it.path}</span> : null}
                   {it.state ? <SeatState state={it.state} /> : null}

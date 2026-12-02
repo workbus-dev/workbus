@@ -15,15 +15,15 @@ import { Toaster } from '@/components/ui/sonner'
 import { appearanceScript } from '@/components/system/appearance'
 import css from '../styles.css?url'
 
-/** ?thread=<id>: the open thread, a message ID (a number in the URL); ?face=: its open tab. */
+/** ?thread=<id>: the open thread, a message ID (a number in the URL); ?face=: its open tab; ?at=: a message in it to show (a search hit). */
 export type Face = 'conversation' | 'task' | 'doc'
-export type RootSearch = { thread?: number; face?: Face }
+export type RootSearch = { thread?: number; face?: Face; at?: number }
 const FACES: Face[] = ['conversation', 'task', 'doc']
 
 export const Route = createRootRoute({
   validateSearch: (search: Record<string, unknown>): RootSearch => {
     if (!/^[1-9]\d{0,15}$/.test(String(search.thread ?? ''))) return {}
-    return { thread: Number(search.thread), ...(FACES.includes(search.face as Face) ? { face: search.face as Face } : {}) }
+    return { thread: Number(search.thread), ...(FACES.includes(search.face as Face) ? { face: search.face as Face } : {}), ...(/^[1-9]\d{0,15}$/.test(String(search.at ?? '')) ? { at: Number(search.at) } : {}) }
   },
   // Read once, for the first paint; after that the browser's collections follow the feed.
   loader: async ({ location }) => {
