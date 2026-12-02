@@ -114,7 +114,7 @@ GET  /api/apps[/<name>]                              # the spec docs, checked, a
 POST /api/apps/<name>/versions {mainModule, modules, className?}   # install a version: its hash
 PUT  /api/apps/<name>/head {hash}                    # move head: the app restarts on that code, its data kept
 PUT  /api/apps/<name>/grants {board?, schedule?, ai?, egress?}     # within what the manifest wants
-ANY  /apps/<name>/api/<path>                         # the app's own HTTP, as /<path>
+ANY  /apps/<name>/api/<path>                         # the app's own HTTP, as /<path>: sandboxed (CSP sandbox, no cookies), no cross-site writes
 node scripts/app-check.ts                            # the manifest, grants, and the egress's app mode, in node
 TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/app-live-check.mjs http://localhost:8831 http://127.0.0.1:8832 [ai]
 ```

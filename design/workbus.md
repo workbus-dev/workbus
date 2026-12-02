@@ -383,7 +383,7 @@ Some tools have an `approval` that names a kind: send an email, spend money, dep
 | code | versions in the app's grain: each a module set (a main module and its modules), by content hash, and the live version is head. Step 1 installs them through an owner's API; a git repo comes with the builder (step 5) |
 | grain | an `AppHost` Durable Object per app. It runs the app's class from a Dynamic Worker as a Facet, and the Facet's SQLite is the app's data |
 | grants | the capabilities the principal approved (§7.2), kept in the `AppHost`'s own SQLite, which the app can't read |
-| address | `workbus.dev/apps/<name>`; its own HTTP at `/apps/<name>/api/*`, which the app sees as `/*` on its own origin, without the person's credentials |
+| address | `workbus.dev/apps/<name>`; its own HTTP at `/apps/<name>/api/*`, which the app sees as `/*` on its own origin, without the person's credentials. Every answer there is sandboxed (`Content-Security-Policy: sandbox; default-src 'none'`, nosniff, same-origin CORP, no cookies or `Clear-Site-Data`), and writes from other sites are refused, since it's served on the shell's origin |
 
 ### 7.2 Capabilities
 

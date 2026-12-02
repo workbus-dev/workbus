@@ -80,6 +80,7 @@ export class App extends DurableObject {
         case '/message': return json({ ok: true, message: (await this.env.BOARD.message(q('id'))).message })
         case '/post': return json({ ok: true, message: (await this.env.BOARD.post(q('channel'), { text: q('text') })).message })
         case '/me': return json(await this.env.BOARD.me())
+        case '/page': return new Response('<!doctype html><title>app page</title><body><script>document.title = "ran"; document.body.dataset.ran = "yes"; document.cookie = "fromapp=1; path=/"</script></body>', { headers: { 'content-type': 'text/html', 'set-cookie': 'CF_Authorization=from-the-app; Path=/', 'clear-site-data': '"cookies"', 'content-security-policy': "default-src * 'unsafe-inline'" } })
         case '/fetch': {
           const response = await fetch(q('url'))
           return json({ ok: response.ok, status: response.status, refused: response.headers.get('x-workbus-egress') === 'refused', body: (await response.text()).slice(0, 200) })
@@ -115,6 +116,9 @@ const again = await api('POST', '/api/apps/' + name + '/versions', code('v1'))
 check(again.json?.hash === v1.json.hash && again.json.created === false, 'the same code is the same version')
 const noHead = await api('GET', base + '/count')
 check(noHead.status === 404, 'with no head, the app answers nothing', noHead.json)
+const sandboxed = (headers) => headers.get('content-security-policy') === "sandbox; default-src 'none'" && headers.get('x-content-type-options') === 'nosniff' && headers.get('cross-origin-resource-policy') === 'same-origin'
+const noHeadRaw = await fetch(app + base + '/count')
+check(noHeadRaw.status === 404 && sandboxed(noHeadRaw.headers), "the AppHost's own 404 is sandboxed too", [...noHeadRaw.headers])
 const head1 = await api('PUT', '/api/apps/' + name + '/head', { hash: v1.json.hash })
 check(head1.status === 200 && head1.json.head === v1.json.hash, 'head moves to it', head1.json)
 const beyond = await api('PUT', '/api/apps/' + name + '/grants', { board: { 'eng/': ['read', 'post', 'edit'] } })
@@ -140,6 +144,49 @@ const leaked = Object.keys(seenHeaders.json?.headers ?? {}).filter((header) => [
 check(seenHeaders.json?.path === '/headers' && leaked.length === 0, 'it sees its own path and none of the person’s credentials', { path: seenHeaders.json?.path, leaked })
 const memberCall = await api('GET', base + '/count', undefined, { 'x-dev-token': member })
 check(memberCall.status === 403, 'a member is refused the app (its owner alone, for now)', memberCall.json)
+
+// -- its answers on the shell's origin ---------------------------------------------------------------
+const page = await fetch(app + base + '/page')
+const pageBody = await page.text()
+check(page.status === 200 && /<script>/.test(pageBody), 'an app may answer HTML with a script in it')
+check(!page.headers.has('set-cookie') && !page.headers.has('clear-site-data'), 'but its Set-Cookie and Clear-Site-Data are dropped', [...page.headers])
+check(sandboxed(page.headers), 'and its own CSP is replaced by the sandbox', page.headers.get('content-security-policy'))
+const memberPage = await fetch(app + base + '/page', { headers: { 'x-dev-token': member } })
+check(memberPage.status === 403 && sandboxed(memberPage.headers), 'a refusal on an app route is sandboxed too')
+// In a browser: the script doesn't run, and the app sets no cookie on the shell's origin.
+let chromium = null
+try {
+  ;({ chromium } = await import('playwright-core'))
+} catch {}
+const instance = chromium ? await chromium.launch({ headless: true }).catch((error) => (console.log('skip the browser part: ' + String(error).split('\n')[0]), null)) : null
+if (instance) {
+  const context = await instance.newContext()
+  const tab = await context.newPage()
+  await tab.goto(app + base + '/page')
+  const ran = await tab.evaluate(() => document.body?.dataset.ran ?? null)
+  const cookies = (await context.cookies(app)).map((cookie) => cookie.name)
+  check(ran === null && (await tab.title()) !== 'ran', 'a browser loads the page and its script does not run', { ran, title: await tab.title() })
+  check(!cookies.includes('CF_Authorization') && !cookies.includes('fromapp'), 'and holds no cookie the app tried to set', cookies)
+  await instance.close()
+}
+
+// -- writes from another site -------------------------------------------------------------------------
+const before = (await api('GET', base + '/count')).json?.count
+for (const [what, headers] of [['Sec-Fetch-Site: cross-site', { 'sec-fetch-site': 'cross-site' }], ['Sec-Fetch-Site: same-site', { 'sec-fetch-site': 'same-site' }], ['an Origin of another site', { origin: 'https://evil.example' }]]) {
+  const post = await api('POST', base + '/count', {}, headers)
+  check(post.status === 403, 'a POST to the app with ' + what + ' is refused', post.json)
+  const grant = await api('PUT', '/api/apps/' + name + '/grants', { egress: ['example.com', 'example.org'] }, headers)
+  check(grant.status === 403, 'and a PUT to its grants', grant.json)
+}
+const headMove = await api('PUT', '/api/apps/' + name + '/head', { hash: v1.json.hash }, { origin: 'https://evil.example' })
+const install = await api('POST', '/api/apps/' + name + '/versions', code('evil'), { 'sec-fetch-site': 'cross-site' })
+check(headMove.status === 403 && install.status === 403, 'and a head move or an install', [headMove.json, install.json])
+const after = (await api('GET', base + '/count')).json?.count
+check(after === before + 1, 'none of them reached the app', { before, after })
+const own = await api('POST', base + '/count', {}, { 'sec-fetch-site': 'same-origin', origin: new URL(app).origin })
+check(own.status === 200 && own.json.count === after + 1, 'a write from the shell itself goes through', own.json)
+const crossRead = await api('GET', base + '/count', undefined, { 'sec-fetch-site': 'cross-site' })
+check(crossRead.status === 200, 'a read is not a write', crossRead.json)
 
 // -- the board, as app-<name> ------------------------------------------------------------------------
 const open = await board('POST', '/messages', { channel, text: 'A message the app may read (' + run + ').' })
@@ -169,17 +216,17 @@ check(v2.json?.hash && v2.json.hash !== v1.json.hash, 'a second version installs
 const head2 = await api('PUT', '/api/apps/' + name + '/head', { hash: v2.json.hash })
 check(head2.json?.previous === v1.json.hash, 'head moves to it', head2.json)
 const third = await api('GET', base + '/count')
-check(third.json?.version === 'v2' && third.json.count === 3, 'the next request runs the new code, and the counter carries on', third.json ?? third.text)
+check(third.json?.version === 'v2' && third.json.count === crossRead.json.count + 1, 'the next request runs the new code, and the counter carries on', third.json ?? third.text)
 const back = await api('PUT', '/api/apps/' + name + '/head', { hash: v1.json.hash })
 const fourth = await api('GET', base + '/count')
-check(back.status === 200 && fourth.json?.version === 'v1' && fourth.json.count === 4, 'and back again', fourth.json)
+check(back.status === 200 && fourth.json?.version === 'v1' && fourth.json.count === third.json.count + 1, 'and back again', fourth.json)
 
 // -- a grant change reloads the env -------------------------------------------------------------------
 const wider = await api('PUT', '/api/apps/' + name + '/grants', { board: { 'eng/': ['read', 'post'], 'ops/': ['read'] }, egress: ['example.com'] })
 const nowRead = await api('GET', base + '/message?id=' + shut.message.id)
 check(wider.status === 200 && nowRead.json?.ok === true, 'granted ops/ read, the running app reads it on its next request', nowRead.json)
 const fifth = await api('GET', base + '/count')
-check(fifth.json?.count === 5, 'and its data is still there', fifth.json)
+check(fifth.json?.count === fourth.json.count + 1, 'and its data is still there', fifth.json)
 
 // -- a manifest that can't apply ---------------------------------------------------------------------
 const { doc } = await board('GET', '/docs?path=apps/' + name)

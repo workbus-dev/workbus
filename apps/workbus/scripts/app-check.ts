@@ -3,6 +3,7 @@
 // app then gets, and where its requests may go.
 //   node scripts/app-check.ts
 import { APP_MODELS, canonical, checkApp, codeProblem, effective, grantsProblem, manifestProblem, wantsOf, appActor, type Grants, type Manifest } from '../src/apps/manifest.ts'
+import { confine, crossSite } from '../src/apps/serve.ts'
 import { decide, type EgressProps } from '../src/egress/policy.ts'
 import { APP_CAN } from '../src/org/grant.ts'
 import { plan, type Permission } from '../src/org/rules.ts'
@@ -92,6 +93,19 @@ check(schemaCheck(APP_SCHEMA.schema, { wants: {} }).length > 0, 'and fields it d
 const seatDoc = { id: '9', channel: 'org/seats', slug: 'app-tally', title: 'Tally', revision: 9, text: '', blocks: [{ schema: 'seat', version: 1, data: { tools: ['board'], can: {}, wakes: [] } }] }
 check(plan([seatDoc], holds).problems.some((problem) => /can't start with app-/.test(problem.why)), 'no seat may be named app-<x>, an app’s profile', plan([seatDoc], holds).problems)
 check('apps/' in APP_CAN, 'the app Worker holds apps/, to read manifests and reply in their threads')
+
+// -- serving: the app's answers on the shell's origin, and writes from other sites ----------------------
+const hostile = new Response('<script>alert(1)</script>', { status: 200, headers: { 'content-type': 'text/html', 'set-cookie': 'CF_Authorization=x; Path=/', 'clear-site-data': '"*"', 'service-worker-allowed': '/', 'content-security-policy': 'default-src *', 'x-content-type-options': 'off', 'x-app': 'kept' } })
+const held = confine(hostile)
+check(['set-cookie', 'clear-site-data', 'service-worker-allowed'].every((name) => !held.headers.has(name)), 'an app may set no cookie, clear no site data, scope no service worker', [...held.headers])
+check(held.headers.get('content-security-policy') === "sandbox; default-src 'none'" && held.headers.get('x-content-type-options') === 'nosniff' && held.headers.get('cross-origin-resource-policy') === 'same-origin', 'its answer is sandboxed, whatever CSP it sent', [...held.headers])
+check(held.status === 200 && held.headers.get('x-app') === 'kept' && (await held.text()) === '<script>alert(1)</script>', 'and is otherwise as it sent it')
+const at = (method: string, headers: Record<string, string>) => new Request('https://workbus.dev/apps/tally/api/x', { method, headers })
+check(!crossSite(at('POST', {})), 'a write with neither header (a script, curl) is let through')
+check(!crossSite(at('POST', { 'sec-fetch-site': 'same-origin' })) && !crossSite(at('POST', { origin: 'https://workbus.dev' })), 'a write from the shell itself is let through')
+for (const site of ['cross-site', 'same-site', 'none']) check(crossSite(at('POST', { 'sec-fetch-site': site, origin: 'https://workbus.dev' })), 'a write with Sec-Fetch-Site ' + site + ' is refused, Origin or not')
+check(crossSite(at('PUT', { origin: 'https://evil.example' })) && crossSite(at('DELETE', { origin: 'null' })), 'without Sec-Fetch-Site, an Origin of another site (or null) is refused')
+check(!crossSite(at('GET', { 'sec-fetch-site': 'cross-site' })) && !crossSite(at('HEAD', { origin: 'https://evil.example' })), 'reads are not writes')
 
 console.log(failures ? failures + ' failed' : 'all passed')
 process.exit(failures ? 1 : 0)
