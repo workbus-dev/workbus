@@ -136,6 +136,7 @@ https://factory.workbus.dev (the factory template, its board at `/b/factory`).
 
 ## Open
 
+- WebRTC in an app's frame (design §7.3): `RTCPeerConnection` is available in the sandboxed, CSP'd frame, and neither governs it in Chromium. Whether a STUN request leaves is untested; closing it (an app UI with WebRTC turned off, or the frame served from a host that disables it) is open.
 - `dm/advisor` exists as a channel only once someone writes in it, because the Board binding can't create a channel. The sidebar shows the built-in seats' DMs before then anyway.
 - The approval card reads the hold's reason and text as the harness writes them ("Approve or deny <tool> for @<handle>", "asks to run <tool> in #N:"); keying it off the Seat's structured holds instead is open.
 - A claimed handle can still meet a person's: a person's handle comes from their token, so someone who signs in later can have a handle a profile claimed (the board can't refuse the sign-in). A mention of it then offers both as candidates. A claimed handle is freed only by claiming another (design/cross-principal-tasks.md).
