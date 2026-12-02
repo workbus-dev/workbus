@@ -2,7 +2,7 @@
 // wake-up's IDs remapped to the scratch thread's, replayed tool answers, each check's grading, the
 // seeded-regression rule (a check counts only once a broken candidate has failed it), and the summary.
 //   node scripts/eval-check.ts
-import { calibrate, caseOf, grade, isBoardTool, remapWake, replayAnswer, summaryOf, verdictOf, type Done } from '../src/evals/model.ts'
+import { seederOf, calibrate, caseOf, grade, isBoardTool, remapWake, replayAnswer, summaryOf, verdictOf, type Done } from '../src/evals/model.ts'
 import type { TranscriptRecord } from '../src/transcripts/record.ts'
 
 let failures = 0
@@ -57,6 +57,7 @@ check(calibrate(trusted, grade(trusted, done(), '7'), 'e2').every((c, i) => c.tr
 check(verdictOf(grade(trusted, done(), '7')) === 'pass' && verdictOf(grade(trusted, done({ taskState: 'ready' }), '7')) === 'fail', 'then: pass when every trusted check passes, fail when one fails')
 check(verdictOf(grade(trusted, done({ calls: [{ name: 'web_fetch', args: '{}' }, { name: 'sandbox_exec', args: '{}' }] }), '7')) === 'pass', 'an untrusted check failing never fails a case')
 
+check(seederOf('dm/ada', 'ada') === 'seat' && seederOf('dm/ada/notes', 'ada') === 'seat' && seederOf('eng', 'ada') === 'app' && seederOf('dm/adam', 'ada') === 'app' && seederOf('dm/op', 'ada') === 'app', "a case in the seat's own DM is seeded by the seat (private there too); elsewhere by the app")
 const summary = summaryOf([{ case: 'a', variants: [{ label: 'current', verdict: 'pass', checks: [], cost: 0.01 }, { label: 'candidate', verdict: 'fail', checks: [], cost: 0.02 }] }, { case: 'b', variants: [{ label: 'current', verdict: 'pass', checks: [], cost: 0.01 }, { label: 'candidate', verdict: 'skipped', checks: [], cost: 0 }] }], 0.04, 0.05, true)
 check(summary.counts.current!.pass === 2 && summary.counts.candidate!.fail === 1 && summary.counts.candidate!.skipped === 1 && summary.text.includes('Stopped at its spend cap'), "the summary: each variant's pass, fail, not run, cost, and the cap", summary.text)
 console.log(failures ? failures + ' failed' : 'all ok')

@@ -12,7 +12,7 @@ import { seatRef } from '../seats/seat.ts'
 import type { SeatRuntime } from '../org/rules.ts'
 import type { TranscriptRecord } from '../transcripts/record.ts'
 import type { SeatRef } from '../harness/types.ts'
-import { SABOTAGE, calibrate, caseOf, grade, remapWake, summaryOf, verdictOf, type Case, type CaseResult, type Check, type Done, type ThreadMessage, type Variant } from './model.ts'
+import { SABOTAGE, seederOf, calibrate, caseOf, grade, remapWake, summaryOf, verdictOf, type Case, type CaseResult, type Check, type Done, type ThreadMessage, type Variant } from './model.ts'
 
 /** The scratch board evals run on: on the same bus, never the org's. */
 export const EVAL_BOARD = 'evals'
@@ -218,8 +218,11 @@ export class Evals extends DurableObject<Env> {
   /** One case under one variant: seed its thread on the scratch board, run its wake-up, grade what it did. */
   async #variant(run: EvalRun, one: Case, label: Variant['label'], n: number): Promise<Variant> {
     const ref = await this.#ref(run, one, label, n)
-    const scratch = (this.env.WORKBUS as unknown as { board(name: string): ReturnType<typeof bus> }).board(EVAL_BOARD)
-    // The thread as it was, by the app (each message says who wrote it): the root a task when it was one.
+    const board = (this.env.WORKBUS as unknown as { board(name: string): ReturnType<typeof bus> }).board(EVAL_BOARD)
+    // The thread as it was (each message says who wrote it), the root a task when it was one: by the app,
+    // or in the seat's own DM (private there as on the org's board) by the seat's profile (seederOf).
+    const scratch = seederOf(one.channel, run.seat) === 'seat' ? (board.as as unknown as (profile: string) => typeof board)(run.seat) : board
+    const seeded = new Set<string>()
     const ids = new Map<string, string>()
     const say = (message: ThreadMessage) => '(' + message.author + ') ' + message.text
     const [first, ...rest] = one.thread
@@ -229,9 +232,11 @@ export class Evals extends DurableObject<Env> {
       : await scratch.post(one.channel, { text: say(first) })
     const root = String(made.task?.id ?? made.message?.id)
     ids.set(first.id, root)
+    seeded.add(root)
     for (const message of rest) {
       const reply = await scratch.reply(root, { text: say(message) })
       ids.set(message.id, String(reply.message?.id))
+      seeded.add(String(reply.message?.id))
     }
     // Its own session, never the seat's: evals~<run>~<n>:<scratch thread>.
     const session = (await getAgentByName(this.env.SESSION as never, 'evals~' + run.id + '~' + n + ':' + root)) as unknown as SessionStub
@@ -245,7 +250,8 @@ export class Evals extends DurableObject<Env> {
     const done: Done = {
       taskState: after.message?.task?.state ?? null,
       result: after.message?.task?.result ?? null,
-      replies: (after.replies ?? []).filter((reply) => reply.by?.actor === mine).map((reply) => ({ re: reply.re ? String(reply.re) : null, text: String(reply.text ?? '') })),
+      // The seat's own, not those seeding wrote as it (in its DM).
+      replies: (after.replies ?? []).filter((reply) => reply.by?.actor === mine && !seeded.has(String(reply.id))).map((reply) => ({ re: reply.re ? String(reply.re) : null, text: String(reply.text ?? '') })),
       calls: messages.filter((message) => message.role === 'tool' && message.tool && message.tool.ok === undefined).map((message) => ({ name: message.tool!.name, args: message.text })),
       said: messages.filter((message) => message.role === 'assistant').map((message) => message.text).join('\n'),
     }
