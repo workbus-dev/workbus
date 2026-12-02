@@ -15,7 +15,7 @@ import { REQUEST } from './request.ts'
 import { askedOf } from './asker.ts'
 import { endOf, hireEnded, type HireEnd } from './hire-ended.ts'
 import type { Delivered } from './seat.ts'
-import { briefText, windowOf, type Fact, type RequestBrief } from './brief.ts'
+import { briefText, doneWhat, windowOf, type Fact, type RequestBrief } from './brief.ts'
 import { Outcomes } from '../outcomes/store.ts'
 import { appNamesOf, outcomeOf, seatOf as seatKeyOf, type RunLike } from '../outcomes/outcome.ts'
 import { appKey } from '../apps/manifest.ts'
@@ -671,7 +671,9 @@ export class Watch extends DurableObject<Env> {
         const approvals = seats
           .flatMap((seat) => ((seat.status.holds ?? []) as { task: string; thread: string }[]).filter((hold) => hold.thread === fact.task))
           .map((hold) => ({ task: hold.task, decision: tasks.get(hold.task)?.task.answer?.decision ?? 'answered' }))
-        return { task: fact.task!, seat: fact.seat, uses, approvals }
+        // What it was: the proposal's change, or the task's first line (from the task itself, else the fact's quote of it).
+        const what = doneWhat(tasks.get(fact.task!) as { text?: string; labels?: Record<string, string> } | undefined) ?? (/\("([^"]*)"\)/.exec(fact.text)?.[1] ? '"' + /\("([^"]*)"\)/.exec(fact.text)![1] + '"' : null)
+        return { task: fact.task!, seat: fact.seat, what, uses, approvals }
       })
     const bySeat = new Map<string, { seat: string; runs: number; cost: number }>()
     for (const run of runs) {
@@ -687,6 +689,7 @@ export class Watch extends DurableObject<Env> {
       asker: asked?.principal ?? null,
       channel: asked?.channel ?? null,
       title: asked?.text ? cut(asked.text.split('\n').find((line) => line.trim()) ?? '', 100) : '',
+      untitled: asked?.untitled ?? null,
       done,
       held: open.filter((message) => state(message) === 'blocked').map((message) => String(message.id)),
       open: open.filter((message) => ['waiting', 'ready', 'claimed'].includes(state(message))).map((message) => String(message.id)),

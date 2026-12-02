@@ -7,6 +7,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { WAKES_DDL } from '../src/seats/queue.ts'
 import { requestRunsInput, requestRunsSql, runsOfRequest } from '../src/seats/request-runs.ts'
 import { Totals, runOf, type Run, type Sql } from '../src/telemetry/index.ts'
+import { briefText, doneWhat, type RequestBrief } from '../src/seats/brief.ts'
+import { untitledOf } from '../src/requests/ask.ts'
 
 let failures = 0
 const check = (ok: boolean, what: string, detail: unknown = '') => {
@@ -52,5 +54,17 @@ const fake = { runsIn: async (threads: string[]) => (calls.push('in ' + threads.
 await runsOfRequest(fake, { threads: ['2160', '2162'], request: '2160' })
 await runsOfRequest(fake, { threads: ['5'], request: null })
 check(calls.join('|') === 'for 2160 2160,2162|in 5', 'the request page reads every run the request caused (runsForRequest), as the brief does; with no request, by threads', calls)
+// -- what was done, and what was asked (the brief's requests) ------------------------------------------
+check(doneWhat({ text: 'Proposed change to [[apps/standup]]: the spec.\n\nComplete this task to apply it', labels: { 'board.doc.proposal': '2166' } }) === 'the proposal to change apps/standup, applied', 'a proposal to change a doc: what it changed, applied')
+check(doneWhat({ text: 'Proposed new doc [[org/seats/writer]]', labels: { 'board.doc.proposal': 'new:org/seats/writer' } }) === 'the proposal of the new doc org/seats/writer, applied', 'a proposal of a new doc: its path')
+check(doneWhat({ text: '\n## Fix the parser\nmore', labels: {} }) === '"Fix the parser"' && doneWhat({ text: 'x'.repeat(200) })!.length === 82 && doneWhat({ text: '   ' }) === null && doneWhat(null) === null, "a task: its first line, quoted and cut; nothing when there's none")
+const request = (over: Partial<RequestBrief>): RequestBrief => ({ id: '2160', asker: 'access:user:jared', channel: 'dm/builder', title: 'Build me a standup app', done: [], held: [], open: [], bySeat: [], ...over })
+const text = (one: RequestBrief) => briefText({ date: '2026-12-02', until: Date.parse('2026-12-02T07:00:00Z'), facts: [], raised: [], seats: [], held: [], waiting: [], older: 3_600_000, requests: [one] })
+const doneLine = text(request({ done: [{ task: '2162', seat: null, what: 'the proposal to change apps/standup, applied', uses: [], approvals: [] }, { task: '2135', seat: 'ada', what: '"Fix the parser"', uses: ['sandbox'], approvals: [] }] }))
+check(doneLine.includes('- Done: #2162, the proposal to change apps/standup, applied; #2135, "Fix the parser", by ada, with sandbox.'), 'Done names what each item was', doneLine.split('\n').find((line) => line.startsWith('- Done')))
+check(text(request({ title: '', untitled: 'deleted' })).includes('Its message was deleted, asked by @[access:user:jared] in dm/builder.'), 'an ask deleted (a clean-up): says so, with who asked')
+check(text(request({ title: '', untitled: 'attachments' })).includes('Its message is only attachments,') && text(request({ title: '', untitled: 'empty' })).includes('Its message has no text,'), 'an ask with only attachments, or no text: says which')
+check(text(request({})).includes('"Build me a standup app", asked by'), 'an ask with text: its first line')
+check(untitledOf({ text: '', deleted: true }) === 'deleted' && untitledOf({ text: '', deleted: false, attachments: [{}] }) === 'attachments' && untitledOf({ text: '  ' }) === 'empty' && untitledOf({ text: 'hi', deleted: false }) === null, 'why an ask has no words: deleted, only attachments, no text; none when it has words')
 console.log(failures ? failures + ' failed' : 'all ok')
 if (failures) process.exitCode = 1

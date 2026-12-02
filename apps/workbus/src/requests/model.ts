@@ -6,6 +6,7 @@ import type { Message } from '@/data'
 // Relative imports, so scripts/timeline-check.ts loads this in node.
 import { describe, withdrawn } from '../task/proposal.ts'
 import { holdLabel, proposalOf } from '../task/model.ts'
+import { untitledOf, untitledWords } from './ask.ts'
 
 export const REQUEST_LABEL = 'org.request'
 /** The request a message belongs to, or is: its org.request label. */
@@ -89,13 +90,14 @@ export function entryOf(event: BoardEvent, name: (actor: string) => string): Ent
 }
 
 /**
- * The request's timeline: what was asked, then each event as a line, in time order. A root that
+ * The request's timeline: what was asked (or, when its message has no words, why: deleted by a
+ * clean-up, only attachments, or no text), then each event as a line, in time order. A root that
  * became a task, a proposal, or a doc says only that; a task or proposal made once shows once; and a
  * post or reply shows once, however it got its label (posted with it, stamped after, or both).
  */
 export function timelineOf(root: Message | null, events: BoardEvent[], at: (actor: string) => string, say: (text: string) => string = (text) => text): Entry[] {
   const out: Entry[] = []
-  if (root) out.push({ cursor: root.id, at: root.createdAt, kind: 'asked', actor: root.by.actor, text: at(root.by.actor) + ' asked in ' + root.channel + ': ' + say(root.text), thread: root.re ?? root.id, channel: root.channel, id: root.id })
+  if (root) out.push({ cursor: root.id, at: root.createdAt, kind: 'asked', actor: root.by.actor, text: at(root.by.actor) + ' asked in ' + root.channel + ': ' + (untitledOf(root) ? '(' + untitledWords(untitledOf(root)) + ')' : say(root.text)), thread: root.re ?? root.id, channel: root.channel, id: root.id })
   for (const event of events) {
     const entry = entryOf(event, at)
     if (entry) out.push({ ...entry, text: say(entry.text) || entry.text })
