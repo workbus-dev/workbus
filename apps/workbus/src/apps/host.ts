@@ -17,7 +17,7 @@ import { DurableObject } from 'cloudflare:workers'
 import { bus } from '../bus.ts'
 import { periodOf } from '../seats/budget.ts'
 import { isData, MAX_CALL_BYTES } from './frame.ts'
-import { answerIds, stampable } from './request.ts'
+import { answerIds, requestOfCalls, stampable } from './request.ts'
 import { REQUEST } from '../harness/stamp.ts'
 import { appActor, appKey, callable, canonical, codeProblem, effective, grantsProblem, type AppCode, type AppManifestState, type Grants } from './manifest.ts'
 import { previewFacet, previewGrants, releaseCard, releaseNote, releaseProblem, resolveVersion, versionLabel } from './release.ts'
@@ -29,6 +29,7 @@ const answeredByPerson = (actor: string) => !actor.startsWith('worker:')
 export const POWERBOX_PREFIX = 'powerbox.'
 
 const FACET = 'app'
+const AI_CALLS_KEEP_MS = 40 * 24 * 60 * 60 * 1000
 /** The Dynamic Worker's runtime: the app Worker's own date and flags. */
 const COMPATIBILITY_DATE = '2026-11-17'
 const COMPATIBILITY_FLAGS = ['nodejs_compat']
@@ -64,12 +65,19 @@ async function sha256(text: string): Promise<string> {
 }
 
 export class AppHost extends DurableObject<Env> {
+  /** The calls running now, each with its request (a seat's session's) or null: what the app's AI calls served. */
+  #calls = new Map<number, string | null>()
+  #callSeq = 0
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS app_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)')
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS app_versions (hash TEXT PRIMARY KEY, code TEXT NOT NULL, at INTEGER NOT NULL)')
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS app_wants (key TEXT PRIMARY KEY, want TEXT NOT NULL)')
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS app_ai (period TEXT PRIMARY KEY, cost REAL NOT NULL, calls INTEGER NOT NULL)')
+    // Each AI call, when and for which request (a seat's call's, when one alone was running), for the brief's day: kept 40 days.
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS app_ai_calls (at INTEGER NOT NULL, request TEXT NOT NULL DEFAULT '', cost REAL NOT NULL)")
+    ctx.storage.sql.exec('CREATE INDEX IF NOT EXISTS app_ai_calls_at ON app_ai_calls (at)')
     // Versions are numbered (v1, v2, …) in the order they were installed; those from before numbers get theirs now.
     if (!ctx.storage.sql.exec<{ name: string }>('PRAGMA table_info(app_versions)').toArray().some((column) => column.name === 'n')) ctx.storage.sql.exec('ALTER TABLE app_versions ADD COLUMN n INTEGER')
     for (const row of ctx.storage.sql.exec<{ hash: string }>('SELECT hash FROM app_versions WHERE n IS NULL ORDER BY at, rowid').toArray())
@@ -319,12 +327,26 @@ export class AppHost extends DurableObject<Env> {
     return { period, spent: row?.cost ?? 0, calls: row?.calls ?? 0, month: this.#effective().ai?.month ?? null }
   }
 
-  /** One AI call's cost, recorded against this month. */
+  /** One AI call's cost, recorded against this month, and as a call of its own (when, and the request it served). */
   async aiRecord(name: string, cost: number): Promise<AiSpend> {
     this.#claim(name)
-    const period = periodOf(Date.now())
+    const now = Date.now()
+    const period = periodOf(now)
     this.ctx.storage.sql.exec('INSERT INTO app_ai (period, cost, calls) VALUES (?, ?, 1) ON CONFLICT (period) DO UPDATE SET cost = cost + excluded.cost, calls = calls + 1', period, Math.max(0, cost))
+    this.ctx.storage.sql.exec('INSERT INTO app_ai_calls (at, request, cost) VALUES (?, ?, ?)', now, requestOfCalls(this.#calls.values()) ?? '', Math.max(0, cost))
+    this.ctx.storage.sql.exec('DELETE FROM app_ai_calls WHERE at < ?', now - AI_CALLS_KEEP_MS)
     return this.aiSpend(name)
+  }
+
+  /** The app's AI from since to until: what it spent, in how many calls, and how much of it served each request. */
+  async aiSince(name: string, since: number, until: number = Date.now()): Promise<{ cost: number; calls: number; requests: { request: string; cost: number; calls: number }[] }> {
+    this.#claim(name)
+    const rows = this.ctx.storage.sql.exec<{ request: string; cost: number; calls: number }>('SELECT request, sum(cost) AS cost, count(*) AS calls FROM app_ai_calls WHERE at >= ? AND at < ? GROUP BY request', since, until).toArray()
+    return {
+      cost: rows.reduce((sum, row) => sum + row.cost, 0),
+      calls: rows.reduce((sum, row) => sum + row.calls, 0),
+      requests: rows.filter((row) => row.request !== '').map((row) => ({ request: row.request, cost: row.cost, calls: row.calls })),
+    }
   }
 
   /** Stores a version (idempotent by content): its hash. It doesn't run until head moves to it. */
@@ -543,10 +565,15 @@ export class AppHost extends DurableObject<Env> {
     const before = request ? Number((await bus().events({ last: 1 }).catch(() => null))?.cursor ?? Number.MAX_SAFE_INTEGER) : 0
     const facet = (which.preview ? await this.#previewFacet(name, which.hash) : await this.#facet(name, which.hash)) as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>
     let value: unknown
+    // While it runs, the app's AI calls are this call's: its request's, or none (a person's call, a seat's without one).
+    const id = ++this.#callSeq
+    this.#calls.set(id, request)
     try {
       value = await facet[method]!(...args)
     } catch (error) {
       return { ok: false, status: 500, error: 'the app failed: ' + (error instanceof Error ? error.message : String(error)) }
+    } finally {
+      this.#calls.delete(id)
     }
     if (value === undefined) value = null
     if (!isData(value) || JSON.stringify(value).length > MAX_CALL_BYTES) return { ok: false, status: 502, error: "the app's answer to " + method + " isn't data (JSON)" }

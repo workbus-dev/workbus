@@ -28,6 +28,23 @@ export type RequestBrief = {
   open: string[]
   /** Its runs, all told, by seat. */
   bySeat: { seat: string; runs: number; cost: number }[]
+  /** What apps did for it in the window: their posts stamped with it, and their AI spent in its seats' calls. */
+  apps?: { app: string; posts: number; cost: number; calls: number }[]
+}
+
+/**
+ * What an app did in the brief's window: its releases applied or declined (the version, and who
+ * answered), its posts (and those stamped with a request), and its AI: the window's, and the month's
+ * with its budget (its AppHost's status, as Ops reads it). ai is null when it couldn't be read.
+ */
+export type AppBrief = {
+  name: string
+  releases: { version: string; result: string; by: string | null }[]
+  /** null when they couldn't be read. */
+  posts: number | null
+  /** Its posts in the window stamped with a request (org.request), by request. */
+  forRequests: { request: string; posts: number }[]
+  ai: { cost: number; calls: number; month: number; budget: number | null } | null
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -36,7 +53,8 @@ const MENTION = /@\[([^\]\s]{1,256})\]/g
 /** The brief's window: the 24 hours to until (since included, until not). */
 export const windowOf = (until: number) => ({ since: until - DAY_MS, until })
 
-const usd = (cost: number) => '$' + cost.toFixed(4)
+/** Dollars to a hundredth of a cent; a cost too small to show so (an app's one short AI call) is "<$0.0001", not "$0.0000". */
+const usd = (cost: number) => (cost > 0 && cost < 0.00005 ? '<$0.0001' : '$' + cost.toFixed(4))
 
 /**
  * What a done task was, in words: a proposal by what it changed ("the proposal to change apps/standup,
@@ -66,7 +84,16 @@ function doneText(done: RequestBrief['done'][number]): string {
 /** One request: a link to its page, who asked and where, what it got done, what waits, and what it cost. */
 function requestText(request: RequestBrief, applied: Fact[]): string {
   const runs = request.bySeat.reduce((sum, seat) => sum + seat.runs, 0)
-  const cost = request.bySeat.reduce((sum, seat) => sum + seat.cost, 0)
+  const apps = request.apps ?? []
+  const calls = apps.reduce((sum, app) => sum + app.calls, 0)
+  const cost = request.bySeat.reduce((sum, seat) => sum + seat.cost, 0) + apps.reduce((sum, app) => sum + app.cost, 0)
+  const posted = apps.filter((app) => app.posts > 0)
+  // Its spend, all told: the seats' runs, then each app's AI spent in its seats' calls.
+  const spent = [
+    ...[...request.bySeat].sort((a, b) => b.cost - a.cost).map((seat) => seat.seat + ' ' + usd(seat.cost) + ' (' + seat.runs + ')'),
+    ...apps.filter((app) => app.calls > 0).map((app) => app.app + "'s AI " + usd(app.cost) + ' (' + app.calls + (app.calls === 1 ? ' call' : ' calls') + ')'),
+  ]
+  const over = [...(runs ? [runs + (runs === 1 ? ' run' : ' runs')] : []), ...(calls ? [calls + (calls === 1 ? ' AI call' : ' AI calls')] : [])].join(' and ')
   // A message with no first line says why: a clean-up deleted it, or it's only attachments.
   const words = untitledWords(request.untitled)
   const untitled = words[0].toUpperCase() + words.slice(1)
@@ -80,7 +107,8 @@ function requestText(request: RequestBrief, applied: Fact[]): string {
     ...(request.done.length ? ['- Done: ' + request.done.map(doneText).join('; ') + '.'] : []),
     ...(request.held.length ? ['- Held for you: ' + request.held.map((id) => '#' + id).join(', ') + '.'] : []),
     ...(request.open.length ? ['- Still open: ' + request.open.map((id) => '#' + id).join(', ') + '.'] : []),
-    ...(runs ? ['- Spent ' + usd(cost) + ' over ' + runs + (runs === 1 ? ' run' : ' runs') + ': ' + [...request.bySeat].sort((a, b) => b.cost - a.cost).map((seat) => seat.seat + ' ' + usd(seat.cost) + ' (' + seat.runs + ')').join(', ') + '.'] : []),
+    ...(posted.length ? ['- Apps posted for it: ' + posted.map((app) => app.app + ' ' + app.posts).join(', ') + '.'] : []),
+    ...(runs || calls ? ['- Spent ' + usd(cost) + ' over ' + over + ': ' + spent.join(', ') + '.'] : []),
   ].join('\n')
 }
 
@@ -89,7 +117,39 @@ function requestText(request: RequestBrief, applied: Fact[]): string {
  * written as their handle, so the brief notifies no one by accident; who asked for a request is
  * mentioned, so the brief reaches them when it reports their work.
  */
-export function briefText(input: { date: string; until: number; facts: Fact[]; raised: { kind: string; thread: string; text: string }[]; seats: BriefSeat[]; held: string[]; waiting: string[] | null; older: number; requests?: RequestBrief[]; names?: Map<string, string> }): string {
+/** Each value and how many times it came, most first (then by value). */
+export function countBy(values: readonly string[]): [string, number][] {
+  const counts = new Map<string, number>()
+  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1)
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+}
+
+/** What apps did for each request: each app's posts stamped with it, and its AI spent in that request's calls. */
+export function appWorkByRequest(apps: readonly { brief: AppBrief; ai: { request: string; cost: number; calls: number }[] }[]): Map<string, NonNullable<RequestBrief['apps']>> {
+  const out = new Map<string, NonNullable<RequestBrief['apps']>>()
+  const row = (request: string, app: string) => {
+    const rows = out.get(request) ?? []
+    out.set(request, rows)
+    let one = rows.find((r) => r.app === app)
+    if (!one) rows.push((one = { app, posts: 0, cost: 0, calls: 0 }))
+    return one
+  }
+  for (const { brief, ai } of apps) {
+    for (const { request, posts } of brief.forRequests) row(request, brief.name).posts += posts
+    for (const { request, cost, calls } of ai) Object.assign(row(request, brief.name), { cost: row(request, brief.name).cost + cost, calls: row(request, brief.name).calls + calls })
+  }
+  return out
+}
+
+/** One app's row: its releases, its posts (with the requests they served), and its AI. */
+function appRow(app: AppBrief): string {
+  const releases = app.releases.map((one) => one.version + ' ' + one.result + (one.by ? ' by @[' + one.by + ']' : '')).join(', ') || 'none'
+  const posts = app.posts === null ? "couldn't be read" : app.posts + (app.forRequests.length ? ' (' + app.forRequests.map((one) => one.posts + ' for [#' + one.request + '](/requests/' + one.request + ')').join(', ') + ')' : '')
+  const ai = app.ai ? usd(app.ai.cost) + ' (' + app.ai.calls + ')' : "couldn't be read"
+  return '| ' + app.name + ' | ' + releases + ' | ' + posts + ' | ' + ai + ' | ' + (app.ai ? usd(app.ai.month) : '–') + ' | ' + (app.ai?.budget == null ? 'none' : '$' + app.ai.budget) + ' |'
+}
+
+export function briefText(input: { date: string; until: number; facts: Fact[]; raised: { kind: string; thread: string; text: string }[]; seats: BriefSeat[]; held: string[]; waiting: string[] | null; older: number; requests?: RequestBrief[]; names?: Map<string, string>; apps?: AppBrief[] | null }): string {
   const { date, until, raised, seats, held, waiting, older } = input
   const requests = input.requests ?? []
   const { since } = windowOf(until)
@@ -130,6 +190,11 @@ export function briefText(input: { date: string; until: number; facts: Fact[]; r
     '| Seat | State | Runs | Spend, 24h | This month | Budget |',
     '| --- | --- | --- | --- | --- | --- |',
     ...seats.map((seat) => '| ' + seat.key + ' | ' + seat.state + ' | ' + seat.runs + ' | $' + seat.day.toFixed(4) + ' | $' + seat.month.toFixed(4) + ' | ' + (seat.budget === null ? 'none' : '$' + seat.budget) + ' |'),
+    '',
+    // What the apps did: releases (version, who answered), posts (and the requests they served), AI (calls in parentheses).
+    '## Apps',
+    '',
+    ...(input.apps === null ? ["The apps couldn't be read."] : !input.apps?.length ? ['No apps.'] : ['| App | Releases | Posts | AI, 24h | AI this month | Budget |', '| --- | --- | --- | --- | --- | --- |', ...input.apps.map(appRow)]),
     '',
     '## Held for you',
     '',

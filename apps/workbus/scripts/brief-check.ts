@@ -7,7 +7,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { WAKES_DDL } from '../src/seats/queue.ts'
 import { requestRunsInput, requestRunsSql, runsOfRequest } from '../src/seats/request-runs.ts'
 import { Totals, runOf, type Run, type Sql } from '../src/telemetry/index.ts'
-import { briefText, doneWhat, type RequestBrief } from '../src/seats/brief.ts'
+import { appWorkByRequest, briefText, doneWhat, type AppBrief, type RequestBrief } from '../src/seats/brief.ts'
+import { requestOfCalls } from '../src/apps/request.ts'
 import { untitledOf } from '../src/requests/ask.ts'
 
 let failures = 0
@@ -66,5 +67,21 @@ check(text(request({ title: '', untitled: 'deleted' })).includes('Its message wa
 check(text(request({ title: '', untitled: 'attachments' })).includes('Its message is only attachments,') && text(request({ title: '', untitled: 'empty' })).includes('Its message has no text,'), 'an ask with only attachments, or no text: says which')
 check(text(request({})).includes('"Build me a standup app", asked by'), 'an ask with text: its first line')
 check(untitledOf({ text: '', deleted: true }) === 'deleted' && untitledOf({ text: '', deleted: false, attachments: [{}] }) === 'attachments' && untitledOf({ text: '  ' }) === 'empty' && untitledOf({ text: 'hi', deleted: false }) === null, 'why an ask has no words: deleted, only attachments, no text; none when it has words')
+// -- app work: what apps did in the 24 hours, and what they did for each request ---------------------------
+const standup: AppBrief = { name: 'standup', releases: [{ version: 'v3', result: 'applied', by: 'access:user:jared' }, { version: 'v4', result: 'declined', by: 'access:user:jared' }], posts: 4, forRequests: [{ request: '2160', posts: 2 }], ai: { cost: 0.004, calls: 2, month: 0.4, budget: 5 } }
+const notes: AppBrief = { name: 'notes', releases: [], posts: null, forRequests: [], ai: null }
+const withApps = (apps: AppBrief[] | null | undefined, requests: RequestBrief[] = []) => briefText({ date: '2026-12-02', until: Date.parse('2026-12-02T07:00:00Z'), facts: [], raised: [], seats: [], held: [], waiting: [], older: 3_600_000, requests, apps, names: new Map([['access:user:jared', 'jared']]) })
+const appsPart = withApps([standup, notes]).split('## Apps\n\n')[1]?.split('\n\n')[0] ?? ''
+check(appsPart.includes('| standup | v3 applied by jared, v4 declined by jared | 4 (2 for [#2160](/requests/2160)) | $0.0040 (2) | $0.4000 | $5 |'), "an app's row: releases (version, by whom), posts (and the request each served), AI in the 24 hours and this month, budget", appsPart)
+check(appsPart.includes("| notes | none | couldn't be read | couldn't be read | – | none |"), "an app whose posts or AI couldn't be read says so", appsPart)
+check(withApps([]).includes('## Apps\n\nNo apps.') && withApps(null).includes("## Apps\n\nThe apps couldn't be read."), "no apps, or apps that couldn't be read: said so")
+check(withApps([standup]).indexOf('## Seats') < withApps([standup]).indexOf('## Apps') && withApps([standup]).indexOf('## Apps') < withApps([standup]).indexOf('## Held for you'), 'the Apps section comes after Seats, before Held for you')
+const work = appWorkByRequest([{ brief: standup, ai: [{ request: '2160', cost: 0.003, calls: 1 }, { request: '2190', cost: 0.001, calls: 1 }] }, { brief: notes, ai: [] }])
+check(JSON.stringify(work.get('2160')) === '[{"app":"standup","posts":2,"cost":0.003,"calls":1}]' && JSON.stringify(work.get('2190')) === '[{"app":"standup","posts":0,"cost":0.001,"calls":1}]' && !work.has('notes'), "an app's work counts toward each request: its posts stamped with it, its AI in that request's calls", [...work])
+const forRequest = withApps([standup], [request({ bySeat: [{ seat: 'builder', runs: 3, cost: 0.0092 }], apps: work.get('2160') })])
+check(forRequest.includes('- Apps posted for it: standup 2.') && forRequest.includes("- Spent $0.0122 over 3 runs and 1 AI call: builder $0.0092 (3), standup's AI $0.0030 (1 call)."), "a request's block: the apps' posts for it, and their AI in its Spent", forRequest.split('\n').filter((line) => line.startsWith('- ')))
+check(withApps([], [request({ apps: [{ app: 'standup', posts: 0, cost: 0.001, calls: 1 }] })]).includes("- Spent $0.0010 over 1 AI call: standup's AI $0.0010 (1 call).") && !withApps([], [request({})]).includes('- Spent'), 'a request with only app AI: spent on that; with nothing, no Spent line')
+check(withApps([{ ...standup, ai: { cost: 0.0000038, calls: 1, month: 0.0000038, budget: 1 } }]).includes('| <$0.0001 (1) | <$0.0001 | $1 |'), 'an AI cost too small for a hundredth of a cent: "<$0.0001", not "$0.0000"')
+check(requestOfCalls(['2160']) === '2160' && requestOfCalls(['2160', '2160']) === '2160' && requestOfCalls([]) === null && requestOfCalls([null]) === null && requestOfCalls(['2160', '2190']) === null && requestOfCalls(['2160', null]) === null, "an app's AI call serves a request only when the calls running then were all for it")
 console.log(failures ? failures + ' failed' : 'all ok')
 if (failures) process.exitCode = 1

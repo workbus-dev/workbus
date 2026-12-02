@@ -192,10 +192,16 @@ async function appsApi(env: Env, request: Request, name: string | undefined, wha
   return Response.json({ error: request.method + ' ' + what + ' is not a route' }, { status: 405 })
 }
 
-/** GET /api/briefs: the brief's body for the 24 hours to now, as the 07:00 schedule would write it, without writing it. */
+/**
+ * GET /api/briefs: the brief's body for the 24 hours to now, as the 07:00 schedule would write it,
+ * without writing it. ?until=<ms> moves the window's end (within a day of now), so a check reads a
+ * window that starts after something it did.
+ */
 async function briefPreview(env: Env, request: Request): Promise<Response> {
   if ((await roleOf(env, request)) !== 'owner') return Response.json({ error: "only the board's owner reads the brief before it's written" }, { status: 403 })
-  const now = Date.now()
+  const asked = new URL(request.url).searchParams.get('until')
+  const now = asked === null ? Date.now() : Number(asked)
+  if (!Number.isInteger(now) || Math.abs(now - Date.now()) > 24 * 60 * 60 * 1000) return Response.json({ error: 'until is a time in ms within a day of now' }, { status: 400 })
   const date = new Date(now).toISOString().slice(0, 10)
   const body = await (env.WATCH.getByName('bus') as unknown as { brief(until: number, date: string): Promise<string> }).brief(now, date)
   return new Response(body, { headers: { 'content-type': 'text/markdown; charset=utf-8' } })
