@@ -24,7 +24,7 @@ import { render } from './turn.ts'
 import { WEEKLY, weekOf, weeklyPrompt, type SeatWeek } from './weekly.ts'
 
 /** Which code this Seat runs, in its status(): after a deploy, a check waits until the Seats answer with this. Bump it with each change a check depends on. */
-export const SEAT_CODE = 'app-small-2026-12-01.1'
+export const SEAT_CODE = 'app-small-2026-12-02.1'
 
 export type SeatState = 'active' | 'working' | 'waiting' | 'paused' | 'over_budget' | 'retired'
 
