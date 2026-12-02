@@ -1,0 +1,99 @@
+{
+  "fields": [
+    {
+      "name": "id",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "at",
+      "type": "timestamp",
+      "required": true
+    },
+    {
+      "name": "kind",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "result",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "seat",
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "actor",
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "task",
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "thread",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "channel",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "request",
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "made",
+      "type": "timestamp",
+      "required": false
+    },
+    {
+      "name": "ms_to_done",
+      "type": "int64",
+      "required": false
+    },
+    {
+      "name": "cost",
+      "type": "float64",
+      "required": false
+    },
+    {
+      "name": "runs",
+      "type": "int32",
+      "required": false
+    },
+    {
+      "name": "charter",
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "model",
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "subject",
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "app",
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "emoji",
+      "type": "string",
+      "required": false
+    }
+  ]
+}

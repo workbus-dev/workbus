@@ -9,5 +9,7 @@ declare namespace Cloudflare {
     WATCHDOG_UNCLAIMED_MS?: string
     /** How old an open task is before the brief lists it under Waiting (ms; an hour when unset). */
     WATCHDOG_WAITING_MS?: string
+    /** How long after an outcome the Watch reads its runs (ms; 5 minutes when unset). */
+    OUTCOMES_SETTLE_MS?: string
   }
 }

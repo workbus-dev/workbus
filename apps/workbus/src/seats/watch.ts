@@ -16,6 +16,8 @@ import { askedOf } from './asker.ts'
 import { endOf, hireEnded, type HireEnd } from './hire-ended.ts'
 import type { Delivered } from './seat.ts'
 import { briefText, windowOf, type Fact, type RequestBrief } from './brief.ts'
+import { Outcomes } from '../outcomes/store.ts'
+import { outcomeOf, seatOf as seatKeyOf, type RunLike } from '../outcomes/outcome.ts'
 import { READY_DDL, UNCLAIMED_MS, WAITING_MS, cut, dueRows, hireOf, mark, nextDue, queuesOf, reconcileReady, reopenHeld, seatOfActor, sinceOf, stallOf, stallText, track, untracked, waitingLines, type SeatView, type TaskMessage } from './stalls.ts'
 
 /** What a run's tools say it used, for the brief: the web, the sandbox, running code. */
@@ -30,11 +32,18 @@ export const OPERATOR = 'op'
 export type Raised = { kind: 'expired' | 'failed' | 'sync_failed' | 'stalled' | 'budget' | 'declined' | 'withdrawn' | 'unclaimed'; ref: string; thread: string; text: string; then?: string }
 
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000
+/** How long after an outcome its runs are read (the run that completed a task ends just after it); OUTCOMES_SETTLE_MS overrides it. */
+const SETTLE_MS = 5 * 60 * 1000
+/** The backfill of outcomes from the board's log (GET /events), its pages per alarm. */
+const BACKFILL_PAGES = 10
+type Backfill = { after: string; until: string; done: boolean; events: number; outcomes: number }
 /** A seat's status as the stall rules read it: its handle, state, can, and the queues its ready rules serve. */
 const seatView = (key: string, status: any): SeatView => ({ key, handle: String(status.runtime?.handle ?? key), state: String(status.state), can: status.runtime?.can ?? {}, queues: queuesOf(status.runtime?.rules) })
 
 export class Watch extends DurableObject<Env> {
   sql = this.ctx.storage.sql
+  /** What happened to the work (outcomes/): kept here, beside the brief's facts, from the same tail of the board. */
+  outcomes = new Outcomes(this.sql)
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
@@ -67,6 +76,7 @@ export class Watch extends DurableObject<Env> {
     // Moderation (#26) is an owner clearing things away, never a decline, a failure, or a stall: the
     // board's wakes don't deliver it, and should one come another way it's not the watchdog's news.
     if (event.payload?.moderation === true) return { raised: false }
+    this.#outcome(event)
     const at = event.createdAt ? Date.parse(event.createdAt) : Date.now()
     const message = event.message
     const task = message ? String(message.re ?? message.id) : event.payload?.id !== undefined ? String(event.payload.id) : null
@@ -178,6 +188,99 @@ export class Watch extends DurableObject<Env> {
     this.#fact({ cursor: 'let-go:' + seat + ':' + Date.now(), kind: 'let_go', at: Date.now(), task: null, seat, text: name ? name + ' (@' + (handle ?? seat) + ')' : 'org/seats/' + seat })
   }
 
+  get #settleMs() {
+    return Number((this.env as { OUTCOMES_SETTLE_MS?: string }).OUTCOMES_SETTLE_MS ?? SETTLE_MS)
+  }
+
+  /** An event's outcome, kept to settle once its runs are in; the first event starts the backfill of the board's log before it. */
+  #outcome(event: Delivered): void {
+    try {
+      this.#startBackfill(String(event.cursor))
+      const draft = outcomeOf(event)
+      if (draft) this.outcomes.add(draft, Date.now() + this.#settleMs)
+    } catch (error) {
+      console.warn('watch: an outcome of ' + event.type + ' at ' + event.cursor, error)
+    }
+  }
+
+  get #backfill(): Backfill | null {
+    return this.ctx.storage.kv.get<Backfill>('outcomes.backfill') ?? null
+  }
+
+  /** Once: the outcomes of the board's log up to until (the first event the Watch kept one for), read from GET /events by the alarm. */
+  #startBackfill(until: string): void {
+    if (this.#backfill) return
+    this.ctx.storage.kv.put('outcomes.backfill', { after: '0', until, done: false, events: 0, outcomes: 0 } satisfies Backfill)
+  }
+
+  /** The alarm's outcomes: a few pages of the backfill, then those due settled with their runs, then the settled sent to Basin. */
+  async #outcomesWork(): Promise<{ backfilled: number; settled: number; sent: number }> {
+    const backfilled = await this.#backfillPages()
+    const settled = await this.#settleDue()
+    let sent = 0
+    try {
+      sent = await this.outcomes.flush(this.env.OUTCOMES)
+    } catch (error) {
+      console.warn('watch: sending outcomes to Basin (they stay unsent)', error)
+    }
+    return { backfilled, settled, sent }
+  }
+
+  async #backfillPages(): Promise<number> {
+    const state = this.#backfill
+    if (!state || state.done) return 0
+    let kept = 0
+    for (let page = 0; page < BACKFILL_PAGES && !state.done; page++) {
+      const answer = (await bus().events({ after: state.after })) as { events: Delivered[]; cursor: string }
+      for (const event of answer.events) {
+        if (Number(event.cursor) > Number(state.until)) break
+        state.events++
+        const draft = outcomeOf(event)
+        // The past's runs are in: settle at once.
+        if (draft && this.outcomes.add(draft, 0)) (kept++, state.outcomes++)
+      }
+      const at = Number(answer.cursor)
+      state.done = !answer.events.length || answer.cursor === state.after || at >= Number(state.until)
+      state.after = answer.cursor
+    }
+    this.ctx.storage.kv.put('outcomes.backfill', state)
+    return kept
+  }
+
+  /** Settles the outcomes due: each seat's runs in their tasks' threads read once, and a review's worker read from the task it reviewed. */
+  async #settleDue(): Promise<number> {
+    const due = this.outcomes.due(Date.now())
+    if (!due.length) return 0
+    const tasks = [...new Set(due.flatMap((draft) => (draft.task && draft.kind !== 'reaction' && draft.kind !== 'release' ? [draft.task] : [])))]
+    const keys = tasks.length ? await this.#seatKeys().catch(() => [] as string[]) : []
+    const runs = (await Promise.all(keys.map((key) => (this.env.SEAT.getByName(key) as unknown as { runsIn(threads: string[]): Promise<RunLike[]> }).runsIn(tasks).catch(() => [] as RunLike[])))).flat()
+    const reviewed = new Map<string, string | null>()
+    for (const draft of due) if (draft.kind === 'review' && draft.subject && !reviewed.has(draft.subject)) reviewed.set(draft.subject, await this.#workerOf(draft.subject))
+    for (const draft of due) this.outcomes.settle(draft, runs, draft.kind === 'review' && draft.subject ? (reviewed.get(draft.subject) ?? null) : draft.seat)
+    return due.length
+  }
+
+  /** Whose work a task was: the seat that claimed it, else the one it's for. */
+  async #workerOf(task: string): Promise<string | null> {
+    const read = (await bus().message(task, { limit: 1 }).catch(() => null)) as { message?: { task?: { claim?: { actor?: string } | null; for?: string | null } } } | null
+    return seatKeyOf(read?.message?.task?.claim?.actor) ?? seatKeyOf(read?.message?.task?.for) ?? null
+  }
+
+  /** Outcomes for the Ops views (GET /api/outcomes): a seat's or all, since a time, and by day; with what's unsent and the backfill's state. */
+  async readOutcomes(query: { seat?: string | null; since?: number; until?: number; limit?: number }) {
+    if (!this.#backfill) {
+      const head = (await bus().events({ last: 1 }).catch(() => null)) as { cursor?: string } | null
+      if (head?.cursor) (this.#startBackfill(head.cursor), await this.#arm())
+    }
+    return { outcomes: this.outcomes.list(query), days: this.outcomes.days(query), unsent: this.outcomes.unsent(), backfill: this.#backfill }
+  }
+
+  /** Sends outcomes to Basin again (since an ISO time): for a backfill once the stream has its pipeline. */
+  async resendOutcomes(since?: string): Promise<{ marked: number; sent: number }> {
+    const marked = this.outcomes.resend(since)
+    return { marked, sent: await this.outcomes.flush(this.env.OUTCOMES) }
+  }
+
   /**
    * The stall clock's alarm: when the next ready task's time is up, and a sweep of the board's ready
    * tasks at most once per UNCLAIMED_MS after any event (tasks made ready before the watchdog
@@ -185,20 +288,30 @@ export class Watch extends DurableObject<Env> {
    */
   async #arm(): Promise<void> {
     const now = Date.now()
-    const swept = this.ctx.storage.kv.get<number>('swept') ?? 0
-    const want = Math.min(nextDue(this.sql, this.#unclaimedMs) ?? Infinity, swept + this.#unclaimedMs <= now ? now : Infinity)
+    const backfill = this.#backfill
+    const want = Math.min(this.#sweepAt(now), this.outcomes.nextDue() ?? Infinity, backfill && !backfill.done ? now : Infinity)
     if (want === Infinity) return
     const armed = await this.ctx.storage.getAlarm()
     if (armed === null || want < armed) await this.ctx.storage.setAlarm(Math.max(want, now))
   }
 
+  /** When the stall clock wants a sweep: the next ready task's time, or now when none ran in UNCLAIMED_MS. */
+  #sweepAt(now: number): number {
+    const swept = this.ctx.storage.kv.get<number>('swept') ?? 0
+    return Math.min(nextDue(this.sql, this.#unclaimedMs) ?? Infinity, swept + this.#unclaimedMs <= now ? now : Infinity)
+  }
+
   async alarm(): Promise<void> {
-    try {
-      await this.sweep()
-    } catch (error) {
-      console.warn('watch: the stall sweep failed', error)
-      await this.ctx.storage.setAlarm(Date.now() + this.#unclaimedMs)
-      return
+    // The outcomes' work (settling, sending, the backfill) shares the alarm; each failing leaves the other.
+    await this.#outcomesWork().catch((error: unknown) => console.warn('watch: outcomes', error))
+    if (this.#sweepAt(Date.now()) <= Date.now()) {
+      try {
+        await this.sweep()
+      } catch (error) {
+        console.warn('watch: the stall sweep failed', error)
+        await this.ctx.storage.setAlarm(Date.now() + this.#unclaimedMs)
+        return
+      }
     }
     await this.#arm()
   }

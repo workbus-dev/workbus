@@ -74,6 +74,9 @@ export default {
     if (new URL(request.url).pathname === '/api/briefs' && request.method === 'POST') return Response.json(await (env.SEAT.getByName(OPERATOR) as unknown as { briefNow(): Promise<unknown> }).briefNow())
     // What the brief would say now, not written (a date's brief is written once): the board's owner alone.
     if (new URL(request.url).pathname === '/api/briefs' && request.method === 'GET') return briefPreview(env, request)
+    // Outcomes (outcomes/, seats/watch.ts): what happened to the work, for the Ops views; the board's owner alone.
+    if (new URL(request.url).pathname === '/api/outcomes' && request.method === 'GET') return readOutcomes(env, request)
+    if (new URL(request.url).pathname === '/api/outcomes/resend' && request.method === 'POST') return resendOutcomes(env, request)
     const resend = /^\/api\/seats\/([a-z][a-z0-9-]{0,31})\/runs\/resend$/.exec(new URL(request.url).pathname)?.[1]
     if (resend && request.method === 'POST') return resendRuns(env, resend, new URL(request.url).searchParams.get('since'))
     // The shell's documents carry frame-src 'none' (apps/frame.ts SHELL_CSP): an app's frame can't navigate itself anywhere.
@@ -233,6 +236,43 @@ async function seatStatus(env: Env, key: string, path: string | null): Promise<R
   return Response.json(status)
 }
 
+type WatchOutcomes = {
+  readOutcomes(query: { seat?: string | null; since?: number; until?: number; limit?: number }): Promise<unknown>
+  resendOutcomes(since?: string): Promise<{ marked: number; sent: number }>
+}
+const watchOf = (env: Env) => env.WATCH.getByName('bus') as unknown as WatchOutcomes
+
+/**
+ * GET /api/outcomes[?seat=<key>&since=<ISO>&until=<ISO>&limit=<n>], the board's owner alone: the
+ * outcomes kept (newest first, a week by default), the same by UTC day and seat, how many are
+ * unsent to Basin, and the backfill's state (the first read starts it, if no event has).
+ */
+async function readOutcomes(env: Env, request: Request): Promise<Response> {
+  if ((await roleOf(env, request)) !== 'owner') return Response.json({ error: "only the board's owner reads outcomes" }, { status: 403 })
+  const params = new URL(request.url).searchParams
+  const time = (name: string) => {
+    const value = params.get(name)
+    if (value === null) return { ok: true as const, value: undefined }
+    const at = Date.parse(value)
+    return Number.isFinite(at) ? { ok: true as const, value: at } : { ok: false as const }
+  }
+  const since = time('since')
+  const until = time('until')
+  if (!since.ok || !until.ok) return Response.json({ error: 'since and until are ISO times' }, { status: 400 })
+  const seat = params.get('seat')
+  if (seat !== null && !/^[a-z][a-z0-9-]{0,31}$/.test(seat)) return Response.json({ error: 'seat is a seat key' }, { status: 400 })
+  const limit = params.get('limit') === null ? undefined : Number(params.get('limit'))
+  return Response.json(await watchOf(env).readOutcomes({ seat, since: since.value, until: until.value, limit }))
+}
+
+/** POST /api/outcomes/resend[?since=<ISO>], the board's owner alone: outcomes sent to Basin again (it counts each id once). */
+async function resendOutcomes(env: Env, request: Request): Promise<Response> {
+  if ((await roleOf(env, request)) !== 'owner') return Response.json({ error: "only the board's owner resends outcomes" }, { status: 403 })
+  const since = new URL(request.url).searchParams.get('since')
+  if (since !== null && !Number.isFinite(Date.parse(since))) return Response.json({ error: 'since is an ISO time' }, { status: 400 })
+  return Response.json(await watchOf(env).resendOutcomes(since ?? undefined))
+}
+
 /**
  * POST /api/seats/<key>/runs/resend[?since=<ISO>], behind Access: the Seat sends its run records to
  * Basin again (telemetry/totals.ts resend()), for a backfill. Idempotent in effect: Basin counts each
@@ -280,7 +320,7 @@ async function devSeat(request: Request, env: Env): Promise<Response> {
   try {
     if (call === 'reconcile') return Response.json(await reconcile(bus(), seatOf(env), args[0] as string | undefined, appsLookup(env)))
     if (call === 'boot') return Response.json(await boot(bus(), seatOf(env), appsLookup(env)))
-    if (call.startsWith('watch.')) return Response.json((await (env.WATCH.getByName('bus') as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>)[call.slice('watch.'.length)]!(...args)) ?? null)
+    if (call.startsWith('watch.')) return Response.json((await (env.WATCH.getByName(seat ?? 'bus') as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>)[call.slice('watch.'.length)]!(...args)) ?? null)
     const stub = env.SEAT.getByName(seat!) as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>
     return Response.json((await stub[call]!(...args)) ?? null)
   } catch (error) {
