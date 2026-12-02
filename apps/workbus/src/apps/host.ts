@@ -265,6 +265,8 @@ export class AppHost extends DurableObject<Env> {
     this.#set('release', null)
     const handle = !by.startsWith('worker:') ? null : await this.#handleOf(name, by)
     await this.#profile(name).tasks.complete(release.task!, releaseNote(name, release.n, decision === 'approved', answeredBy(by, cardChannel(name), handle))).catch((error: unknown) => console.warn('apphost ' + name + ': ending release card #' + release.task, String(error)))
+    // Its outcome (a release applied or declined): the Watch reads this app's cards as its profile, since the board's tail can't.
+    await (this.env.WATCH.getByName('bus') as unknown as { appCards(name: string): Promise<unknown> }).appCards(name).catch((error: unknown) => console.warn('apphost ' + name + ': telling the Watch of release #' + release.task, String(error)))
     return { answered: true, key: 'release', effective: this.#effective() }
   }
 

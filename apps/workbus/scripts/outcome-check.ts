@@ -4,7 +4,7 @@
 //   node scripts/outcome-check.ts
 import { DatabaseSync } from 'node:sqlite'
 import { readFileSync } from 'node:fs'
-import { outcomeOf, settle, toRow, type BoardEvent, type RunLike } from '../src/outcomes/outcome.ts'
+import { appNamesOf, outcomeOf, settle, toRow, type BoardEvent, type RunLike } from '../src/outcomes/outcome.ts'
 import { Outcomes, daysOf, type OutcomeStream } from '../src/outcomes/store.ts'
 import type { Sql } from '../src/telemetry/totals.ts'
 
@@ -56,6 +56,14 @@ const card = (result: string) => task({ id: '70', channel: 'dm/app-tally', text:
 const rel = outcomeOf(ev('task.completed', card('Applied by the principal: v3 of tally is live.'), 'worker:workbus-app+app-tally'))
 check(rel?.kind === 'release' && rel.result === 'applied' && rel.app === 'tally' && rel.subject === 'v3' && rel.actor === JARED && rel.seat === null, 'a release applied: the app, its version, and who answered', rel)
 check(outcomeOf(ev('task.completed', card('Declined by the principal: v3 of tally isn\'t released.'), 'worker:workbus-app+app-tally'))?.result === 'declined', 'a release declined')
+// Read as the app's profile (the Watch's appCards: dm/app-<name> is private to the owners and the profile), the
+// card's completion is the profile's; the release is the person's who answered, at the completion's cursor.
+const asProfile = ev('task.completed', card('Applied by the principal: v2 of tally is live.'), 'worker:workbus-app+app-tally')
+const read = outcomeOf(asProfile)
+check(read?.id === asProfile.cursor && read.actor === JARED && read.made === T0 && read.at === asProfile.createdAt, 'a release read as the profile: its id the event\'s cursor, its actor who answered, made and done', read)
+check(outcomeOf(ev('task.blocked', card(''), 'worker:workbus-app+app-tally', { kind: 'release' })) === null && outcomeOf(ev('task.unblocked', card(''), JARED, { decision: 'approved' })) === null, 'the card held or answered, before the AppHost completes it: none')
+const apps = appNamesOf([{ doc: { path: 'apps/tally' } }, { doc: { path: 'apps/standup' } }, { doc: { path: 'apps/standup' } }, { doc: { path: 'apps/tally/notes' } }, { doc: { path: 'apps/gone' }, deleted: true }, { doc: null }, { doc: { path: 'docs/apps' } }])
+check(apps.join() === 'standup,tally', "the apps whose cards are read: apps/<name>'s spec docs, once each, not deleted", apps)
 check(outcomeOf(ev('task.completed', task({ id: '71', channel: 'dm/app-tally', text: 'Lets the app tally read eng/', by: { actor: 'worker:workbus-app+app-tally' } }), JARED)) === null, "an app's capability card: none")
 
 const review = (state: string) => task({ id: '80', text: 'Review #50, which @ada finished: Fix the parser', by: { actor: APP }, task: { state, for: 'worker:workbus-app+advisor', claim: { actor: 'worker:workbus-app+advisor' } } })

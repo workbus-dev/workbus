@@ -512,6 +512,8 @@ The consumer is the `Watch` (§8.6), which already tails the whole board for the
 - a seat's holds (approvals, budget tasks, and can't-work tasks in its DM);
 - an app's capability cards.
 
+An app's release cards are in `dm/app-<name>`, private to the owners and the app's profile, so the board's tail never brings them. When the `AppHost` answers a release card, it asks the Watch to read that app's cards as the app's profile (`appCards`). The read starts where the last one ended and uses the same `outcomeOf`, so a release is kept once, with its completion's cursor as its id. Once after deploy, the Watch reads every app's cards from the beginning, so past releases are backfilled too.
+
 A seat has no tool to fail a task: it holds one instead, so a failure is a person's. A review is a task a reviews edge made (§4.5). It's sent back when its reviewer declines it from its hold, fails it, or cancels it.
 
 An outcome settles a few minutes after it happens (`OUTCOMES_SETTLE_MS`, 5 minutes), once the run that finished the task has ended. Then the Watch reads, from each Seat, the runs in the task's thread or recorded for the task. Its cost is the cost of those that started by the time of the outcome, each counted once. It also keeps the charter and model of the last of them, so before and after compare by charter (§8.5). Time to done is made → done, for what got done: completed, applied, or passed.
