@@ -4,6 +4,7 @@
 //   node scripts/apptool-check.ts
 import { readFileSync } from 'node:fs'
 import { codeProblem } from '../src/apps/manifest.ts'
+import { answerIds, stampable, unrequested } from '../src/apps/request.ts'
 import { appsTypes, codeModule, codeTool, runCode } from '../src/harness/code.ts'
 import { versionFrom } from '../src/harness/app-tools.ts'
 import { appsOf, appToolProblems, plan, type AppFacts, type Permission } from '../src/org/rules.ts'
@@ -74,6 +75,17 @@ const disk = new Map<string, Uint8Array>([['/workspace/apps/t/dist/app.js', new 
 const files = { readFiles: async (paths: string[]) => paths.map((path) => ({ path, data: disk.get(path)! })), applyFiles: async () => undefined }
 const version = await versionFrom(files, 't')
 check(typeof version !== 'string' && version.types?.total === '() => Promise<number>' && version.context === true, "the builder's app_install carries app.json's types and context", version)
+
+// -- what an app writes during a seat's call carries that seat's request (apps/request.ts) ----------------------------------
+check(JSON.stringify(answerIds({ message: { id: '2185', channel: 'eng/standup', text: 'x' } })) === '["2185"]' && JSON.stringify(answerIds('2186')) === '["2186"]' && JSON.stringify(answerIds({ id: '2187' })) === '["2187"]', 'the ids an answer names: a post’s { message }, a bare id, an id field')
+check(JSON.stringify(answerIds([{ message: { id: '1', channel: 'a' } }, { id: '2' }]).sort()) === '["1","2"]' && JSON.stringify(answerIds(42)) === '[]' && JSON.stringify(answerIds({ count: 3 })) === '[]' && JSON.stringify(answerIds('abc')) === '[]', 'from lists too, and nothing from what isn’t an id')
+const me = 'worker:workbus-app+app-standup'
+check(stampable('2185', { id: '2185', by: { actor: me } }, me, 2180), 'the app’s own message, made during the call, gets the request')
+check(!stampable('2185', { id: '2185', by: { actor: 'workbus:user:jared' } }, me, 2180) && !stampable('2185', { id: '2185', by: { actor: 'worker:workbus-app+ada' } }, me, 2180), 'someone else’s message never does (a person’s, or the calling seat’s own)')
+check(!stampable('2170', { id: '2170', by: { actor: me } }, me, 2180) && !stampable('2180', { id: '2180', by: { actor: me } }, me, 2180), 'nor the app’s older messages, from before the call')
+check(!stampable('2185', null, me, 2180) && !stampable('2185', { id: '2186', by: { actor: me } }, me, 2180), 'nor a message the app Worker can’t read, or another than the one named')
+
+check(JSON.stringify(unrequested({ text: 'x', labels: { 'org.request': '999', team: 'eng' } })) === JSON.stringify({ text: 'x', labels: { team: 'eng' } }) && unrequested('plain') === 'plain', 'an app never names a request: its own org.request is dropped from what it writes')
 
 console.log(failures ? failures + ' failed' : 'all passed')
 process.exit(failures ? 1 : 0)

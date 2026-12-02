@@ -17,6 +17,8 @@ import { DurableObject } from 'cloudflare:workers'
 import { bus } from '../bus.ts'
 import { periodOf } from '../seats/budget.ts'
 import { isData, MAX_CALL_BYTES } from './frame.ts'
+import { answerIds, stampable } from './request.ts'
+import { REQUEST } from '../harness/stamp.ts'
 import { appActor, appKey, callable, canonical, codeProblem, effective, grantsProblem, type AppCode, type AppManifestState, type Grants } from './manifest.ts'
 import { previewFacet, previewGrants, releaseCard, releaseNote, releaseProblem, resolveVersion, versionLabel } from './release.ts'
 import { answer, answerNote, answeredBy, appOfChannel, card, cardChannel, closing, grantsOf, keyOf, plan, revoke, sentence, specsOf, type Spec, type Want } from './powerbox.ts'
@@ -496,7 +498,7 @@ export class AppHost extends DurableObject<Env> {
    * method head's version names in its methods, on the Facet, with the app's grants as its HTTP has
    * them. Arguments and the answer are data, never stubs: anything else is refused.
    */
-  async call(name: string, method: string, args: unknown[], preview?: string | number | null, caller?: { actor: string | null; kind: 'seat' | 'person' }): Promise<{ ok: true; value: unknown } | { ok: false; status: number; error: string }> {
+  async call(name: string, method: string, args: unknown[], preview?: string | number | null, caller?: { actor: string | null; kind: 'seat' | 'person'; request?: string | null }): Promise<{ ok: true; value: unknown } | { ok: false; status: number; error: string }> {
     this.#claim(name)
     const which = this.#which(preview)
     if (!which.hash) return { ok: false, status: 404, error: which.preview ? 'no such version of ' + name + ' to preview' : name + ' has no version at head' }
@@ -504,7 +506,10 @@ export class AppHost extends DurableObject<Env> {
     if (!callable(code, method)) return { ok: false, status: 403, error: String(method) + " isn't one of " + name + "'s methods" + (code.methods?.length ? ' (' + code.methods.join(', ') + ')' : ': its version names none') }
     if (!Array.isArray(args) || !isData(args) || JSON.stringify(args).length > MAX_CALL_BYTES) return { ok: false, status: 400, error: 'arguments are a list of data (JSON), under ' + MAX_CALL_BYTES + ' bytes' }
     // Who's calling, as data the app may read: its version asks for it (context), and gets it as each call's last argument.
-    if (code.context) args = [...args, { caller: caller ?? { actor: null, kind: 'person' } }]
+    if (code.context) args = [...args, { caller: caller ? { actor: caller.actor, kind: caller.kind } : { actor: null, kind: 'person' } }]
+    // A seat's call with a request (its session's): the board's head now, so what the app writes during the call can carry it.
+    const request = !which.preview && caller?.request ? caller.request : null
+    const before = request ? Number((await bus().events({ last: 1 }).catch(() => null))?.cursor ?? Number.MAX_SAFE_INTEGER) : 0
     const facet = (which.preview ? await this.#previewFacet(name, which.hash) : await this.#facet(name, which.hash)) as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>
     let value: unknown
     try {
@@ -514,7 +519,25 @@ export class AppHost extends DurableObject<Env> {
     }
     if (value === undefined) value = null
     if (!isData(value) || JSON.stringify(value).length > MAX_CALL_BYTES) return { ok: false, status: 502, error: "the app's answer to " + method + " isn't data (JSON)" }
+    if (request) await this.#stampMade(name, value, request, before)
     return { ok: true, value }
+  }
+
+  /**
+   * The seat's request on what the app wrote during its call (apps/request.ts): each message the answer
+   * names that the app's own actor wrote after the call began, labeled as the app Worker. Anything
+   * else the answer names (someone else's message, an older one of the app's) is left as it is.
+   */
+  async #stampMade(name: string, value: unknown, request: string, before: number): Promise<void> {
+    for (const id of answerIds(value)) {
+      try {
+        const read = await bus().message(id)
+        const view = [read?.message, ...(read?.replies ?? [])].find((one: { id?: string } | undefined) => one?.id === id)
+        if (stampable(id, view, appActor(name), before)) await bus().label(id, { set: { [REQUEST]: request } })
+      } catch (error) {
+        console.warn('apphost ' + name + ': stamping #' + id + ' with request ' + request, String(error))
+      }
+    }
   }
 
   /** The app's own HTTP: the server forwards /apps/<name>/api/* here (its owner only), with x-workbus-app naming the app. */

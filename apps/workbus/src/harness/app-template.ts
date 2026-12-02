@@ -40,6 +40,8 @@ const APP = `import { DurableObject } from 'cloudflare:workers'
 // The app: a Durable Object. Its methods named in app.json are what its UI calls (data in, data out);
 // this.ctx.storage.sql is its data, kept across versions. this.env has what its grants give:
 // this.env.BOARD (the board, as the app), this.env.AI (a model), and fetch() to its granted hosts.
+// A method that writes to the board returns what it made (the { message } a post answers, or its id):
+// when a seat's script calls it, what the app wrote then carries that seat's request.
 export class App extends DurableObject {
   #ready() {
     this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS counts (n INTEGER NOT NULL)')

@@ -8,6 +8,8 @@ import { WorkerEntrypoint } from 'cloudflare:workers'
 import { bus, type Board } from '../bus.ts'
 import type { Permission } from '../org/rules.ts'
 import { appKey } from './manifest.ts'
+import { REQUEST } from '../harness/stamp.ts'
+import { unrequested } from './request.ts'
 
 export type AppBoardProps = { app: string; name: string; can: Record<string, Permission[]>; schedule: boolean }
 type Query = Record<string, unknown>
@@ -37,10 +39,10 @@ export class AppBoard extends WorkerEntrypoint<Env, AppBoardProps> {
     return plain(this.#board.me())
   }
   post(channel: string, input: string | Query) {
-    return plain(this.#board.post(channel, input))
+    return plain(this.#board.post(channel, unrequested(input)))
   }
   reply(id: string, input: string | Query) {
-    return plain(this.#board.reply(id, input))
+    return plain(this.#board.reply(id, unrequested(input)))
   }
   message(id: string, range?: { after?: string; limit?: number }) {
     return plain(this.#board.message(id, range))
@@ -64,7 +66,8 @@ export class AppBoard extends WorkerEntrypoint<Env, AppBoardProps> {
     return plain(this.#board.react(id, emoji, opts))
   }
   label(id: string, change: { set?: Record<string, string>; unset?: string[] }) {
-    return plain(this.#board.label(id, change))
+    const { [REQUEST]: _set, ...set } = change?.set ?? {}
+    return plain(this.#board.label(id, { set, unset: (change?.unset ?? []).filter((key) => key !== REQUEST) }))
   }
   docAt(path: string) {
     return plain(this.#board.docs.at(path))
