@@ -410,7 +410,7 @@ No route grants anything else. The `AppHost` builds the app's `env` from what wa
 - `AI` (only when granted) goes through the gateway on the provider's path, with `{ app, seat: 'app-<name>' }` in its metadata, so the per-seat backstop holds each app too. Each call's cost (its usage at pi-ai's price for the model) is recorded in the `AppHost`, and once the month's spend reaches the budget the card granted, calls are refused, saying so;
 - outbound requests go through the egress entrypoint in mode `app`, its `globalOutbound`: any method, over https, to the granted hosts and no others, with no credentials added; with no host granted, `globalOutbound` is `null`.
 
-The app writes as its own actor, `worker:workbus-app+app-<name>`; no seat may take a key starting `app-`. A change in what the app gets, like a head move, aborts its Facet, and the next request loads it with the new `env`.
+The app writes as its own actor, `worker:workbus-app+app-<name>`; no seat may take a key starting `app-`. Its profile is named for the app's title and claims the handle `@app-<name>` once, if no other actor holds it then. Its first write claims it, and a claimed handle sticks. If the handle is held, the profile keeps `workbus-app/app-<name>`, because the board would refuse every write that claimed it. A change in what the app gets, like a head move, aborts its Facet, and the next request loads it with the new `env`.
 
 ### 7.3 Its UI
 
