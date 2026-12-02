@@ -19,7 +19,7 @@ import { briefText, windowOf, type Fact, type RequestBrief } from './brief.ts'
 import { READY_DDL, UNCLAIMED_MS, WAITING_MS, cut, dueRows, hireOf, mark, nextDue, queuesOf, reconcileReady, reopenHeld, seatOfActor, sinceOf, stallOf, stallText, track, untracked, waitingLines, type SeatView, type TaskMessage } from './stalls.ts'
 
 /** What a run's tools say it used, for the brief: the web, the sandbox, running code. */
-const USES: Record<string, string> = { web_fetch: 'web', web_search: 'web', sandbox_exec: 'sandbox', exec: 'code' }
+const USES: Record<string, string> = { web_fetch: 'web', web_search: 'web', sandbox_exec: 'sandbox', exec: 'code', code: 'code' }
 
 /** The operator's key: it stays op when the operator is renamed (§5.8). */
 export const OPERATOR = 'op'

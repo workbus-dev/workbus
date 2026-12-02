@@ -99,6 +99,16 @@ seat whose budget needs more (above \$20 a month) gets a named rule: the reconci
 doc's thread, and the limits it checks against are in `src/org/gateway.ts`. A gateway takes 20
 rules.
 
+### The code tier
+
+A seat granted `code` (design/workbus.md §5.4) runs a short script against its own board, in a
+Dynamic Worker with no network (`src/harness/code.ts`, `code-board.ts`):
+
+```bash
+node scripts/code-check.ts                                     # the script's module, its limits, and the Board it's told
+TOKEN=<owner token> node scripts/code-live-check.mjs http://localhost:8831 http://127.0.0.1:8832 [model]   # model: Haiku, a few calls
+```
+
 ## Apps
 
 An app (design/workbus.md §7) is a spec doc `apps/<name>` whose `json#app@2` (or `@1`) block is its

@@ -17,6 +17,7 @@ import type { PiTool } from '@cloudflare/computer/tools/pi-ai'
 import { computerTools, type WorkspaceStub } from '../harness/computer.ts'
 import { INSTANCE, SLEEP_MS, SessionSandbox, sandboxTools, type Listed, type WorkspaceSync } from '../harness/sandbox.ts'
 import { webTools } from '../harness/web.ts'
+import { codeTool } from '../harness/code.ts'
 import { Approval, compile, gate, gatewayLog, meter, systemPrompt, type Hold } from '../harness/pi.ts'
 import type { Outcome, Receipt, SeatRef, SessionEvent, SubmitOptions, Tool, ToolAnswer, TranscriptMessage, Turn, Usage } from '../harness/types.ts'
 
@@ -155,6 +156,11 @@ export class Session extends Agent<Env> {
           return result
         }),
       )
+    // Code Mode (§5.4): a script whose one global is the seat's own Board (harness/code-board.ts), with no network.
+    if (seat.tools.includes('code')) {
+      const { key, name, handle, avatar, can } = this.#seat()
+      tools.push(codeTool({ loader: this.env.LOADER as never, board: (deadline) => this.ctx.exports.CodeBoard({ props: { seat: { key, name, handle, ...(avatar ? { avatar } : {}), can }, deadline } }) }))
+    }
     if (seat.tools.includes('web')) tools.push(...webTools({ seat: seat.key, egress: this.ctx.exports.Egress({ props: { seat: seat.key, mode: 'web' } }), ai: this.env.AI, browser: this.env.BROWSER as never, gateway: GATEWAY }))
     return tools
   }

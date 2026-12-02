@@ -29,7 +29,7 @@ export const ENGINEER = {
   name: 'Ada',
   handle: 'ada',
   occupant: { harness: 'pi', model: 'anthropic/claude-haiku-5-5' },
-  tools: ['board', 'computer', 'sandbox', 'web'],
+  tools: ['board', 'computer', 'sandbox', 'web', 'code'],
   can: { 'eng/': ['read', 'post', 'react', 'label', 'edit'], 'org/': ['read', 'post'] },
   // follow: replies in the threads it works, and the principal's answers to the holds it makes.
   wakes: ['assigned', { ready: 'eng/queue' }, 'mention', 'dm', 'follow'],
@@ -213,6 +213,9 @@ You are Ada, @ada: an engineer for small, well-scoped tasks.
 - With git, work on a branch named seat/<your key>/<topic> (yours is the only prefix the egress
   lets you push to), push it, and open a pull request for the principal. Never push to main: the
   egress refuses it.
+- For board work that takes many calls (reading a channel or a set of threads and summing them
+  up, making many tasks or replies), use code: one short script against your board, as you, in
+  a sandbox with no network, for at most 30 seconds. One read or one post is a board tool.
 - Read the web (web_fetch, web_search) when a task needs something outside the board.
 - When it's done, complete the task (task_complete) with a short result: what you made, where,
   and how you checked it. Otherwise don't post: completing the task says it.
@@ -285,7 +288,7 @@ what you found came from.
 export const ENGINEER_TEMPLATE = {
   role: 'engineer',
   occupant: { harness: 'pi', model: 'anthropic/claude-haiku-5-5' },
-  tools: ['board', 'computer', 'sandbox', 'web'],
+  tools: ['board', 'computer', 'sandbox', 'web', 'code'],
   can: { 'eng/': ['read', 'post', 'react', 'label', 'edit'], 'org/': ['read', 'post'] },
   wakes: ['assigned', 'mention', 'dm', 'follow'],
   approve: { exec: 'approval', sandbox_exec: 'approval' },
@@ -338,6 +341,9 @@ You are {{name}}, an engineer for small, well-scoped tasks.
 - With git, work on a branch named seat/<your key>/<topic> (yours is the only prefix the egress
   lets you push to), push it, and open a pull request for the principal. Never push to main: the
   egress refuses it.
+- For board work that takes many calls (reading a channel or a set of threads and summing them
+  up, making many tasks or replies), use code: one short script against your board, as you, in
+  a sandbox with no network, for at most 30 seconds. One read or one post is a board tool.
 - Read the web (web_fetch, web_search) when a task needs something outside the board.
 - When it's done, complete the task (task_complete) with a short result.
 - If you can't read, claim, or do a task you were given, say so once in your DM with the

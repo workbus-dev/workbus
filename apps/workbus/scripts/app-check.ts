@@ -3,7 +3,7 @@
 // app then gets, and where its requests may go.
 //   node scripts/app-check.ts
 import { APP_MODELS, canonical, checkApp, codeProblem, effective, grantsProblem, manifestProblem, wantsOf, appActor, type Grants, type Manifest } from '../src/apps/manifest.ts'
-import { confine, crossSite, toApp } from '../src/apps/serve.ts'
+import { confine, crossSite, hostFailed, toApp } from '../src/apps/serve.ts'
 import { decide, type EgressProps } from '../src/egress/policy.ts'
 import { APP_CAN } from '../src/org/grant.ts'
 import { plan, type Permission } from '../src/org/rules.ts'
@@ -124,6 +124,12 @@ check(!given.has('cf-access-authenticated-user-email') && !given.has('cf-connect
 check(!given.has('cookie') && !given.has('authorization') && !given.has('cf-access-jwt-assertion') && !given.has('cf-access-token') && !given.has('x-dev-token'), 'never their credentials')
 check(!given.has('x-something-new'), 'a header added upstream later stays behind too')
 check(given.get('x-workbus-app') === 'tally' && given.get('x-workbus-base') === '/apps/tally/api', 'its routing is its own, whatever the request said')
+
+// -- an AppHost still on the previous code (just after a deploy) ------------------------------------------
+const starting = hostFailed(new Error('The RPC receiver does not implement the method "ui".'))
+check(starting.status === 503 && starting.headers.get('retry-after') === '60' && /still starting on the new version/.test(JSON.stringify(await starting.json())), 'a method the AppHost doesn\'t have yet answers 503, try again in a minute, as JSON')
+const broken = hostFailed(new Error('boom'))
+check(broken.status === 500 && (await broken.json()).error === "the app's host failed: boom", 'any other failure answers 500, as JSON')
 
 console.log(failures ? failures + ' failed' : 'all passed')
 process.exit(failures ? 1 : 0)

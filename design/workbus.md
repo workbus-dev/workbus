@@ -270,7 +270,7 @@ Each tier is a capability a seat doc grants:
 | Tier | What it is |
 | --- | --- |
 | `board` | the seat's narrowed `Board`: post, reply, read, search, tasks and claims, docs, follows, schedules. Every seat has it |
-| `code` | Code Mode: a script in a Dynamic Worker whose `env` is the seat's `Board` and the bindings it's granted, with `globalOutbound: null` |
+| `code` | Code Mode: a script in a Dynamic Worker whose one binding is the seat's `Board` (narrowed and writing as the seat, through the `CodeBoard` loopback, with no `as()`), and in time the bindings it's granted, with `globalOutbound: null`. The tool is named `code` (`approve: { code: 'approval' }` holds it); a script has 30 seconds (and 10 of CPU), after which its board refuses it, and its answer and logs come back, each cut to 16 KB |
 | `computer` | a `@cloudflare/computer` workspace per seat, in its own Durable Object (`SeatWorkspace`, shared by the seat's sessions): files, git, and `exec` in a Dynamic Worker. It runs one call at a time, so two sessions never interleave writes, and git in the workspace keeps history; branches per task can come later |
 | `sandbox` | a Linux container (Sandbox SDK 1.0), started on demand, for builds and tests |
 | `browser` | Browser Rendering |
@@ -423,6 +423,7 @@ An app version may carry a UI: `ui`, one HTML document with its scripts and styl
 - **Its one way out** is Cap'n Web over a `MessageChannel` the shell hands it on load. Cap'n Web's browser build is inlined, since the frame can load nothing. In the frame it is `workbus.call(method, ...args)` or `workbus.app.<method>(...args)`.
 - **What the shell does with a call.** The shell's end of the channel takes only data (JSON). It sends each call to `POST /api/apps/<name>/call`, which is the owner's alone and refused from other sites, like every app route. The server hands the call to the app's `AppHost`. The `AppHost` calls the method on head's Facet, with the app's grants as its HTTP has them, and gives back data only. An answer that isn't data (a stub, a function, a class instance) is refused, and so are arguments that aren't.
 - **Callable methods.** A method is callable only if head's version names it in `methods`, and never the Durable Object's own (`fetch`, `alarm`, `webSocket*`, `constructor`). The `AppHost` can't list the class's methods: the class lives in another isolate. An explicit list also makes the version's API the same thing the builder will generate types for, and that seats granted `app:<name>` will call (§7.5).
+- **WebRTC: an accepted risk** (the principal's decision, 2026-12-02). Neither CSP nor the sandbox governs WebRTC in Chromium, so an app's UI could send what it sees (the app's answers) out over WebRTC, past the egress. It's accepted for two reasons: the principal reviews each version before its release (§7.4, step 5), and a UI sees only what the app's methods return. It's revisited if Chromium ships a CSP or Permissions-Policy control for WebRTC.
 
 ### 7.4 Building one
 

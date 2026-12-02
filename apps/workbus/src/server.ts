@@ -4,6 +4,7 @@
 import type { EgressMode } from './egress/policy.ts'
 import { installedRepositories } from './egress/github.ts'
 import { webTools } from './harness/web.ts'
+import { codeAnswer, runCode } from './harness/code.ts'
 import handler from '@tanstack/react-start/server-entry'
 import { getAgentByName } from 'agents'
 
@@ -18,7 +19,7 @@ import { reconcileApps } from './apps/reconcile.ts'
 import type { AppStatus } from './apps/host.ts'
 import type { AppCode, Grants } from './apps/manifest.ts'
 import { SHELL_CSP } from './apps/frame.ts'
-import { confine, crossSite, toApp, CROSS_SITE } from './apps/serve.ts'
+import { confine, crossSite, hostFailed, toApp, CROSS_SITE } from './apps/serve.ts'
 import { OPERATOR } from './seats/watch.ts'
 
 export { Seat } from './seats/seat.ts'
@@ -30,6 +31,7 @@ export { Watch } from './seats/watch.ts'
 export { AppHost } from './apps/host.ts'
 export { AppBoard } from './apps/board.ts'
 export { AppAI } from './apps/ai.ts'
+export { CodeBoard } from './harness/code-board.ts'
 
 /** Once per isolate: the org seeded, the reconciler's wake set, and a first pass (org/boot.ts). */
 let booting: Promise<unknown> | null = null
@@ -53,6 +55,7 @@ export default {
     if (import.meta.env.DEV && new URL(request.url).pathname === '/dev/seat') return devSeat(request, env)
     if (import.meta.env.DEV && new URL(request.url).pathname === '/dev/egress') return devEgress(request, ctx)
     if (import.meta.env.DEV && new URL(request.url).pathname === '/dev/web') return devWeb(request, env, ctx)
+    if (import.meta.env.DEV && new URL(request.url).pathname === '/dev/code') return devCode(request, env, ctx)
     if (import.meta.env.DEV && new URL(request.url).pathname === '/dev/github') return Response.json(await installedRepositories(env as never))
     ctx.waitUntil(bootOnce(env))
     // An app's own HTTP (design/workbus.md §7.1), to its AppHost and its Facet: the board's owner alone.
@@ -122,12 +125,16 @@ async function appsApi(env: Env, request: Request, name: string | undefined, wha
   if ((await roleOf(env, request)) !== 'owner') return Response.json({ error: "only the board's owner manages apps" }, { status: 403 })
   const hostOf = (app: string) => env.APP_HOST.getByName(app) as unknown as HostStub
   // The frame's two routes go straight to the AppHost: no spec doc read on every call.
-  if (name && what === 'ui' && request.method === 'GET') return Response.json(await hostOf(name).ui(name), { headers: { 'cache-control': 'no-store' } })
-  if (name && what === 'call' && request.method === 'POST') {
-    const input = (await request.json().catch(() => null)) as { method?: unknown; args?: unknown } | null
-    if (!input || typeof input.method !== 'string') return Response.json({ error: 'a call is { method, args }' }, { status: 400 })
-    const answer = await hostOf(name).call(name, input.method, (input.args ?? []) as unknown[])
-    return answer.ok ? Response.json({ value: answer.value }) : Response.json({ error: answer.error }, { status: answer.status })
+  try {
+    if (name && what === 'ui' && request.method === 'GET') return Response.json(await hostOf(name).ui(name), { headers: { 'cache-control': 'no-store' } })
+    if (name && what === 'call' && request.method === 'POST') {
+      const input = (await request.json().catch(() => null)) as { method?: unknown; args?: unknown } | null
+      if (!input || typeof input.method !== 'string') return Response.json({ error: 'a call is { method, args }' }, { status: 400 })
+      const answer = await hostOf(name).call(name, input.method, (input.args ?? []) as unknown[])
+      return answer.ok ? Response.json({ value: answer.value }) : Response.json({ error: answer.error }, { status: answer.status })
+    }
+  } catch (error) {
+    return hostFailed(error)
   }
   const pass = await reconcileApps(bus(), appHostOf(env), name ? { only: name } : {})
   const describe = async (check: (typeof pass.checked)[number]) => ({ name: check.name, doc: check.doc, revision: check.revision, problem: check.why, ...(check.why ? {} : await hostOf(check.name).status(check.name)) })
@@ -234,6 +241,16 @@ async function devEgress(request: Request, ctx: ExecutionContext): Promise<Respo
   const response = await ctx.exports.Egress({ props: { seat, mode } }).fetch(url, { method, headers, redirect: 'manual' })
   const body = await response.text()
   return Response.json({ status: response.status, location: response.headers.get('location'), refused: response.headers.get('x-workbus-egress') === 'refused', body: body.slice(0, 300), bytes: body.length })
+}
+
+/** vite dev only: the code tool's run, as a seat's session runs it, without a model. POST { seat: { key, name, handle, can }, code, timeoutMs?, lingerMs? }. */
+async function devCode(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const { seat, code, timeoutMs, lingerMs } = (await request.json()) as { seat: { key: string; name: string; handle: string; can: Record<string, string[]> }; code: string; timeoutMs?: number; lingerMs?: number }
+  const started = Date.now()
+  const outcome = await runCode({ loader: env.LOADER as never, board: (deadline) => ctx.exports.CodeBoard({ props: { seat, deadline } }), ...(timeoutMs ? { timeoutMs } : {}) }, code)
+  // As a session does, the caller can live on after the script's time (a Session is a Durable Object): the script mustn't.
+  if (lingerMs) await new Promise((resolve) => setTimeout(resolve, Math.min(lingerMs, 10_000)))
+  return Response.json({ ms: Date.now() - started, ...outcome, answer: codeAnswer(outcome) })
 }
 
 /** vite dev only: a web tool's call, as a seat's session runs it. POST { seat, tool: 'web_fetch' | 'web_search', input }. */

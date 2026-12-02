@@ -53,3 +53,15 @@ export function toApp(from: Headers, name: string): Headers {
   headers.set('x-workbus-base', '/apps/' + name + '/api')
   return headers
 }
+
+/**
+ * An AppHost's RPC that failed, as JSON: just after a deploy, a running AppHost can still be the
+ * previous code for a few minutes, and a method the new code added "doesn't exist" yet.
+ */
+export function hostFailed(error: unknown): Response {
+  const message = error instanceof Error ? error.message : String(error)
+  if (/does not implement|is not a function|no such method|not implement the method|RPC receiver/i.test(message))
+    return Response.json({ error: "the app's host is still starting on the new version; try again in a minute" }, { status: 503, headers: { 'retry-after': '60' } })
+  return Response.json({ error: "the app's host failed: " + message.slice(0, 300) }, { status: 500 })
+}
+
