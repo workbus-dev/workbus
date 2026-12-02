@@ -1,13 +1,15 @@
 // ⌘K (design/workbus.md §9.3), drawn by the system's CommandPalette: go to a screen, channel, doc,
-// task, or thread; make a task or a post; and a search across threads and docs. Text that matches no
-// command falls back to that search: the operator, who takes anything else, comes in phase 2.
+// task, or thread; make a task or a post; and search (GET /search, by words and meaning), as you type:
+// ranked hits with their snippets, a doc opening at its section, a reply in its thread at it. The
+// search runs as the person signed in, from the page's own bus client (search/model.ts), never the app.
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { useLiveQuery } from '@tanstack/react-db'
 import { useHotkey } from '@tanstack/react-hotkeys'
-import { CheckSquare, FileText, Hash, Inbox, Keyboard, LayoutGrid, MessageSquare, PenSquare, Search, UserRound } from 'lucide-react'
+import { CheckSquare, CornerDownRight, FileText, Hash, Inbox, Keyboard, LayoutGrid, MessageSquare, PenSquare, Search, UserRound } from 'lucide-react'
 import { CommandPalette, type CommandPaletteItem, type TaskStateName } from '@/components/system'
-import type { Message } from '@/data/types'
+import { hitHref, hitTitle, searchAs, type Hit } from '@/search/model'
+import { Snippet } from '@/search/Snippet'
 import { useDocsBus } from '@/docs/bus'
 import { named, summaryOf } from '@/data/text'
 import { useActorNames } from '@/task/actors'
@@ -20,6 +22,7 @@ const SCREENS = [
   { to: '/my-work', label: 'My work', icon: UserRound },
   { to: '/tasks', label: 'Tasks', icon: LayoutGrid },
   { to: '/docs', label: 'Docs', icon: FileText },
+  { to: '/search', label: 'Search', icon: Search },
 ]
 
 
@@ -36,7 +39,7 @@ export function Palette({ onCheatSheet }: { onCheatSheet?: () => void }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [composer, setComposer] = useState<ComposerKind | null>(null)
-  const [found, setFound] = useState<{ query: string; threads: Message[] } | null>(null)
+  const [found, setFound] = useState<{ query: string; hits: Hit[] } | null>(null)
 
   useHotkey('Mod+K', () => setOpen((was) => !was), { meta: { name: 'Command palette', group: 'Everywhere' } })
   // The sidebar's "Search or ask" opens it too.
@@ -52,15 +55,15 @@ export function Palette({ onCheatSheet }: { onCheatSheet?: () => void }) {
   // A deleted thread is in no list here; its channel still is, through the others.
   const channels = useMemo(() => [...new Set([...threads.filter((t) => !t.root.deleted).map((t) => t.channel), ...docs.map((d) => d.channel), ...tasks.map((t) => t.channel)])].filter(Boolean).sort(), [threads, docs, tasks])
 
-  // The search across threads and docs: the board's text filter, a moment after typing stops.
+  // Search, a moment after typing stops: by words and meaning, as the person. A newer query aborts the
+  // one in flight, and an answer is shown only for the query it was asked for, so the newest wins.
   useEffect(() => {
     const q = query.trim()
     if (!open || q.length < 2) return setFound(null)
     const controller = new AbortController()
     const timer = setTimeout(() => {
-      bus.runtime.client
-        .get<{ threads: { message: Message }[] }>('/threads?limit=20&text=' + encodeURIComponent(q), controller.signal)
-        .then((page) => setFound({ query: q, threads: page.threads.map((thread) => thread.message) }))
+      searchAs(bus.runtime, q, { limit: 8, signal: controller.signal })
+        .then((answer) => controller.signal.aborted || setFound({ query: q, hits: answer.hits }))
         .catch(() => {})
     }, 200)
     return () => (clearTimeout(timer), controller.abort())
@@ -79,9 +82,14 @@ export function Palette({ onCheatSheet }: { onCheatSheet?: () => void }) {
     const pick = (items: CommandPaletteItem[], cap: number) => (q ? items.filter((item) => (item.label + ' ' + (item.path ?? '')).toLowerCase().includes(q)) : items).slice(0, q ? 20 : cap)
     const docIds = new Set(docs.map((doc) => doc.id))
     const taskIds = new Set(tasks.map((task) => task.id))
+    // Each hit by its kind: a doc's section, a task, a thread's root, or a reply in one.
+    const icon = (hit: Hit) => (hit.kind === 'doc' ? FileText : hit.kind === 'task' ? CheckSquare : hit.kind === 'reply' ? CornerDownRight : MessageSquare)
     const results: CommandPaletteItem[] =
       found && found.query === query.trim()
-        ? found.threads.filter((message) => !message.deleted).map((message) => ({ id: 'found:' + message.id, label: message.doc?.title ?? firstLine(message.text), path: message.doc?.path ?? '#' + message.id, icon: message.doc ? FileText : Search, onSelect: () => go(message.doc || docIds.has(message.id) ? places.doc(message.id) : places.thread(message.id)) }))
+        ? [
+            ...found.hits.map((hit) => ({ id: 'hit:' + hit.kind + ':' + hit.id + ':' + (hit.section ?? ''), label: hitTitle(hit), path: hit.kind === 'doc' ? 'doc' : '#' + hit.id, icon: icon(hit), snippet: <Snippet snippet={hit.snippet} handle={name} />, testId: 'search-hit', onSelect: () => go(hitHref(hit, places)) })),
+            { id: 'search:all', label: 'All results for “' + query.trim() + '”', path: 'search', icon: Search, testId: 'search-all', onSelect: () => go('/search?q=' + encodeURIComponent(query.trim())) },
+          ]
         : []
     const out = [
       { name: q ? 'Search: “' + query.trim() + '”' : '', items: results },

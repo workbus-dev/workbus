@@ -163,6 +163,8 @@ TOKEN=<owner token> node scripts/request-cost-live-check.mjs   # the request pag
 TOKEN=<owner token> node scripts/brief-polish-live-check.mjs   # what a clean-up deleted reads as deleted, in the brief and on the request page, with Haiku
 TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/inbox-roots-live-check.mjs   # the inbox titles every item by its root, read by ID (Chromium, no model)
 TOKEN=<owner token> node scripts/brief-done-live-check.mjs   # the brief names what each done item was, and says why an ask can't be shown, with Haiku
+node scripts/search-check.ts                     # search in the app: filters as q, where hits open, snippets, and that only the person searches (never the app)
+# the browser suite's search area: ⌘K's hits and where they open, /search's filters, a member's view (vite dev: x-dev-token), Ops' embedding cost
 TOKEN=<owner token> node scripts/outcome-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # outcomes, with Haiku (OUTCOMES_SETTLE_MS=15000 in .dev.vars)
 TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/release-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # previews and releases, no model
 TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/powerbox-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # three Haiku calls

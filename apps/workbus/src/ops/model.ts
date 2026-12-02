@@ -11,6 +11,23 @@ export type ByCharter = CharterRuns & { completed: number; failedTasks: number; 
 export type Lapse = { at: number; kind: 'failed' | 'expired'; seat: string | null; task: string | null; text: string }
 export type AppSpend = { name: string; title: string; period: string; spent: number; calls: number; month: number | null }
 
+/**
+ * What search's embedding cost on one board (its SearchIndex's status, read from GET /search as the
+ * owner): indexing and queries, tokens and dollars, and how far its meaning backfill is. error when it
+ * couldn't be read (another board's token in dev, say); on false where the board isn't searched by meaning.
+ */
+export type SearchCost = {
+  board: string
+  on: boolean
+  model: string | null
+  embedded: number
+  pending: number
+  index: { tokens: number; usd: number; calls: number }
+  query: { tokens: number; usd: number; calls: number }
+  estimated: boolean
+  error?: string
+}
+
 export type Ops = {
   since: string
   days: string[]
@@ -22,6 +39,8 @@ export type Ops = {
   apps: AppSpend[]
   charters: ByCharter[]
   totals: { runs: number; cost: number; completed: number; failed: number; lapsed: number }
+  /** Search's embedding cost, per board searched. */
+  search?: SearchCost[]
 }
 
 const DAY = 24 * 60 * 60 * 1000

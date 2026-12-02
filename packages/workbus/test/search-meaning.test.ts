@@ -175,6 +175,17 @@ describe('search by meaning', () => {
     expect(fake.calls.filter((call) => call.op === 'query' && call.namespace === name).some((call) => JSON.stringify(call.filter) === JSON.stringify({ channel: { $in: ['eng', 'eng/queue', 'ops'] }, kind: { $in: ['reply'] } }))).toBe(true)
   })
 
+  it('leaves a text of a word or two to words: by meaning alone, it says too little to be a hit', async () => {
+    const name = freshBoard('searchm-short')
+    const owner = await bearer(name, 'jared')
+    const short = await post(name, owner, { channel: 'eng', text: 'zebra' })
+    const full = await post(name, owner, { channel: 'eng', text: 'a zebra crossing near the office' })
+    await settled(name, owner)
+    expect(ids(await search(name, owner, 'striped animals', '&mode=meaning'))).toEqual([full.id])
+    expect(ids(await search(name, owner, 'zebra', '&mode=words')).sort()).toEqual([short.id, full.id].sort())
+    expect(ids(await search(name, owner, 'zebra')).sort()).toEqual([short.id, full.id].sort())
+  })
+
   it('lifts a doc whose path or section title says what was asked, above messages that mention it', async () => {
     const name = freshBoard('search-named')
     const owner = await bearer(name, 'jared')

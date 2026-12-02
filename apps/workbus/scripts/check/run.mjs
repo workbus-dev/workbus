@@ -21,7 +21,7 @@ import { parseArgs } from 'node:util'
 import { actor, browser, recorder, Stop } from './lib.mjs'
 import { cleaner } from './cleanup.mjs'
 
-const AREAS = ['signin', 'channels', 'thread', 'tasks', 'docs', 'inbox', 'palette', 'deleted', 'seats', 'org', 'archive', 'apps', 'app-ui']
+const AREAS = ['signin', 'channels', 'thread', 'tasks', 'docs', 'inbox', 'palette', 'search', 'deleted', 'seats', 'org', 'archive', 'apps', 'app-ui']
 // Areas that call a model, run only when --only names them.
 const ASKED = ['seats-run', 'seats-live', 'hiring', 'requests', 'requests-run', 'proposal-card', 'moderation']
 

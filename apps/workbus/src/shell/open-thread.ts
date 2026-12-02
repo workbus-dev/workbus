@@ -8,8 +8,8 @@ export function useOpenThread() {
   return {
     thread: search.thread === undefined ? null : String(search.thread),
     face: search.face ?? null,
-    open: (id: string, face?: Face) => void navigate({ to: '.', search: (previous: Record<string, unknown>) => ({ ...previous, thread: Number(id), face }) }),
+    open: (id: string, face?: Face) => void navigate({ to: '.', search: ({ at: _at, ...previous }: Record<string, unknown>) => ({ ...previous, thread: Number(id), face }) }),
     show: (face: Face) => void navigate({ to: '.', search: (previous: Record<string, unknown>) => ({ ...previous, face }) }),
-    close: () => void navigate({ to: '.', search: ({ thread: _thread, face: _face, ...rest }: Record<string, unknown>) => rest }),
+    close: () => void navigate({ to: '.', search: ({ thread: _thread, face: _face, at: _at, ...rest }: Record<string, unknown>) => rest }),
   }
 }

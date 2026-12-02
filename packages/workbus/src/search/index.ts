@@ -78,6 +78,9 @@ const EMBED_RETRY_MS = 30_000
 /** How many words hits are fused with meaning's, and how many vectors a query reads (Vectorize's topK). */
 const FUSED_WORDS = 200
 const TOP_K = 100
+/** The fewest words a text needs to be a hit by meaning alone. */
+const MEANING_MIN_WORDS = 3
+const wordsIn = (text: string) => text.split(/[^\p{L}\p{N}]+/u).filter(Boolean).length
 /** A doc whose path or section title says what was asked ranks this much higher. */
 const NAMED_BOOST = 3
 
@@ -555,6 +558,8 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
       if (match.score < floor) break
       const chunk = chunks.get(match.id)
       if (!chunk || best.has(chunk.key as string)) continue
+      // A text of a word or two ("gamma") is near too much to say what it's about: words find it, meaning doesn't.
+      if (wordsIn(chunk.text as string) < MEANING_MIN_WORDS) continue
       best.set(chunk.key as string, chunk.text as string)
       keys.push(chunk.key as string)
     }
