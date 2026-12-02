@@ -27,7 +27,8 @@ export type AppToolDeps = { host: (name: string) => Host; files: () => Files }
 
 const json = (value: unknown): ToolResult => ({ text: JSON.stringify(value, null, 1) })
 const fail = (text: string): ToolResult => ({ text, isError: true })
-const App = z.string().describe("The app's name: its spec doc is apps/<name>")
+/** An app's name as the model may write it: tally, or apps/tally (its spec doc's path). */
+const App = z.string().transform((name) => name.trim().replace(/^\/?apps\//, '').replace(/\/+$/, '')).describe("The app's name (tally): its spec doc is apps/<name>")
 const decoder = new TextDecoder()
 
 async function answer(run: () => Promise<ToolResult>): Promise<ToolResult> {
@@ -57,6 +58,20 @@ export async function versionFrom(files: Files, name: string): Promise<AppCode |
     return dir + "/app.json isn't JSON"
   }
   return { mainModule: 'app.js', modules: { 'app.js': main }, className: typeof app.className === 'string' ? app.className : 'App', methods: Array.isArray(app.methods) ? (app.methods as string[]) : [], ui }
+}
+
+/**
+ * What the builder does next, from the app as its AppHost has it: the spec applied and nothing built
+ * yet is "build v1"; the spec changed since the newest version is "build a new version"; a release
+ * asked for is waiting on the principal. Said in the tool's answer, so the model needn't infer it.
+ */
+export function nextStep(s: { manifest?: { revision: number } | null; versions?: { n: number; spec: number | null }[]; release?: { n: number } | null }): string {
+  if (!s.manifest) return 'Its spec doc is not applied yet: wait for the principal to apply your proposal.'
+  const newest = [...(s.versions ?? [])].sort((a, b) => b.n - a.n)[0]
+  if (!newest) return 'Its spec is applied and nothing is built yet: build v1 now (app_scaffold, change the files to match the spec, build in your sandbox, app_install, app_preview, app_release).'
+  if (newest.spec !== null && newest.spec < s.manifest.revision) return 'Its spec changed (revision ' + s.manifest.revision + ') since v' + newest.n + ' (built from revision ' + newest.spec + '): change the code to match it, build, app_install, app_preview, and app_release the new version with notes on what changed.'
+  if (s.release) return 'v' + s.release.n + "'s release card is in the principal's inbox: nothing to do until they answer it."
+  return 'It is up to date with its spec: nothing to build.'
 }
 
 export function appTools(deps: AppToolDeps): Tool<any>[] {
@@ -125,7 +140,7 @@ export function appTools(deps: AppToolDeps): Tool<any>[] {
           if (bad) return bad
           const s = await deps.host(app).status(app)
           const label = (hash: string | null) => (hash ? 'v' + (s.versions?.find((one: { hash: string }) => one.hash === hash)?.n ?? '?') : null)
-          return json({ manifest: s.manifest ? { title: s.manifest.title, revision: s.manifest.revision } : null, live: label(s.head), versions: (s.versions ?? []).map((one: { n: number }) => 'v' + one.n), wants: (s.wants ?? []).map((want: { words: string; state: string }) => want.state + ': ' + want.words), release: s.release ? { version: 'v' + s.release.n, card: s.release.task } : null, preview: s.preview ? 'v' + s.preview.n : null })
+          return json({ manifest: s.manifest ? { title: s.manifest.title, revision: s.manifest.revision } : null, live: label(s.head), versions: (s.versions ?? []).map((one: { n: number; spec: number | null }) => 'v' + one.n + (one.spec ? ' (from the spec at revision ' + one.spec + ')' : '')), wants: (s.wants ?? []).map((want: { words: string; state: string }) => want.state + ': ' + want.words), release: s.release ? { version: 'v' + s.release.n, card: s.release.task } : null, preview: s.preview ? 'v' + s.preview.n : null, next: nextStep(s) })
         }),
     },
   ]

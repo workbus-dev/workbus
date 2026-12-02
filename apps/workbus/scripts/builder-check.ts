@@ -2,7 +2,7 @@
 // stand-in workspace and AppHost, and the starter it scaffolds.
 //   node scripts/builder-check.ts
 import { codeProblem } from '../src/apps/manifest.ts'
-import { appTools, versionFrom } from '../src/harness/app-tools.ts'
+import { appTools, nextStep, versionFrom } from '../src/harness/app-tools.ts'
 import { APP_DIR, starter } from '../src/harness/app-template.ts'
 import { BUILDER, CORE, SEED } from '../src/org/seed.ts'
 
@@ -52,6 +52,7 @@ check((await run('app_scaffold', { app: 'Tally!' })).isError === true, 'an appâ€
 const scaffolded = await run('app_scaffold', { app: 'tally', title: 'Tally' })
 check(!scaffolded.isError && disk.has(APP_DIR('tally') + '/src/app.js') && disk.has(APP_DIR('tally') + '/app.json'), 'app_scaffold writes the starter into /workspace/apps/tally', scaffolded.text)
 check(/scaffolded already/.test((await run('app_scaffold', { app: 'tally' })).text), 'and never over an app already there')
+check(/scaffolded already/.test((await tools.app_scaffold!.run(tools.app_scaffold!.input.parse({ app: 'apps/tally' }), {} as never)).text), 'an app named by its spec docâ€™s path (apps/tally) is the same app')
 const unapplied = await run('app_install', { app: 'tally' })
 check(unapplied.isError === true && /applied/.test(unapplied.text), 'app_install waits for the spec doc to be applied', unapplied.text)
 manifest = { title: 'Tally' }
@@ -67,6 +68,13 @@ check(/preview=v1/.test(previewed.text), 'app_preview answers where the principa
 const released = await run('app_release', { app: 'tally', version: 'v1', notes: 'A counter.' })
 check(!released.isError && JSON.stringify(calls.at(-1)) === JSON.stringify(['release', 'tally', 'v1', 'A counter.']), 'app_release asks for a card, with its notes')
 check(typeof (await versionFrom(space, 'other')) === 'string', 'an app with no build installs nothing')
+
+// -- what app_status says to do next ---------------------------------------------------------------------------------
+check(/not applied/.test(nextStep({ manifest: null })), 'no manifest: wait for the apply')
+check(/build v1 now/.test(nextStep({ manifest: { revision: 47 }, versions: [] })), 'applied, nothing built: build v1 now')
+check(/spec changed \(revision 52\) since v1 \(built from revision 47\)/.test(nextStep({ manifest: { revision: 52 }, versions: [{ n: 1, spec: 47 }] })), 'the spec edited since the newest version: build a new one')
+check(/release card is in the principal's inbox/.test(nextStep({ manifest: { revision: 47 }, versions: [{ n: 1, spec: 47 }], release: { n: 1 } })), 'a release waiting: nothing to do')
+check(/up to date/.test(nextStep({ manifest: { revision: 47 }, versions: [{ n: 2, spec: 47 }, { n: 1, spec: 40 }] })), 'built from the spec as it is: nothing to build')
 
 console.log(failures ? failures + ' failed' : 'all passed')
 process.exit(failures ? 1 : 0)

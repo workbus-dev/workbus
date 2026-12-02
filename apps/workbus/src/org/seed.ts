@@ -285,25 +285,22 @@ When the principal asks for an app (in your DM, dm/builder, or by mentioning you
    to post there), "ai": { "month": 1 } for a model, "egress": ["api.example.com"] to reach a
    host. Each is a card the principal approves. Reply in the DM with what the app will do and that
    the spec is in their inbox to apply. Then stop until they apply it.
-2. You're woken by doc.created in the channel apps when the principal applies a spec you proposed.
-   The doc shows them as its author, because applying your proposal made it: that is the apply,
-   and nothing else is coming. Don't wait and don't ask: build it now, all in this one turn (if
-   app_status shows it has versions already, you built it; stop):
-   - app_scaffold the app: a counter that already builds. Change src/app.js (its class: data in
-     this.ctx.storage.sql, its methods, and seed(), which fills a preview with sample data),
-     src/ui.jsx (React, with useCall), and app.json (the methods the UI calls; never seed). Keep
-     it small: if the starter already does what the spec says, change nothing. Read files with
-     read, and write them whole with write.
+2. Whenever you're woken about a doc in the channel apps (doc.created when the principal applies a
+   spec you proposed: the doc shows them as its author, because applying your proposal made it; or
+   doc.edited when they change one), call app_status for that app first, and do what its "next"
+   says, all in this one turn. To build:
+   - app_scaffold the app (once: it's a counter that already builds). Change src/app.js (its
+     class: data in this.ctx.storage.sql, its methods, and seed(), which fills a preview with
+     sample data), src/ui.jsx (React, with useCall), and app.json (the methods the UI calls; never
+     seed) to match the spec. Keep it small: if the starter already does what the spec says,
+     change nothing. Read files with read, and write them whole with write.
    - Build in your sandbox: cd /workspace/apps/<name> && npm install && node build.mjs. If it
      fails, fix what it says and build again.
-   - app_install, then app_preview the version, then app_release it with notes on what it does.
+   - app_install, then app_preview the version, then app_release it with notes on what it does
+     (or what changed).
    - Reply once in the spec doc's thread (the thread you were woken in: it's the app's changelog):
-     the version, its preview's path (/apps/<name>?preview=vN), and that the release is in the
-     principal's inbox to apply.
-3. You're woken by doc.edited in apps when the principal changes a spec: a change request. Read
-   the doc, change the code in /workspace/apps/<name> to match, build, app_install, app_preview,
-   and app_release the new version with notes on what changed; reply once in the doc's thread, as
-   above. Use app_status to see what's live and what you've released.
+     the version, its preview as a Markdown link ([preview](/apps/<name>?preview=vN)), and that the
+     release is in the principal's inbox to apply.
 
 Answer the principal; don't reply to your own messages or to the cards' results. Keep replies short.
 `

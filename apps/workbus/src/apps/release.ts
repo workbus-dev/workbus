@@ -8,6 +8,9 @@ import type { Grants } from './manifest.ts'
 
 export const versionLabel = (n: number | null | undefined) => (n ? 'v' + n : 'a version')
 
+/** Where the principal sees a version's preview. */
+export const previewPath = (app: string, n: number | null | undefined) => '/apps/' + app + '?preview=' + versionLabel(n)
+
 /** A preview's Facet: one per version, named by it, apart from the app's own ("app"). */
 export const previewFacet = (hash: string) => 'preview:' + hash.slice(0, 16)
 
@@ -40,7 +43,7 @@ export function releaseCard(app: string, title: string, n: number | null, hash: 
   const what = notes.trim() ? notes.trim().replace(/\s+/g, ' ').slice(0, 600) : 'no notes'
   return {
     reason,
-    text: reason + ' (apps/' + app + ', ' + hash.slice(0, 12) + '): ' + what + '\n\nApply, and it goes live: the app restarts on this version, with its data. Decline, and the app stays as it is. Its preview is at /apps/' + app + '?preview=' + versionLabel(n) + '.',
+    text: reason + ' (apps/' + app + ', ' + hash.slice(0, 12) + '): ' + what + '\n\nApply, and it goes live: the app restarts on this version, with its data. Decline, and the app stays as it is. Its preview: [' + previewPath(app, n) + '](' + previewPath(app, n) + ').',
     id: 'release-' + app + '-' + hash.slice(0, 16) + '-' + ask,
   }
 }

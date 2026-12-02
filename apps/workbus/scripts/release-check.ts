@@ -30,7 +30,7 @@ check(versionLabel(3) === 'v3' && versionLabel(null) === 'a version', 'versions 
 // -- the release card ---------------------------------------------------------------------------------------------
 const one = releaseCard('tally', 'Tally', 3, 'f'.repeat(64), 'Counts   by\nchannel.', 1)
 check(one.reason === 'Release v3 of Tally', 'the card asks "Release v3 of Tally"', one.reason)
-check(one.text.startsWith('Release v3 of Tally (apps/tally, ffffffffffff): Counts by channel.') && /Apply, and it goes live/.test(one.text) && /\/apps\/tally\?preview=v3/.test(one.text), 'its text: the notes, what each answer does, and where its preview is', one.text)
+check(one.text.startsWith('Release v3 of Tally (apps/tally, ffffffffffff): Counts by channel.') && /Apply, and it goes live/.test(one.text) && one.text.includes('[/apps/tally?preview=v3](/apps/tally?preview=v3)'), 'its text: the notes, what each answer does, and its preview as a link', one.text)
 check(one.id === 'release-tally-ffffffffffffffff-1' && releaseCard('tally', 'Tally', 3, 'f'.repeat(64), '', 2).id !== one.id, 'one client ID per version and ask')
 check(/no notes/.test(releaseCard('tally', 'Tally', 3, 'f'.repeat(64), '  ', 1).text), 'no notes says so')
 check(releaseNote('tally', 3, true, 'the principal') === 'Applied by the principal: v3 of tally is live.' && /^Declined by the principal: v3 of tally isn't released/.test(releaseNote('tally', 3, false, 'the principal')), 'an answered card says who and what, never an actor ID')
