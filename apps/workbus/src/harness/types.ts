@@ -108,6 +108,8 @@ export type TranscriptMessage = {
   role: 'user' | 'assistant' | 'tool'
   text: string
   tool?: { name: string; call: string; ok?: boolean }
+  /** When it happened (ISO), when the harness says: a transcript record's time (transcripts/record.ts). */
+  at?: string
 }
 
 export type OperationStatus = { operationId: string; status: 'queued' | 'running' | 'done' | 'unanswered'; reason?: string }

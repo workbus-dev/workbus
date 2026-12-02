@@ -32,8 +32,14 @@ export type TranscriptRecord = {
 /** The most of a record's text kept, by kind. */
 export const CUT: Record<Kind, number> = { prompt: 64_000, user: 32_000, assistant: 32_000, tool_call: 16_000, tool_result: 16_000, end: 2_000 }
 
-/** A message of the session's transcript (seats/session.ts transcript()). */
-export type Message = { id: string; role: 'user' | 'assistant' | 'tool'; text: string; tool?: { name: string; call: string; ok?: boolean } }
+/** A message of the session's transcript (seats/session.ts transcript()), with when it happened, when the harness says. */
+export type Message = { id: string; role: 'user' | 'assistant' | 'tool'; text: string; tool?: { name: string; call: string; ok?: boolean }; at?: string }
+
+/** A harness's time (Unix ms), plus a duration, as ISO; undefined when it isn't one. */
+export function timeOf(ms: unknown, plus?: unknown): string | undefined {
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return undefined
+  return new Date(ms + (typeof plus === 'number' && Number.isFinite(plus) && plus > 0 ? plus : 0)).toISOString()
+}
 
 const kindOf = (message: Message): Kind => (message.role === 'user' ? 'user' : message.role === 'assistant' ? 'assistant' : message.tool?.ok === undefined ? 'tool_call' : 'tool_result')
 
@@ -46,7 +52,8 @@ export function cutText(kind: Kind, text: string): { text: string; cut?: number 
 /**
  * The records one operation adds, numbered from next: the prompt first when it changed, then each
  * new message in order, then its end. Messages carry their own ids; the caller passes only those
- * not recorded before.
+ * not recorded before. Each message's record has its own time when it has one (the prompt, the first
+ * message's); at is when they're recorded, the operation's end, and the time of the end.
  */
 export function recordsOf(input: {
   session: string
@@ -63,8 +70,8 @@ export function recordsOf(input: {
   const out: TranscriptRecord[] = []
   let seq = input.next
   const push = (kind: Kind, text: string, more: Partial<TranscriptRecord> = {}) => out.push({ ...base, seq: seq++, kind, ...cutText(kind, text), ...more })
-  if (input.prompt) push('prompt', input.prompt)
-  for (const message of input.messages) push(kindOf(message), message.text, message.tool ? { tool: message.tool } : {})
+  if (input.prompt) push('prompt', input.prompt, input.messages[0]?.at ? { at: input.messages[0].at } : {})
+  for (const message of input.messages) push(kindOf(message), message.text, { ...(message.tool ? { tool: message.tool } : {}), ...(message.at ? { at: message.at } : {}) })
   if (input.end) push('end', input.end.reason ?? input.end.status, { end: input.end })
   return out
 }
