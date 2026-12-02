@@ -661,7 +661,8 @@ export class Watch extends DurableObject<Env> {
     const tasks = new Map<string, TaskMessage & { task: { answer?: { decision?: string } | null } }>()
     for (const list of lists as { tasks: { message: any }[] }[]) for (const { message } of list.tasks) tasks.set(String(message.id), message)
     const threads = [id, ...(asked ? [asked.root] : []), ...tasks.keys()]
-    const runs = (await Promise.all(keys.map((key) => (this.env.SEAT.getByName(key) as unknown as { runsIn(threads: string[]): Promise<{ seat: string; task: string | null; thread: string; cost: number | null; tools: { name: string }[] }[]> }).runsIn(threads).catch(() => [])))).flat()
+    // Every run the request caused, whatever thread it ran in (request-runs.ts): stamped with it, started by a wake-up carrying it, or in its threads.
+    const runs = (await Promise.all(keys.map((key) => (this.env.SEAT.getByName(key) as unknown as { runsForRequest(id: string, threads: string[]): Promise<{ seat: string; task: string | null; thread: string; cost: number | null; tools: { name: string }[] }[]> }).runsForRequest(id, threads).catch(() => [])))).flat()
     const done = facts
       .filter((fact) => fact.kind === 'completed' && fact.request === id && fact.task)
       .map((fact) => {

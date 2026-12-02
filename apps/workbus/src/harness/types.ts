@@ -101,6 +101,8 @@ export type Outcome = {
   /** The final answer's text. */
   text?: string
   usage: Usage
+  /** The principal's request the operation worked for (org.request on what it made), when it had one. */
+  request?: string | null
 }
 
 export type TranscriptMessage = {

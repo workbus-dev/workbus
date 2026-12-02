@@ -21,6 +21,7 @@ import { RUNNING_UNHELD, WAKES_DDL, takesNoTurn } from './queue.ts'
 import { REQUEST, requestOf } from './request.ts'
 import { OPERATOR, type Raised } from './watch.ts'
 import { render } from './turn.ts'
+import { requestRunsSql } from './request-runs.ts'
 import { WEEKLY, weekOf, weeklyPrompt, type SeatWeek } from './weekly.ts'
 
 /** Which code this Seat runs, in its status(): after a deploy, a check waits until the Seats answer with this. Bump it with each change a check depends on. */
@@ -466,7 +467,15 @@ export class Seat extends DurableObject<Env> {
     }
     const key = runtime?.key ?? this.ctx.storage.kv.get<string>('key') ?? 'unknown'
     // An approval's answer only resumes the held operation, whose own record carries the work: runOf answers null for it.
-    const run = runOf(ended, { seat: key, team: runtime?.team ?? null, thread: row.thread, task: row.task, charter: String(this.ctx.storage.kv.get<number>('revision') ?? '') || null })
+    // The request it worked for: its session's, else the one its wake-up carried.
+    const hinted = (() => {
+      try {
+        return (JSON.parse(String(row.request ?? 'null')) as { id?: string } | null)?.id ?? null
+      } catch {
+        return null
+      }
+    })()
+    const run = runOf(ended, { seat: key, team: runtime?.team ?? null, thread: row.thread, task: row.task, charter: String(this.ctx.storage.kv.get<number>('revision') ?? '') || null, request: ('request' in ended ? ended.request : null) ?? hinted })
     if (run) {
       const recorded = await record(this.totals, this.env.RUNS, run)
       if (recorded.error) console.error('seat ' + key + ': run ' + run.id + ' kept, not yet sent to Basin:', recorded.error)
@@ -599,6 +608,15 @@ export class Seat extends DurableObject<Env> {
   async runById(id: string): Promise<Run | null> {
     const row = this.sql.exec<{ record: string }>('select record from telemetry_runs where id = ?', id).toArray()[0]
     return row ? (JSON.parse(row.record) as Run) : null
+  }
+
+  /** Every run a request caused (request-runs.ts): stamped with it, started by a wake-up that carried it, or in one of its threads. */
+  async runsForRequest(id: string, threads: string[] = []): Promise<Run[]> {
+    const wanted = [...new Set(threads)].slice(0, 200)
+    return this.sql
+      .exec<{ record: string }>(requestRunsSql(wanted.length), id, id, ...wanted)
+      .toArray()
+      .map((row) => JSON.parse(row.record) as Run)
   }
 
   async runsIn(threads: string[]): Promise<Run[]> {
