@@ -37,6 +37,12 @@ export type SeatRef = {
   reviewed?: boolean
   /** The seat doc's revision, for the run record's charter. */
   revision: string
+  /** The board its board tools act on: the org's (absent), or an eval's scratch board (evals/). */
+  board?: string
+  /** The model its session runs, when not the default (an eval's candidate). */
+  model?: string
+  /** An eval's run (evals/): tools that reach outside the board answer as the recorded run's did, nothing asks for approval, and nothing is recorded. */
+  eval?: { replay: readonly { name: string; args: string; answer: string; ok: boolean }[] }
 }
 
 export interface Harness {

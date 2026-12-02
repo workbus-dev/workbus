@@ -42,14 +42,17 @@
       // An app's grain (design/workbus.md §7.1): one per app, by name, running its code as a Facet.
       { "name": "APP_HOST", "class_name": "AppHost" },
       // The transcripts store (src/transcripts/): one for the org, filled from the K2 subscription, read by the owner's routes.
-      { "name": "TRANSCRIPT_STORE", "class_name": "Transcripts" }
+      { "name": "TRANSCRIPT_STORE", "class_name": "Transcripts" },
+      // Evals (src/evals/): one for the org, each seat's eval set and its runs on the scratch board evals.
+      { "name": "EVALS", "class_name": "Evals" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Seat", "Session", "SeatWorkspace"] },
     { "tag": "v2", "new_sqlite_classes": ["Watch"] },
     { "tag": "v3", "new_sqlite_classes": ["AppHost"] },
-    { "tag": "v4", "new_sqlite_classes": ["Transcripts"] }
+    { "tag": "v4", "new_sqlite_classes": ["Transcripts"] },
+    { "tag": "v5", "new_sqlite_classes": ["Evals"] }
   ],
   // The sandbox tier (§5.4): a Session may start one Linux container, its own, basic size (1/4 vCPU,
   // 1 GiB, 4 GB), asleep after 5 idle minutes; no Internet of its own, only HTTP(S) through the egress.
