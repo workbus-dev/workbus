@@ -155,6 +155,8 @@ TOKEN=<owner token> BASIN_LOG=<log> node scripts/ops-live-check.mjs http://local
 TOKEN=<owner token> [EVALS_TOKEN=<owner token for /b/evals>] node scripts/eval-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # evals, with Haiku (org-setup.ts on /b/evals first)
 TOKEN=… EVALS_TOKEN=… MEMBER_TOKEN=<ROLE=member token for /b/evals> node scripts/eval-dm-live-check.mjs   # a DM case: seeded by the seat, private on /b/evals
 TOKEN=<owner token> [CHROME=<path>] node scripts/eval-judge-live-check.mjs   # the judge check and the evals page, with Haiku
+TOKEN=<owner token> node scripts/weekly-live-check.mjs   # the weekly loop end to end in small, with Haiku (org-setup on /b/evals; BASIN_SQL_URL/TOKEN for a stand-in)
+TOKEN=<owner token> node scripts/proposal-eval-live-check.mjs   # the app's eval behind a proposal to change a seat
 TOKEN=<owner token> node scripts/outcome-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # outcomes, with Haiku (OUTCOMES_SETTLE_MS=15000 in .dev.vars)
 TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/release-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # previews and releases, no model
 TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/powerbox-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # three Haiku calls

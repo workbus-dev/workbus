@@ -8,6 +8,7 @@
 import type { Board } from '../bus.ts'
 import { codeOf } from '../bus.ts'
 import { appsOf, appToolProblems, pathOf, plan, type AppFacts, type OrgDoc, type Permission, type Plan, type SeatRuntime } from './rules.ts'
+import { WEEKLY, nextWeekly } from '../seats/weekly.ts'
 
 /** The reconciler's own wake, and each seat's: keys in the app's one namespace. */
 export const ORG_WAKE = 'org'
@@ -64,6 +65,9 @@ async function keepBrief(operator: Board, key: string): Promise<void> {
   await operator.setWake(SCHEDULES_PREFIX + key, { sink: SINK, rules: { schedules: 'schedules' } })
   const { schedules } = await operator.schedules({ channel: BRIEFS })
   if ((schedules as unknown[]).length === 0) await operator.schedule({ channel: BRIEFS, text: 'The daily brief.', at: nextBrief(Date.now()), every: '1d' })
+  // The weekly review (§8.5, seats/weekly.ts): Mondays at 08:00 UTC, in ops/weekly, through the same schedules wake.
+  const weekly = await operator.schedules({ channel: WEEKLY })
+  if ((weekly.schedules as unknown[]).length === 0) await operator.schedule({ channel: WEEKLY, text: 'The weekly review.', at: nextWeekly(Date.now()), every: '7d' })
 }
 
 /**

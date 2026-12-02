@@ -4,7 +4,10 @@
 // app reads its own (a Basin query takes about 2 s).
 
 export type RunDay = { day: string; seat: string; runs: number; cost: number; failed: number }
-export type OutcomeRow = { at: string; kind: string; result: string; seat: string | null; task: string | null; thread: string; cost: number | null; msToDone: number | null }
+export type OutcomeRow = { at: string; kind: string; result: string; seat: string | null; task: string | null; thread: string; cost: number | null; msToDone: number | null; charter?: string | null }
+export type CharterRuns = { seat: string; charter: string | null; runs: number; cost: number; failed: number; first: string; last: string }
+/** A seat under one charter (its doc's revision): before and after a change. */
+export type ByCharter = CharterRuns & { completed: number; failedTasks: number; perTask: number | null }
 export type Lapse = { at: number; kind: 'failed' | 'expired'; seat: string | null; task: string | null; text: string }
 export type AppSpend = { name: string; title: string; period: string; spent: number; calls: number; month: number | null }
 
@@ -17,6 +20,7 @@ export type Ops = {
   completed: { seat: string; tasks: number; cost: number; perTask: number | null; meanMsToDone: number | null }[]
   failures: (Lapse | { at: number; kind: 'run_failed'; seat: string; task: null; text: string })[]
   apps: AppSpend[]
+  charters: ByCharter[]
   totals: { runs: number; cost: number; completed: number; failed: number; lapsed: number }
 }
 
@@ -29,7 +33,17 @@ export const daysFrom = (since: number, now: number) => {
 }
 
 /** The Ops numbers for days since since: the series filled with zeros for each seat and day, so a chart's bars line up. */
-export function opsOf(input: { since: number; now: number; seats: string[]; runs: RunDay[]; outcomes: OutcomeRow[]; lapses: Lapse[]; failedRuns?: { at: number; seat: string; text: string }[]; apps: AppSpend[] }): Ops {
+/** Each seat's runs by charter, with the tasks completed and failed under it (their outcomes carry the charter of the run behind them) and cost per completed task. */
+export function chartersOf(runs: readonly CharterRuns[], outcomes: readonly OutcomeRow[]): ByCharter[] {
+  return runs.map((row) => {
+    const mine = outcomes.filter((one) => one.kind === 'task' && one.seat === row.seat && (one.charter ?? null) === row.charter)
+    const completed = mine.filter((one) => one.result === 'completed')
+    const cost = completed.reduce((sum, one) => sum + (one.cost ?? 0), 0)
+    return { ...row, completed: completed.length, failedTasks: mine.filter((one) => one.result === 'failed').length, perTask: completed.length ? cost / completed.length : null }
+  })
+}
+
+export function opsOf(input: { since: number; now: number; seats: string[]; runs: RunDay[]; outcomes: OutcomeRow[]; lapses: Lapse[]; failedRuns?: { at: number; seat: string; text: string }[]; apps: AppSpend[]; charters?: CharterRuns[] }): Ops {
   const days = daysFrom(input.since, input.now)
   const seats = [...new Set([...input.seats, ...input.runs.map((row) => row.seat)])].sort()
   const key = (day: string, seat: string) => day + ' ' + seat
@@ -67,6 +81,7 @@ export function opsOf(input: { since: number; now: number; seats: string[]; runs
     completed,
     failures,
     apps: input.apps,
+    charters: chartersOf(input.charters ?? [], input.outcomes),
     totals: {
       runs: runs.reduce((sum, row) => sum + row.runs, 0),
       cost: runs.reduce((sum, row) => sum + row.cost, 0),

@@ -104,6 +104,9 @@ export class Watch extends DurableObject<Env> {
     // A hire's proposal ended unapplied (failed or canceled): by a person, the principal declined it; by a seat (hire_propose
     // withdrawing its own when its work couldn't be made), it was withdrawn. The work waiting on it stops either way.
     const proposal = String(message?.labels?.['board.doc.proposal'] ?? '')
+    // A proposal to change a seat (its doc in org/seats): the app evaluates it before the principal decides (evals/proposal.ts).
+    if (event.type === 'task.created' && task && proposal && !proposal.startsWith('new:') && String(message?.channel ?? '') === 'org/seats')
+      this.ctx.waitUntil((this.env.EVALS.getByName('bus') as unknown as { forProposal(task: string): Promise<unknown> }).forProposal(task).catch((error: unknown) => console.warn('watch: evaluating proposal #' + task, error)))
     if ((event.type === 'task.canceled' || event.type === 'task.failed') && task && proposal.startsWith('new:org/seats/'))
       return { raised: await this.#hireEnded(task, proposal.slice(4), event, endOf(actor), actor, by) }
     switch (event.type) {
@@ -423,6 +426,26 @@ export class Watch extends DurableObject<Env> {
   async #workerOf(task: string): Promise<string | null> {
     const read = (await bus().message(task, { limit: 1 }).catch(() => null)) as { message?: { task?: { claim?: { actor?: string } | null; for?: string | null } } } | null
     return seatKeyOf(read?.message?.task?.claim?.actor) ?? seatKeyOf(read?.message?.task?.for) ?? null
+  }
+
+  /** What the weekly review counts (seats/weekly.ts): the seats, outcomes since, the open tasks, lapses, and stalls raised (each with its task's seat). */
+  async weeklyFacts(since: number) {
+    const seats = await this.#seatKeys()
+    const { tasks } = (await bus().tasks.list({ state: 'open', limit: 200 })) as { tasks: { message: { id: string; createdAt: string; task: { for?: string | null; claim?: { actor?: string } | null } } }[] }
+    const listed = tasks.map(({ message }) => ({ id: String(message.id), for: message.task.for ?? null, claim: message.task.claim?.actor ?? null, createdAt: message.createdAt }))
+    // A task a seat answered and left open: it replied in the thread and didn't finish (read for the seats' tasks only, at most 60).
+    const open = await Promise.all(
+      listed.map(async (task, index) => {
+        const worker = task.claim ?? task.for
+        if (!seatKeyOf(worker) || index >= 60) return task
+        const read = (await bus().message(task.id, { limit: 50 }).catch(() => null)) as { replies?: { by?: { actor?: string } }[] } | null
+        return { ...task, answered: (read?.replies ?? []).some((reply) => reply.by?.actor === worker) }
+      }),
+    )
+    const whose = new Map(open.map((task) => [task.id, seatKeyOf(task.claim) ?? seatKeyOf(task.for)]))
+    const facts = this.sql.exec<{ kind: string; seat: string | null; task: string | null }>("select kind, seat, task from facts where at >= ? and kind in ('failed', 'expired')", since).toArray()
+    const stalls = this.sql.exec<{ thread: string }>("select thread from raised where at >= ? and kind = 'unclaimed'", since).toArray().map((row) => ({ seat: whose.get(row.thread) ?? null }))
+    return { seats, outcomes: this.outcomes.list({ since, limit: 2000 }), open, facts, stalls }
   }
 
   /** Tasks failed and claims lapsed since a time (the brief's facts), newest first: the Ops views' failures and lapses. */

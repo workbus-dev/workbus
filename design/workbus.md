@@ -591,6 +591,32 @@ A seeded regression appended at the end of a charter can be outweighed by what a
 - The principal applies or drops each one. An applied change is a revision, so the Ops views compare before and after by `charter`.
 - Seats keep their own notebooks freely, and propose changes to their own charters.
 
+**The weekly review (`seats/weekly.ts`).** The reconciler gives the operator a schedule in `ops/weekly`, Mondays at 08:00 UTC, beside the daily brief's. `POST /api/weekly` (owner), or the button on Ops, starts it now. Either way the operator is woken in a thread of `ops/weekly` with the week per seat, counted by code from the board and the watchdog:
+
+- tasks for it, completed, failed, reopened;
+- tasks still open, and those answered but left open (the seat replied and didn't finish);
+- lapsed claims, and stalls raised.
+
+It reads outcomes and runs with `telemetry_sql`, by seat and by charter. If a seat struggles, it proposes one change to its seat doc (`doc_edit`, `propose: true`): a charter revision, a model, or a budget. The proposal's note quotes the queries it ran and the numbers. Otherwise it says in the thread that nothing needs changing.
+
+**The eval behind a proposal (`evals/proposal.ts`).** When a proposal to change a seat doc appears in `org/seats`, the app evaluates it on its own before the principal decides:
+
+1. It builds the seat's set if it's empty.
+2. If no check is proven yet, it calibrates with the seat's current charter as the seeded regression, since a proposal says the current mishandles work. If that proves nothing, it calibrates with one that does nothing.
+3. It runs the current against the proposed, under `EVALS_PROPOSAL_CAP` ($0.50).
+4. It replies in the proposal's thread.
+
+The app does this rather than the seat, for four reasons:
+
+- it runs for whoever proposes;
+- it can't be skipped or misreported;
+- its minutes don't hold a seat's operation;
+- replaying another seat's runs is the app's to do (a seat reads only its own transcripts).
+
+A proposal closed before its eval is done stops it, and nothing is said.
+
+**Before and after.** Ops shows each seat by charter revision: runs, tasks completed and failed, and cost per completed task.
+
 ### 8.6 Self-healing
 
 Code detects problems; agents decide what to do:

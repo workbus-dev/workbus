@@ -10,6 +10,7 @@ import { scaleLinear } from '@tanstack/charts/scales/linear'
 import { tooltip } from '@tanstack/charts/tooltip'
 import { Chart } from '@tanstack/charts/react'
 import { ListPane } from '@/shell/list-pane'
+import { toast } from '@/components/system'
 import { useOpenThread } from '@/shell/open-thread'
 import { usd } from '@/routes/seats.$key'
 import type { Ops } from '@/ops/model'
@@ -88,6 +89,14 @@ function OpsPage() {
     <ListPane title="Ops" label="Ops" foot={false}>
       <div data-testid="ops" className="mx-auto flex max-w-[1080px] flex-col gap-6 px-6 py-6">
         <div className="flex items-center gap-2 font-mono text-mono-ui">
+          <button type="button" data-testid="ops-weekly" className="mr-3 rounded border border-line px-2 py-0.5 text-text hover:bg-raised" onClick={() => {
+            void fetch('/api/weekly', { method: 'POST' }).then(async (response) => {
+              const body = (await response.json().catch(() => null)) as { thread?: string | null; error?: string } | null
+              toast(response.ok && body?.thread ? { children: 'The weekly review started: the operator is reading the week in ops/weekly (#' + body.thread + ').' } : { children: 'Not started: ' + (body?.error ?? response.status), tone: 'danger' })
+            })
+          }}>
+            Run the weekly review now
+          </button>
           {SPANS.map((span) => (
             <button key={span} type="button" data-span={span} aria-pressed={days === span} onClick={() => setDays(span)} className={'rounded px-2 py-0.5 ' + (days === span ? 'bg-raised text-text' : 'text-muted-foreground hover:text-text')}>
               {span} days
@@ -141,6 +150,36 @@ function OpsPage() {
                 </tbody>
               </table>
               {ops.completed.length ? null : <p className="text-[13px] text-muted-foreground">No tasks completed in these days.</p>}
+            </Section>
+            <Section title="By charter: each seat before and after a change" testid="ops-charters">
+              <table className="w-full text-[13px]">
+                <thead>
+                  <tr className="text-left font-mono text-mono-label text-muted-foreground uppercase">
+                    <th className="py-1 font-normal">Seat</th>
+                    <th className="py-1 font-normal">Charter</th>
+                    <th className="py-1 font-normal">From</th>
+                    <th className="py-1 text-right font-normal">Runs</th>
+                    <th className="py-1 text-right font-normal">Completed</th>
+                    <th className="py-1 text-right font-normal">Failed</th>
+                    <th className="py-1 text-right font-normal">Per task</th>
+                    <th className="py-1 text-right font-normal">Cost</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ops.charters.map((row) => (
+                    <tr key={row.seat + ' ' + row.charter} data-seat={row.seat} data-charter={row.charter ?? ''} data-runs={row.runs} data-completed={row.completed} className="border-t border-line">
+                      <td className="py-1">@{row.seat}</td>
+                      <td className="py-1 font-mono">rev {row.charter ?? '—'}</td>
+                      <td className="py-1 font-mono text-mono-label text-muted-foreground">{row.first.slice(5, 16).replace('T', ' ')}</td>
+                      <td className="py-1 text-right font-mono tabular-nums">{row.runs}</td>
+                      <td className="py-1 text-right font-mono tabular-nums">{row.completed}</td>
+                      <td className="py-1 text-right font-mono tabular-nums">{row.failedTasks + row.failed}</td>
+                      <td className="py-1 text-right font-mono tabular-nums">{row.perTask === null ? '—' : money(row.perTask)}</td>
+                      <td className="py-1 text-right font-mono tabular-nums">{money(row.cost)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </Section>
             <Section title="Failures and lapses" testid="ops-failures">
               {ops.failures.length === 0 ? (

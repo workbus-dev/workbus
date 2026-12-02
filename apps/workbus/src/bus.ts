@@ -28,6 +28,7 @@ export type Board = {
     create(input: { channel: string; slug: string; body: string; id?: string }): Answer
     at(path: string): Answer
     read(id: string): Answer
+    proposal(id: string): Answer
   }
   tasks: {
     list(query?: Record<string, unknown>): Answer
