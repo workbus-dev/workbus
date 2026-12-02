@@ -226,7 +226,7 @@ export class Evals extends DurableObject<Env> {
     if (job.step === 'build') {
       if (!this.#cases(job.seat).length) await this.build(job.seat)
       if (!this.#cases(job.seat).length) {
-        await this.#say(job, '@' + job.seat + ' has no eval set yet (no work of its that went well has a transcript to replay), so this proposal couldn\'t be evaluated.')
+        await this.#say(job, job.seat + ' has no eval set yet (no work of its that went well has a transcript to replay), so this proposal couldn\'t be evaluated.')
         return true
       }
       job.step = trusted() ? 'compare' : 'calibrate-current'
@@ -234,7 +234,7 @@ export class Evals extends DurableObject<Env> {
     if (job.step === 'calibrate-current') {
       const current = (await this.#seat(job.seat).status()).runtime?.charter
       if (!current) {
-        await this.#say(job, '@' + job.seat + ' has no runtime to evaluate (retired, or not reconciled).')
+        await this.#say(job, job.seat + ' has no runtime to evaluate (retired, or not reconciled).')
         return true
       }
       const started = await this.start(job.seat, 'calibrate', { charter: current }, cap / 4)
@@ -273,7 +273,7 @@ export class Evals extends DurableObject<Env> {
       const result = this.result(job.seat, done.id)!
       const cases = this.#cases(job.seat, true)
       const verdict = (row: CaseResult, label: Variant['label']) => row.variants.find((v) => v.label === label)?.verdict ?? 'not run'
-      await this.#say(job, proposalReply({ seat: job.seat, run: done.id, summary: result.summary.text, spent: this.#jobSpend(job), calibrated: job.calibrated, cases: done.results.map((row) => ({ ask: (cases.find((one) => one.id === row.case)?.wake.split('\n').find((line) => line.startsWith('>'))?.slice(1).trim() ?? row.case).replace(/@\[worker:workbus-app\+([a-z0-9-]+)\]/g, '@$1'), current: verdict(row, 'current'), candidate: verdict(row, 'candidate') })) }))
+      await this.#say(job, proposalReply({ seat: job.seat, run: done.id, summary: result.summary.text, spent: this.#jobSpend(job), calibrated: job.calibrated, cases: done.results.map((row) => ({ ask: (cases.find((one) => one.id === row.case)?.wake.split('\n').find((line) => line.startsWith('>'))?.slice(1).trim() ?? row.case), current: verdict(row, 'current'), candidate: verdict(row, 'candidate') })) }))
       return true
     }
     this.#saveJob(job)
