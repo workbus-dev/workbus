@@ -146,6 +146,7 @@ node scripts/powerbox-check.ts                       # the cards a manifest make
 TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/app-live-check.mjs http://localhost:8831 http://127.0.0.1:8832 [ai]
 TOKEN=<owner token> node scripts/with-containers.mjs --server "pnpm dev:bus" http://127.0.0.1:8832/ --server "pnpm dev" http://localhost:8831/ -- sh -c 'node scripts/org-setup.ts http://127.0.0.1:8832/b/bus $TOKEN && node scripts/builder-live-check.mjs http://localhost:8831'   # the builder end to end: Haiku, and its sandbox
 TOKEN=<owner token> node scripts/with-containers.mjs … -- sh -c '… && node scripts/builder-names-check.mjs http://localhost:8831'   # a built app shows names and readable times (Haiku, the sandbox)
+TOKEN=<owner token> node scripts/app-request-live-check.mjs http://localhost:8831 http://127.0.0.1:8832 [model]   # what an app writes in a seat's call carries its request
 TOKEN=<owner token> node scripts/apptool-live-check.mjs http://localhost:8831 http://127.0.0.1:8832 [model]   # apps as tools, end to end
 TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/release-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # previews and releases, no model
 TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/powerbox-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # three Haiku calls

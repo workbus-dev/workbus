@@ -168,7 +168,7 @@ export class Session extends Agent<Env> {
           {
             loader: this.env.LOADER as never,
             board: (deadline) => this.ctx.exports.CodeBoard({ props: { seat: { key, name, handle, ...(avatar ? { avatar } : {}), can }, deadline, request: this.#request } }),
-            ...(names.length ? { apps: { names, binding: (deadline: number) => this.ctx.exports.CodeApps({ props: { seat: { key }, apps: names, deadline } }) } } : {}),
+            ...(names.length ? { apps: { names, binding: (deadline: number) => this.ctx.exports.CodeApps({ props: { seat: { key }, apps: names, deadline, request: this.#request } }) } } : {}),
             // The run record's tools: app:<name>, once per app a script called.
             record: async (called, ok) => {
               const op = await this.#running()

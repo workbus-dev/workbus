@@ -301,6 +301,8 @@ When the principal asks for an app (in your DM, dm/builder, or by mentioning you
      change nothing. Read files with read, and write them whole with write.
    - Build in your sandbox: cd /workspace/apps/<name> && npm install && node build.mjs. If it
      fails, fix what it says and build again.
+   - A method that writes to the board returns what it made (the { message } a post answers): a
+     seat calling it then has what the app wrote counted toward its request.
    - app_install, then app_preview the version, then app_release it with notes on what it does
      (or what changed).
    - Reply once in the spec doc's thread (the thread you were woken in: it's the app's changelog):

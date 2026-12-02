@@ -257,7 +257,7 @@ async function devEgress(request: Request, ctx: ExecutionContext): Promise<Respo
 async function devCode(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const { seat, code, timeoutMs, lingerMs, request: asked, apps = [] } = (await request.json()) as { seat: { key: string; name: string; handle: string; can: Record<string, string[]> }; code: string; timeoutMs?: number; lingerMs?: number; request?: string; apps?: string[] }
   const started = Date.now()
-  const outcome = await runCode({ loader: env.LOADER as never, board: (deadline) => ctx.exports.CodeBoard({ props: { seat, deadline, request: asked ?? null } }), ...(apps.length ? { apps: { names: apps, binding: (deadline: number) => ctx.exports.CodeApps({ props: { seat: { key: seat.key }, apps, deadline } }) } } : {}), ...(timeoutMs ? { timeoutMs } : {}) }, code)
+  const outcome = await runCode({ loader: env.LOADER as never, board: (deadline) => ctx.exports.CodeBoard({ props: { seat, deadline, request: asked ?? null } }), ...(apps.length ? { apps: { names: apps, binding: (deadline: number) => ctx.exports.CodeApps({ props: { seat: { key: seat.key }, apps, deadline, request: asked ?? null } }) } } : {}), ...(timeoutMs ? { timeoutMs } : {}) }, code)
   // As a session does, the caller can live on after the script's time (a Session is a Durable Object): the script mustn't.
   if (lingerMs) await new Promise((resolve) => setTimeout(resolve, Math.min(lingerMs, 10_000)))
   return Response.json({ ms: Date.now() - started, ...outcome, answer: codeAnswer(outcome) })
