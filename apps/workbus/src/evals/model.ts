@@ -69,6 +69,16 @@ export function caseOf(input: { id: string; seat: string; run: string; why: Case
   return { id: input.id, seat: input.seat, run: input.run, why: input.why, channel: input.thread.channel, root: input.thread.root, thread, wake, tools, checks, at: input.at }
 }
 
+/**
+ * Who seeds a case's thread on the scratch board. A seat's own DM (dm/<seat>) stays its DM there,
+ * private to the owners and that seat's profile, as on the org's board. The app isn't a party to it,
+ * so the seat's profile writes it, and grading leaves those messages out. Anything else the app
+ * writes. A case from another seat's DM never comes up: a seat can't read one.
+ */
+export function seederOf(channel: string, seat: string): 'seat' | 'app' {
+  return channel === 'dm/' + seat || channel.startsWith('dm/' + seat + '/') ? 'seat' : 'app'
+}
+
 /** The wake-up as it reads on the scratch board: each of the thread's IDs (#44) is the scratch thread's. */
 export function remapWake(wake: string, ids: ReadonlyMap<string, string>): string {
   return wake.replace(/#(\d+)\b/g, (whole, id: string) => (ids.has(id) ? '#' + ids.get(id) : whole))
