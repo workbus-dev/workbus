@@ -324,11 +324,20 @@ export class Seat extends DurableObject<Env> {
     // Each seat by charter, from its own run records and the Watch's outcomes (Ops' by charter): current, where Basin trails by minutes.
     const sinceIso = new Date(since).toISOString()
     const own = this.runtime?.key
-    const runs = (
-      await Promise.all(facts.seats.map((key) => (key === own ? this.runsByCharter(sinceIso) : (this.env.SEAT.getByName(key) as unknown as { runsByCharter(since: string): Promise<CharterRuns[]> }).runsByCharter(sinceIso)).catch(() => [] as CharterRuns[])))
-    ).flat()
-    const charters = chartersOf(runs, facts.outcomes as unknown as OutcomeRow[])
-    const text = weeklyPrompt({ thread, since: sinceIso, until: new Date(until).toISOString(), weeks, started, charters })
+    // A seat that can't be read is named, not left out: a table missing its rows would mislead as Basin's lag did.
+    const read = await Promise.all(
+      facts.seats.map(async (key) => {
+        try {
+          return { key, rows: await (key === own ? this.runsByCharter(sinceIso) : (this.env.SEAT.getByName(key) as unknown as { runsByCharter(since: string): Promise<CharterRuns[]> }).runsByCharter(sinceIso)) }
+        } catch (error) {
+          console.warn('weekly: reading the runs of ' + key, error)
+          return { key, rows: null }
+        }
+      }),
+    )
+    const charters = chartersOf(read.flatMap((one) => one.rows ?? []), facts.outcomes as unknown as OutcomeRow[])
+    const unread = read.filter((one) => one.rows === null).map((one) => one.key)
+    const text = weeklyPrompt({ thread, since: sinceIso, until: new Date(until).toISOString(), weeks, started, charters, unread })
     const input: Turn = { type: 'turn', parts: [{ type: 'text', text }] }
     const result = this.sql.exec('insert or ignore into wakes (id, thread, task, input, state, at, request) values (?, ?, ?, ?, ?, ?, ?)', 'weekly:' + cursor, thread, null, JSON.stringify(input), 'queued', Date.now(), JSON.stringify(null))
     if (result.rowsWritten > 0) await this.pump()

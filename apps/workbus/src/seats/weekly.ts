@@ -71,12 +71,12 @@ export function weekTable(weeks: readonly SeatWeek[]): string {
 }
 
 /** The wake-up the operator gets for the weekly review, in its thread. */
-export function weeklyPrompt(input: { thread: string; since: string; until: string; weeks: readonly SeatWeek[]; started: 'schedule' | 'principal'; charters?: readonly ByCharter[] }): string {
+export function weeklyPrompt(input: { thread: string; since: string; until: string; weeks: readonly SeatWeek[]; started: 'schedule' | 'principal'; charters?: readonly ByCharter[]; unread?: readonly string[] }): string {
   return [
     'The weekly review (design §8.5), ' + (input.started === 'principal' ? 'started by the principal' : 'on its schedule') + ', for ' + input.since.slice(0, 10) + ' to ' + input.until.slice(0, 10) + '. You are in thread #' + input.thread + ' of ' + WEEKLY + '.',
     'The week per seat, counted by code from the board and the watchdog (tasks for each seat in that time):',
     weekTable(input.weeks),
-    ...(input.charters ? ["Runs and tasks by charter (the seat doc's revision each ran on), from the app's own records, current to the minute:", charterTable(input.charters)] : []),
+    ...(input.charters ? ["Runs and tasks by charter (the seat doc's revision each ran on), from the app's own records, current to the minute:", charterTable(input.charters), ...(input.unread?.length ? ["Couldn't read the runs of " + input.unread.map((seat) => '@' + seat).join(', ') + ' just now: their rows are missing above, not empty. Read them with telemetry_sql.'] : [])] : []),
     '"Answered but left open" counts tasks the seat replied in and then didn\'t finish: work it took and didn\'t do. Any of those, or failed and reopened tasks, is a seat struggling, whatever the totals say.',
     'Your job: find the seat that struggles most this week, if any, and propose ONE change that would fix it, with the evidence.',
     '1. Read the numbers with telemetry_sql (scope "all"): per seat, completed against failed, reopened, and canceled outcomes, and cost per completed task, in telemetry.outcomes_v1 (kind = \'task\', at >= TIMESTAMP \'' + input.since + '\'); and runs, their outcome, and cost in telemetry.runs_v1, grouped by seat and charter (the seat doc\'s revision), to see what changed since its last charter revision. telemetry_sql reads Basin, which trails the board by a few minutes: runs and outcomes from the last minutes may not be there yet. Where its numbers and the tables above disagree, the tables are current: go by them, and say so in your note. A seat whose tasks stay open (given but not completed) struggles even when nothing failed: read its open tasks and their threads with your board tools to see what it did.',
