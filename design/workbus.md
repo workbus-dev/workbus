@@ -380,26 +380,28 @@ Some tools have an `approval` that names a kind: send an email, spend money, dep
 | --- | --- |
 | spec | the doc `apps/<name>`: what the principal asked for, kept current by the builder. Its `json#app@1` block is the app's manifest |
 | thread | the spec doc's thread: requests, the changelog, bugs |
-| code | a git repo in the app's grain; a version is a commit, and the live version is its head |
+| code | versions in the app's grain: each a module set (a main module and its modules), by content hash, and the live version is head. Step 1 installs them through an owner's API; a git repo comes with the builder (step 5) |
 | grain | an `AppHost` Durable Object per app. It runs the app's class from a Dynamic Worker as a Facet, and the Facet's SQLite is the app's data |
-| grants | the capabilities the principal approved (§7.2) |
-| address | `workbus.dev/apps/<name>` |
+| grants | the capabilities the principal approved (§7.2), kept in the `AppHost`'s own SQLite, which the app can't read |
+| address | `workbus.dev/apps/<name>`; its own HTTP at `/apps/<name>/api/*`, which the app sees as `/*` on its own origin, without the person's credentials. Every answer there is sandboxed (`Content-Security-Policy: sandbox; default-src 'none'`, nosniff, same-origin CORP, no cookies or `Clear-Site-Data`), and writes from other sites are refused, since it's served on the shell's origin |
 
 ### 7.2 Capabilities
 
 The manifest says what the app wants:
 
 ```json
-{ "board": { "eng/": ["read"], "ops/": ["read", "post"] }, "schedule": true, "ai": "dynamic/apps", "egress": ["api.stripe.com"] }
+{ "board": { "eng/": ["read"], "ops/": ["read", "post"] }, "schedule": true, "ai": true, "egress": ["api.stripe.com"] }
 ```
 
-The principal approves each want on a card, the way Sandstorm's Powerbox asks. The `AppHost` builds the app's `env` from what was approved and nothing else:
+It may also name its `class` (`App` when absent) and its display `name`. `board` permissions are `read`, `post`, `react`, `label`, and `edit`, never in `org/`, `apps/`, or `dm/`, and never more than `worker:workbus-app` holds; `ai` is `true` or a model the app may call (today `anthropic/claude-haiku-5-5`); `egress` names hosts exactly. The apps' reconciler checks each revision of a spec doc and replies once in its thread when it can't apply; the app keeps what it had.
 
-- `BOARD` is a loopback stub (`ctx.exports.AppBoard({ props: { app, can } })`) that holds the app's narrowed `Board` [I];
-- `AI` goes through the gateway, with the app's metadata;
-- outbound requests go through the egress gateway's allowlist.
+The principal approves each want on a card, the way Sandstorm's Powerbox asks (until step 2, an owner sets the grants through `PUT /api/apps/<name>/grants`, each within the wants). The `AppHost` builds the app's `env` from what was approved, cut to what the manifest still asks for, and nothing else:
 
-The app writes as its own actor, `worker:workbus-app+app-<name>`.
+- `BOARD` is a loopback stub (`ctx.exports.AppBoard({ props: { app, name, can, schedule } })`) that holds the app's narrowed `Board` [I]; `schedule` lets it schedule messages where it may post;
+- `AI` (only when granted) goes through the gateway on the provider's path, with `{ app, seat: 'app-<name>' }` in its metadata, so the per-seat backstop holds each app too;
+- outbound requests go through the egress entrypoint in mode `app`, its `globalOutbound`: any method, over https, to the granted hosts and no others, with no credentials added; with no host granted, `globalOutbound` is `null`.
+
+The app writes as its own actor, `worker:workbus-app+app-<name>`; no seat may take a key starting `app-`. A change in what the app gets, like a head move, aborts its Facet, and the next request loads it with the new `env`.
 
 ### 7.3 Its UI
 

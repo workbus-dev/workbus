@@ -1,0 +1,174 @@
+// An app's manifest and grants (design/workbus.md §7.1, §7.2), as pure functions: the json#app@1
+// block in its spec doc apps/<name> says what it wants; an owner grants some of that (step 2's
+// Powerbox will ask on cards instead); and the AppHost builds the app's env from what's both
+// granted and still wanted. Nothing here touches the board, so scripts/app-check.ts runs it in node.
+import { isPrivateOrLocalHost } from 'agents/webfetch'
+
+import { atPattern, expand, validPattern, type Permission } from '../org/rules.ts'
+
+/** What an app may be given on the board: never sync or manage, which are the principal's. */
+export const APP_PERMISSIONS: Permission[] = ['read', 'post', 'react', 'label', 'edit']
+/** The models an app's AI may call, through the gateway "workbus". */
+export const APP_MODELS = ['anthropic/claude-haiku-5-5']
+export const DEFAULT_MODEL = APP_MODELS[0]!
+/** Where an app may not be given anything: the org's config, the apps' specs, and the seats' DMs. */
+const CLOSED = ['org', 'apps', 'dm']
+
+/** An app's name is its doc's slug: short enough that app-<name> is a profile key (32 at most). */
+export const APP_NAME = /^[a-z][a-z0-9-]{0,27}$/
+/** The profile an app writes as, and its actor: worker:workbus-app+app-<name>. */
+export const appKey = (name: string) => 'app-' + name
+export const appActor = (name: string) => 'worker:workbus-app+' + appKey(name)
+/** A seat key an app's profile would take: no seat may be named app-<anything>. */
+export const isAppKey = (key: string) => key.startsWith('app-')
+
+/** The block, as json#app@1 holds it. */
+export type Manifest = {
+  name?: string
+  class?: string
+  board?: Record<string, Permission[]>
+  schedule?: boolean
+  ai?: boolean | string
+  egress?: string[]
+}
+
+/** What the app holds: the same shape, each want decided. ai is the model, or absent. */
+export type Grants = {
+  board?: Record<string, Permission[]>
+  schedule?: boolean
+  ai?: string
+  egress?: string[]
+}
+
+/** The wants, normalized: ai true is the default model. */
+export function wantsOf(manifest: Manifest): Grants {
+  const out: Grants = {}
+  if (manifest.board && Object.keys(manifest.board).length) out.board = Object.fromEntries(Object.entries(manifest.board).map(([pattern, permissions]) => [pattern, expand(permissions)]))
+  if (manifest.schedule) out.schedule = true
+  if (manifest.ai) out.ai = manifest.ai === true ? DEFAULT_MODEL : manifest.ai
+  if (manifest.egress?.length) out.egress = [...new Set(manifest.egress.map((host) => host.toLowerCase()))].sort()
+  return out
+}
+
+const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/
+const CLASS = /^[A-Z][A-Za-z0-9_]{0,63}$/
+
+/** Why a host can't be an app's egress, or null: a public DNS name, exact (no wildcards, ports, or paths). */
+export function hostProblem(host: string): string | null {
+  if (!HOST.test(host)) return host + " isn't a host name (a public DNS name like api.example.com: no scheme, port, path, or wildcard)"
+  if (isPrivateOrLocalHost(host)) return host + ' is a private or local host'
+  return null
+}
+
+const closedPattern = (pattern: string) => pattern === '*' || CLOSED.some((closed) => pattern === closed || pattern === closed + '/' || pattern.startsWith(closed + '/'))
+
+/**
+ * Why a manifest can't apply, or null. holds is what worker:workbus-app may do by pattern (its /me):
+ * an app may want no more than that, as a seat may have no more.
+ */
+export function manifestProblem(name: string, manifest: Manifest, holds: Record<string, Permission[]>): string | null {
+  if (!APP_NAME.test(name)) return "an app's slug is its name: a lowercase letter, then up to 27 lowercase letters, numbers, and hyphens"
+  if (manifest.class !== undefined && !CLASS.test(manifest.class)) return manifest.class + " isn't a class name: the app's exported Durable Object class, like App"
+  for (const [pattern, permissions] of Object.entries(manifest.board ?? {})) {
+    if (!validPattern(pattern)) return 'its board names ' + pattern + ', which is neither a channel nor a channel and its subtree (eng/)'
+    if (closedPattern(pattern)) return 'its board names ' + pattern + ': an app is given nothing in org/, apps/, or dm/, or at *'
+    const asked = expand(permissions)
+    const beyond = asked.filter((permission) => !APP_PERMISSIONS.includes(permission))
+    if (beyond.length) return 'its board asks for ' + beyond.join(', ') + ' at ' + pattern + ': an app may be given ' + APP_PERMISSIONS.join(', ')
+    const has = atPattern(holds, pattern)
+    const more = asked.filter((permission) => !has.includes(permission))
+    if (more.length) return 'its board asks for ' + more.join(', ') + ' at ' + pattern + ', more than the app holds there (' + (has.length ? has.join(', ') : 'nothing') + '): an app may have no more than the app Worker'
+  }
+  if (typeof manifest.ai === 'string' && !APP_MODELS.includes(manifest.ai)) return 'its ai names ' + manifest.ai + ': an app calls ' + APP_MODELS.join(' or ') + ' (or says true)'
+  for (const host of manifest.egress ?? []) {
+    const problem = hostProblem(host.toLowerCase())
+    if (problem) return 'its egress names ' + problem
+  }
+  return null
+}
+
+/** Why grants aren't within the wants, or null: each grant is something the manifest asks for. */
+export function grantsProblem(grants: Grants, wants: Grants): string | null {
+  for (const [pattern, permissions] of Object.entries(grants.board ?? {})) {
+    if (!validPattern(pattern)) return pattern + " isn't a channel pattern"
+    const wanted = wants.board?.[pattern]
+    if (!wanted) return 'the manifest asks for nothing at ' + pattern
+    const more = expand(permissions).filter((permission) => !wanted.includes(permission))
+    if (more.length) return more.join(', ') + ' at ' + pattern + ' is more than the manifest asks for there (' + wanted.join(', ') + ')'
+  }
+  if (grants.schedule && !wants.schedule) return "the manifest doesn't ask for schedule"
+  if (grants.ai !== undefined && grants.ai !== wants.ai) return wants.ai ? 'the manifest asks for ai ' + wants.ai + ', not ' + grants.ai : "the manifest doesn't ask for ai"
+  for (const host of grants.egress ?? []) if (!wants.egress?.includes(host.toLowerCase())) return 'the manifest asks for no egress to ' + host
+  return null
+}
+
+/**
+ * What the app gets: its grants, cut to what the manifest still wants (a manifest that asks for
+ * less takes the rest away until it asks again). The AppHost builds the env from this alone.
+ */
+export function effective(grants: Grants, wants: Grants): Grants {
+  const out: Grants = {}
+  const board: Record<string, Permission[]> = {}
+  for (const [pattern, permissions] of Object.entries(grants.board ?? {})) {
+    const wanted = wants.board?.[pattern] ?? []
+    const kept = expand(permissions).filter((permission) => wanted.includes(permission))
+    if (kept.length) board[pattern] = kept
+  }
+  if (Object.keys(board).length) out.board = board
+  if (grants.schedule && wants.schedule) out.schedule = true
+  if (grants.ai && grants.ai === wants.ai) out.ai = grants.ai
+  const egress = (grants.egress ?? []).map((host) => host.toLowerCase()).filter((host) => wants.egress?.includes(host))
+  if (egress.length) out.egress = [...new Set(egress)].sort()
+  return out
+}
+
+/** Grants as one canonical string: equal grants, equal strings (the loader's id hashes it). */
+export function canonical(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']'
+  if (value && typeof value === 'object') return '{' + Object.keys(value).sort().filter((key) => (value as Record<string, unknown>)[key] !== undefined).map((key) => JSON.stringify(key) + ':' + canonical((value as Record<string, unknown>)[key])).join(',') + '}'
+  return JSON.stringify(value)
+}
+
+/** A version's code, as the owner installs it: a module set, by content. */
+export type AppCode = { mainModule: string; modules: Record<string, string | { js?: string; cjs?: string; text?: string; json?: unknown }>; className: string }
+export const MAX_CODE_BYTES = 1_000_000
+
+/** Why code can't be installed, or null. */
+export function codeProblem(code: AppCode): string | null {
+  if (!code || typeof code !== 'object') return 'code is { mainModule, modules, className? }'
+  if (typeof code.mainModule !== 'string' || !code.modules || typeof code.modules !== 'object') return 'code is { mainModule, modules, className? }'
+  if (!(code.mainModule in code.modules)) return 'mainModule ' + code.mainModule + " isn't one of the modules"
+  if (!CLASS.test(code.className)) return code.className + " isn't a class name"
+  for (const [path, module] of Object.entries(code.modules)) {
+    if (!/^[A-Za-z0-9_][A-Za-z0-9_./-]{0,199}$/.test(path) || path.includes('..')) return path + " isn't a module path"
+    if (typeof module === 'string') {
+      if (!/\.(js|mjs)$/.test(path)) return path + ': a module given as a string is JavaScript, named .js'
+    } else if (!module || typeof module !== 'object' || Object.keys(module).length !== 1 || !['js', 'cjs', 'text', 'json'].includes(Object.keys(module)[0]!)) return path + ' is a string, or one of { js }, { cjs }, { text }, { json }'
+  }
+  if (new TextEncoder().encode(canonical(code)).length > MAX_CODE_BYTES) return 'the code is over ' + MAX_CODE_BYTES + ' bytes'
+  return null
+}
+
+/** An app's spec doc, as a docs view gives it: its name and its manifest block, or why there's none. */
+export function manifestOf(doc: { blocks?: { schema: string; version: number; data: unknown }[] }): { manifest: Manifest | null; why?: string } {
+  const blocks = (doc.blocks ?? []).filter((block) => block.schema === 'app')
+  if (blocks.length === 0) return { manifest: null, why: 'it has no json#app@1 block, the manifest' }
+  if (blocks.length > 1) return { manifest: null, why: 'it has ' + blocks.length + ' json#app blocks: an app has one manifest' }
+  if (blocks[0]!.version !== 1) return { manifest: null, why: 'its manifest is json#app@' + blocks[0]!.version + ', and the app reads @1' }
+  return { manifest: blocks[0]!.data as Manifest }
+}
+
+/** What the AppHost keeps of a manifest that applies. */
+export type AppManifestState = { title: string; className: string; wants: Grants; revision: number; doc: string }
+export type AppDoc = { id: string; slug: string; title: string; revision: number; blocks: { schema: string; version: number; data: unknown }[] }
+export type AppCheck = { name: string; doc: string; revision: number; manifest: AppManifestState | null; why: string | null }
+
+/** One spec doc, checked: its manifest state for the AppHost, or why it can't apply. */
+export function checkApp(doc: AppDoc, holds: Record<string, Permission[]>): AppCheck {
+  const base = { name: doc.slug, doc: doc.id, revision: doc.revision }
+  const { manifest, why } = manifestOf(doc)
+  if (!manifest) return { ...base, manifest: null, why: why! }
+  const problem = manifestProblem(doc.slug, manifest, holds)
+  if (problem) return { ...base, manifest: null, why: problem }
+  return { ...base, why: null, manifest: { title: manifest.name ?? doc.title ?? doc.slug, className: manifest.class ?? 'App', wants: wantsOf(manifest), revision: doc.revision, doc: doc.id } }
+}

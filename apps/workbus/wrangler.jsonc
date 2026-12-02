@@ -21,7 +21,8 @@
   ],
   // Seats' models, through the org's AI Gateway "workbus" (its provider keys are on the gateway).
   "ai": { "binding": "AI", "remote": true },
-  // A computer workspace's exec runs in Dynamic Workers minted through this, with no network.
+  // A computer workspace's exec runs in Dynamic Workers minted through this, with no network; so do
+  // apps (src/apps/host.ts), each with the env and network its grants give.
   "worker_loaders": [{ "binding": "LOADER" }],
   // The seats' runtime (design/workbus.md §5.2): a Seat per seat key, a Session per seat and thread.
   "durable_objects": {
@@ -31,12 +32,15 @@
       // A seat's computer workspace, shared by its sessions: one per seat key.
       { "name": "WORKSPACE", "class_name": "SeatWorkspace" },
       // The watchdog (src/seats/watch.ts): one for the org, fed by the app's own wake on the whole board.
-      { "name": "WATCH", "class_name": "Watch" }
+      { "name": "WATCH", "class_name": "Watch" },
+      // An app's grain (design/workbus.md §7.1): one per app, by name, running its code as a Facet.
+      { "name": "APP_HOST", "class_name": "AppHost" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Seat", "Session", "SeatWorkspace"] },
-    { "tag": "v2", "new_sqlite_classes": ["Watch"] }
+    { "tag": "v2", "new_sqlite_classes": ["Watch"] },
+    { "tag": "v3", "new_sqlite_classes": ["AppHost"] }
   ],
   // The sandbox tier (§5.4): a Session may start one Linux container, its own, basic size (1/4 vCPU,
   // 1 GiB, 4 GB), asleep after 5 idle minutes; no Internet of its own, only HTTP(S) through the egress.

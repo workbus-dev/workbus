@@ -130,7 +130,7 @@ export function atPattern(can: Record<string, Permission[]>, pattern: string): P
   return out
 }
 
-const validPattern = (pattern: string) => pattern === '*' || CHANNEL.test(pattern.endsWith('/') ? pattern.slice(0, -1) : pattern)
+export const validPattern = (pattern: string) => pattern === '*' || CHANNEL.test(pattern.endsWith('/') ? pattern.slice(0, -1) : pattern)
 const ruleId = (rule: Rule) => (typeof rule === 'string' ? rule : 'ready' in rule ? 'ready' : 'docs' in rule ? 'docs' : 'dm' in rule ? 'dm' : 'tail')
 
 /** A doc's prose: its text without its blocks' fences. */
@@ -332,6 +332,8 @@ function checkSeat(doc: OrgDoc, block: SeatBlock, holds: Record<string, Permissi
   if (!HANDLE.test(handle)) return '@' + handle + " isn't a handle: 1 to 32 lowercase letters, numbers, and hyphens, starting with a letter"
   if (handle === 'me') return '@me is reserved: filters read it as the caller'
   if (doc.slug === PRINCIPAL) return PRINCIPAL + " is reserved: edges name the principal by it, so it can't be a seat's key"
+  // Apps write as worker:workbus-app+app-<name> (design/workbus.md §7.2): a seat named app-x would be app x's actor.
+  if (doc.slug.startsWith('app-')) return "a seat's key can't start with app-: apps write as worker:workbus-app+app-<name>"
   if (!block.tools.includes('board')) return 'every seat has the board tool: add "board" to its tools'
   for (const tool of block.tools) {
     if (LATER.includes(tool) || tool.startsWith('mcp:') || tool.startsWith('app:')) return 'the ' + tool + " tool isn't built yet: today a seat's tools are " + list(TOOLS)

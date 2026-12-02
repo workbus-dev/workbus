@@ -7,9 +7,12 @@ import { isPrivateOrLocalHost } from 'agents/webfetch'
  * - web: reading. GET or HEAD to any public host, with no credentials.
  * - sandbox: a seat's container or code. Reading as web, plus writes to GitHub, with the GitHub
  *   App's installation token added on the way out.
+ * - app: an app's Dynamic Worker (design/workbus.md §7.2), its globalOutbound. Any method, over
+ *   https, to the hosts it was granted (exactly, no subdomains) and nowhere else; no credentials
+ *   added. seat is the app's profile key, app-<name>, for the log line.
  */
-export type EgressMode = 'web' | 'sandbox'
-export type EgressProps = { seat: string; mode: EgressMode; /** The session's thread, for the log line. */ thread?: string }
+export type EgressMode = 'web' | 'sandbox' | 'app'
+export type EgressProps = { seat: string; mode: EgressMode; /** The session's thread, for the log line. */ thread?: string; /** mode app: the hosts granted. */ hosts?: string[] }
 
 /** Where the GitHub App's token goes, and the only hosts a sandbox may write to. */
 export const GITHUB_HOSTS = ['github.com', 'api.github.com', 'codeload.github.com', 'uploads.github.com']
@@ -45,6 +48,13 @@ export function decide(method: string, href: string, props: EgressProps): Decisi
   if (url.username || url.password) return { ok: false, status: 403, reason: 'credentials in the URL' }
   if (isPrivateOrLocalHost(url.hostname)) return { ok: false, status: 403, reason: 'private or local host ' + url.hostname }
   const verb = method.toUpperCase()
+  if (props.mode === 'app') {
+    const host = url.hostname.toLowerCase()
+    if (!(props.hosts ?? []).includes(host)) return { ok: false, status: 403, reason: host + ' is not a host this app was granted' + (props.hosts?.length ? ' (' + props.hosts.join(', ') + ')' : ': it was granted none') }
+    if (url.protocol !== 'https:') return { ok: false, status: 403, reason: 'an app reaches ' + host + ' over https only' }
+    if (url.port && url.port !== '443') return { ok: false, status: 403, reason: 'an app reaches ' + host + ' on port 443 only' }
+    return { ok: true, credential: null, repo: null }
+  }
   const github = GITHUB_HOSTS.includes(url.hostname)
   if (READS.has(verb)) {
     // Reading GitHub from a sandbox carries the app's token, so private repos it's installed on can be cloned.

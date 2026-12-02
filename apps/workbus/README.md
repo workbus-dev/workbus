@@ -99,6 +99,30 @@ seat whose budget needs more (above \$20 a month) gets a named rule: the reconci
 doc's thread, and the limits it checks against are in `src/org/gateway.ts`. A gateway takes 20
 rules.
 
+## Apps
+
+An app (design/workbus.md §7) is a spec doc `apps/<name>` whose `json#app@1` block is its manifest,
+and an `AppHost` Durable Object (`src/apps/host.ts`) that keeps its versions, head, and grants and
+runs head's class as a Facet of a Dynamic Worker; the Facet's SQLite is the app's data. Its env is
+built from its grants alone: `BOARD` (`src/apps/board.ts`, as `worker:workbus-app+app-<name>`,
+narrowed), `AI` (`src/apps/ai.ts`, Haiku through the gateway) if granted, and its network through the
+egress in mode `app`, to the granted hosts only (none at all when none are granted). The board's
+owner manages apps through the app Worker (the Powerbox and the builder will replace this):
+
+```bash
+GET  /api/apps[/<name>]                              # the spec docs, checked, and each AppHost's status
+POST /api/apps/<name>/versions {mainModule, modules, className?}   # install a version: its hash
+PUT  /api/apps/<name>/head {hash}                    # move head: the app restarts on that code, its data kept
+PUT  /api/apps/<name>/grants {board?, schedule?, ai?, egress?}     # within what the manifest wants
+ANY  /apps/<name>/api/<path>                         # the app's own HTTP, as /<path>: sandboxed (CSP sandbox, no cookies), no cross-site writes
+node scripts/app-check.ts                            # the manifest, grants, and the egress's app mode, in node
+TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/app-live-check.mjs http://localhost:8831 http://127.0.0.1:8832 [ai]
+```
+
+`app-live-check` needs `.dev.vars` here with `WORKBUS_DEV_TOKEN` (an owner's token, which vite dev
+reads with in place of Access) and the bus set up with `org-setup.ts` (which registers `json#app@1`
+and gives the app Worker `apps/`); `ai` makes one Haiku call.
+
 ## Deploy
 
 The Access applications exist first, so nothing at workbus.dev is ever public. Then:

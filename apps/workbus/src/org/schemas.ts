@@ -110,4 +110,27 @@ export const ORG_SCHEMA = {
   },
 }
 
-export const ORG_SCHEMAS = [SEAT_SCHEMA, SEAT_SCHEMA_2, TEAM_SCHEMA, ORG_SCHEMA]
+/**
+ * An app's manifest (design/workbus.md §7.2), the one json#app@1 block in its spec doc apps/<name>:
+ * what it wants. The apps' reconciler (apps/reconcile.ts) checks the rest (its name, its channels
+ * and hosts, its wants within what the app Worker holds); the principal grants from it.
+ */
+export const APP_SCHEMA = {
+  name: 'app',
+  version: 1,
+  description: "An app's manifest (design/workbus.md §7.2): its class and what it wants: the board by channel pattern, schedules, a model through the gateway, and the hosts it may reach. The doc's prose is its spec.",
+  schema: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      name: { type: 'string', minLength: 1, maxLength: 64, description: "its display name; the doc's title when absent" },
+      class: { type: 'string', minLength: 1, maxLength: 64, description: "the Durable Object class its code exports; App when absent" },
+      board: { type: 'object', additionalProperties: { type: 'array', minItems: 1, maxItems: 5, items: { enum: ['read', 'post', 'react', 'label', 'edit'] } }, description: 'channel pattern to permissions: { "ops/": ["read", "post"] }' },
+      schedule: { type: 'boolean' },
+      ai: { anyOf: [{ type: 'boolean' }, { type: 'string', minLength: 1, maxLength: 200 }], description: 'true, or the model it calls through the gateway' },
+      egress: { type: 'array', maxItems: 32, items: { type: 'string', minLength: 1, maxLength: 253 }, description: 'the hosts it may reach, exactly: ["api.stripe.com"]' },
+    },
+  },
+}
+
+export const ORG_SCHEMAS = [SEAT_SCHEMA, SEAT_SCHEMA_2, TEAM_SCHEMA, ORG_SCHEMA, APP_SCHEMA]
