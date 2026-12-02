@@ -15,6 +15,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { ROUTES } from './check/cleanup.mjs'
+import { profileOf, seatKeys } from './sweep-seats.mjs'
 
 const { values } = parseArgs({ options: { plan: { type: 'boolean' }, apply: { type: 'string' }, out: { type: 'string', default: 'board-sweep-plan.json' }, board: { type: 'string', default: 'https://workbus.dev/b/bus' }, app: { type: 'string' }, pause: { type: 'boolean' }, settle: { type: 'string', default: '20' }, canary: { type: 'string' }, 'no-canary': { type: 'boolean' }, 'canary-only': { type: 'boolean' }, 'canary-wait': { type: 'string', default: '30' } } })
 if (!values.plan && !values.apply) throw new Error('usage: board-sweep.mjs --plan [--out plan.json] | --apply plan.json  [--board <board url>]')
@@ -37,7 +38,7 @@ const get = (path) => call('GET', path)
 // the seats, and the app. CLEAR: everything the checks and test runs made, and the principal's
 // first attempt (the npm date-libraries plan). LET GO: Dana (@docs). Unsure goes to REVIEW.
 
-const SEATS = ['op', 'advisor', 'ada']
+// The seats are the docs in org/seats (sweep-seats.mjs), read from the board, not a list kept here.
 const LET_GO = ['docs']
 
 /** Channels made only by checks or test runs: archived once emptied. */
@@ -47,11 +48,11 @@ const SYSTEM_CHANNEL = ['dm/op', 'dm/ada', 'dm/advisor', 'eng', 'eng/queue', 'op
 /** The principal's first attempt: the npm date-libraries plan. */
 const FIRST_ATTEMPT = /npm date[- ]lib|npm-date-libs|date libraries/i
 
-function threadRule(t) {
+function threadRule(t, SEATS) {
   const doc = t.doc?.path
   if (doc === 'org/structure' || /^org\/(teams|templates)\//.test(doc ?? '')) return ['KEEP', 'org doc: ' + doc]
-  if (doc && SEATS.some((s) => doc === 'org/seats/' + s)) return ['KEEP', 'a real seat\'s doc']
   if (doc && LET_GO.some((s) => doc === 'org/seats/' + s)) return ['DELETE', 'Dana (@docs) is let go: deleting her seat doc retires her Seat (org/reconcile.ts); her run records stay']
+  if (doc && SEATS.some((s) => doc === 'org/seats/' + s)) return ['KEEP', 'a real seat\'s doc']
   if (FIRST_ATTEMPT.test(t.text) || t.id === '1415') return ['DELETE', "the principal's first attempt (npm date libraries)"]
   if (t.channel === 'org/teams' && t.task) return ['DELETE', 'a proposal to change org/teams/eng from a test run']
   if (t.channel === 'org/seats' && t.task) return ['DELETE', 'a hiring proposal from a test run (' + (t.task.state ?? '') + ')']
@@ -71,10 +72,12 @@ function channelRule(c, liveAfter) {
   return ['REVIEW', 'a channel the rules don\'t name']
 }
 
-function actorRule(a) {
+function actorRule(a, SEATS) {
   if (a.kind === 'deployment') return ['KEEP', 'the app']
   if (a.kind === 'person' && a.id.startsWith('access:user:') && !a.id.includes('+')) return ['KEEP', 'the principal (owner)']
-  const seat = a.id.startsWith('worker:workbus-app+') ? a.id.slice('worker:workbus-app+'.length) : null
+  const profile = profileOf(a.id, SEATS)
+  if (profile.kind === 'app') return ['KEEP', 'an app (' + profile.key.slice('app-'.length) + ')']
+  const seat = profile.key
   if (seat && SEATS.includes(seat)) return ['KEEP', 'a real seat']
   if (seat && LET_GO.includes(seat)) return ['HIDE', 'Dana (@docs) is let go']
   if (seat) return ['HIDE', 'a test hire (' + a.handle + ')']
@@ -111,9 +114,12 @@ const firstLine = (actors, text) => (text.split('\n').find((line) => line.trim()
 
 async function plan() {
   const { channels, threads, actors } = await inventory()
+  // The seats: org/seats's docs, but the let-go's (LET_GO), whose docs the plan deletes.
+  const seats = seatKeys(threads).filter((key) => !LET_GO.includes(key))
+  console.log('seats (org/seats): ' + seats.join(', '))
   const items = []
   for (const t of threads) {
-    const [action, reason] = threadRule(t)
+    const [action, reason] = threadRule(t, seats)
     items.push({ kind: 'thread', id: t.id, channel: t.channel, author: handleOf(actors, t.by.actor), at: t.createdAt, first: firstLine(actors, t.text), task: t.task?.state ?? null, doc: t.doc?.path ?? null, replies: t.replies, version: t.version, action, reason })
   }
   for (const c of channels) {
@@ -123,7 +129,7 @@ async function plan() {
     items.push({ kind: 'channel', path: c.path, live: live.length, listed: c.threads, action, reason })
   }
   for (const a of actors) {
-    const [action, reason] = actorRule(a)
+    const [action, reason] = actorRule(a, seats)
     items.push({ kind: 'actor', id: a.id, handle: a.handle, actorKind: a.kind, action, reason })
   }
   const out = { board, at: new Date().toISOString(), items }
@@ -216,7 +222,19 @@ async function apply(path) {
   if (canary && !(canary.replies > 0)) throw new Error('the canary #' + canary.id + ' has no replies: pick one with replies')
   if (!canary && !values['no-canary']) throw new Error('--canary <id> (a DELETE thread with replies) goes first; --no-canary to go without one')
 
-  const seats = items.filter((i) => i.kind === 'actor' && i.action === 'KEEP' && i.id.startsWith(APP + '+')).map((i) => i.id.slice(APP.length + 1))
+  // The seats to watch: org/seats's docs on the board now, but those the plan deletes (a let-go's), and
+  // never an app's profile (it has no Seat: GET /api/seats/app-<name> answers 404).
+  const deleting = new Set(threads.map((i) => String(i.id)))
+  const seatDocs = []
+  for (let before = null; ; ) {
+    const page = await get('/threads?channel=org%2Fseats&limit=500' + (before ? '&before=' + encodeURIComponent(before) : ''))
+    seatDocs.push(...page.threads.map((t) => t.message))
+    if (!page.older || page.threads.length === 0) break
+    before = page.older
+  }
+  const seats = seatKeys(seatDocs, deleting)
+  if (!seats.length) throw new Error('no seat docs in org/seats: nothing to watch')
+  console.log('watching seats (org/seats): ' + seats.join(', '))
   const log = { plan: path, board, app, me, started: new Date().toISOString(), seats: { before: {}, after: {} }, paused: {}, canary: null, archived: [], deleted: [], hidden: [], gone: [], skipped: [], stopped: null, appPosts: [] }
   const logPath = path.replace(/\.json$/, '') + '.applied-' + log.started.replace(/[:.]/g, '-') + '.json'
   const save = () => writeFileSync(logPath, JSON.stringify(log, null, 2) + '\n')
