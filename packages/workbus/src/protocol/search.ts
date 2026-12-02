@@ -14,7 +14,7 @@ import { WorkbusError, failureResponse, type Failure } from '../errors.ts'
 import type { GatewayEnv, LedgerStub, Mount } from '../gateway/gateway.ts'
 import { actorOf, type Caller } from '../ledger/core.ts'
 import { MAX_Q, QueryError, asksSomething, parseQuery } from '../search/query.ts'
-import type { Candidate, IndexStatus, SearchInput } from '../search/index.ts'
+import type { Candidate, IndexStatus, Mode, SearchInput } from '../search/index.ts'
 import { QueryInt } from './fields.ts'
 import { GATEWAY, route } from './routes.ts'
 
@@ -26,11 +26,11 @@ route({
   name: 'search',
   method: 'GET',
   path: '/search',
-  query: z.strictObject({ q: z.string().max(MAX_Q), limit: QueryInt(1, 50).optional(), cursor: z.string().regex(/^(0|[1-9]\d{0,8})$/, 'a cursor is what a page answered as next').optional() }),
+  query: z.strictObject({ q: z.string().max(MAX_Q), mode: z.enum(['words', 'meaning', 'both']).optional(), limit: QueryInt(1, 50).optional(), cursor: z.string().regex(/^(0|[1-9]\d{0,8})$/, 'a cursor is what a page answered as next').optional() }),
   gateway: true,
 })
 
-type Index = { search(input: SearchInput): Promise<{ candidates: Candidate[]; more: boolean }>; status(): Promise<IndexStatus> }
+type Index = { search(input: SearchInput): Promise<{ candidates: Candidate[]; more: boolean; mode: Mode }>; status(): Promise<IndexStatus> }
 type Read = { ok: true; value: any } | { ok: false; failure: Failure }
 
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } })
@@ -39,8 +39,17 @@ const refused = (failure: Failure): never => {
 }
 const valueOf = (answer: Read) => (answer.ok ? answer.value : refused(answer.failure))
 
-/** How fresh the index is: the last event it has, the board's head, and its backfill. Nothing about how much it holds. */
-const indexView = (status: IndexStatus, head: string) => ({ cursor: status.cursor, head, backfill: status.backfill })
+/**
+ * How fresh the index is: the last event it has, the board's head, and its backfill; and whether it
+ * searches by meaning, and whether that's still catching up. Nothing about how much it holds, but to
+ * an owner: what it's embedded, and what that cost (Ops reads it).
+ */
+const indexView = (status: IndexStatus, head: string, owner: boolean) => ({
+  cursor: status.cursor,
+  head,
+  backfill: status.backfill,
+  meaning: owner ? status.meaning : { on: status.meaning.on, backfill: { running: status.meaning.backfill.running } },
+})
 
 /** Every channel the caller reads, as GET /channels answers it. */
 async function readable(ledger: LedgerStub, caller: Caller, mount: Mount): Promise<{ channels: string[]; head: string }> {
@@ -59,7 +68,8 @@ async function readable(ledger: LedgerStub, caller: Caller, mount: Mount): Promi
 
 GATEWAY.search = async (_request: Request, env: GatewayEnv, { mount, caller, input, ledger }: { mount: Mount; caller: Caller | null; input: unknown; ledger: LedgerStub }) => {
   try {
-    const query = input as { q: string; limit?: number; cursor?: string }
+    const query = input as { q: string; mode?: Mode; limit?: number; cursor?: string }
+    const owner = Boolean(caller!.principal.own || caller!.principal.role === 'owner')
     if (!env.SEARCH || !(await ledger.searchOn())) return failureResponse({ status: 404, code: 'search_off', message: "this board isn't indexed: its deployment doesn't search it" })
     let parsed
     try {
@@ -71,7 +81,9 @@ GATEWAY.search = async (_request: Request, env: GatewayEnv, { mount, caller, inp
     const { channels, head } = await readable(ledger, caller!, mount)
     const index = env.SEARCH.getByName(mount.name) as unknown as Index
     // Nothing to look for (no word, no filter: only punctuation, say): nothing found.
-    if (!asksSomething(parsed)) return json({ hits: [], next: null, index: indexView(await index.status(), head) })
+    if (!asksSomething(parsed)) return json({ hits: [], next: null, mode: 'words', index: indexView(await index.status(), head, owner) })
+    if (query.mode === 'meaning' && !(await index.status()).meaning.on) return failureResponse({ status: 404, code: 'meaning_off', message: "this board isn't searched by meaning: its deployment embeds nothing" })
+    let mode: Mode = 'words'
     const limit = query.limit ?? 20
     const me = actorOf(caller!).id
     const hits: Record<string, unknown>[] = []
@@ -80,7 +92,8 @@ GATEWAY.search = async (_request: Request, env: GatewayEnv, { mount, caller, inp
     let more = true
     while (hits.length < limit && more && scanned < MAX_SCAN && channels.length > 0) {
       const batch = Math.min(100, Math.max(limit * 2, 20), MAX_SCAN - scanned)
-      const found = await index.search({ parsed, channels, me, offset, limit: batch, now: Date.now() })
+      const found = await index.search({ parsed, channels, me, offset, limit: batch, now: Date.now(), ...(query.mode ? { mode: query.mode } : {}) })
+      mode = found.mode
       more = found.more
       const ids = [...new Set(found.candidates.map((candidate) => candidate.id))]
       const read = ids.length ? (valueOf(await ledger.call(caller!, 'channelMessages', { ids }, mount)) as { messages: { id: string; deleted: boolean }[] }) : { messages: [] }
@@ -101,7 +114,8 @@ GATEWAY.search = async (_request: Request, env: GatewayEnv, { mount, caller, inp
     return json({
       hits,
       next: more && channels.length > 0 ? String(offset) : null,
-      index: indexView(status, head),
+      mode,
+      index: indexView(status, head, owner),
     })
   } catch (error) {
     if (error instanceof WorkbusError) return failureResponse(error.toFailure())

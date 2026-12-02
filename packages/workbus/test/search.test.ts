@@ -74,6 +74,17 @@ describe('search', () => {
     expect(third.next).toBeNull()
   })
 
+  it('takes a task as a task from its first event (its view shows the task only from the second, at the same version)', async () => {
+    const name = freshBoard('search-task')
+    const owner = await bearer(name, 'jared')
+    await post(name, owner, { channel: 'eng', text: 'warm up' })
+    await caughtUp(name, owner)
+    const task = (await api(name, 'POST', '/tasks', { channel: 'eng', text: 'reconcile the ledger totals' }, owner)).body.task as { id: string }
+    await until(async () => (ids(await search(name, owner, 'reconcile is:task')).length ? true : null), 'the task, as a task', 5_000)
+    expect(ids(await search(name, owner, 'reconcile is:task'))).toEqual([task.id])
+    expect(ids(await search(name, owner, 'reconcile is:message'))).toEqual([])
+  })
+
   it('finds an edit by its new text, not its old; a delete not at all', async () => {
     const name = freshBoard('search-edit')
     const owner = await bearer(name, 'jared')
@@ -92,6 +103,26 @@ describe('search', () => {
     expect(await direct('zucchini')).toEqual([])
     expect(await direct('two')).toEqual([])
     expect(await direct('three')).toEqual([message.id])
+  })
+
+  it("keeps a hit the index still has out once it's deleted: the read as the caller drops it", async () => {
+    const name = freshBoard('search-lagging')
+    const owner = await bearer(name, 'jared')
+    const kept = await post(name, owner, { channel: 'eng', text: 'the okapi plan, kept' })
+    const gone = await post(name, owner, { channel: 'eng', text: 'the okapi plan, deleted' })
+    await caughtUp(name, owner)
+    expect(ids(await search(name, owner, 'okapi')).sort()).toEqual([kept.id, gone.id].sort())
+    // The index stops hearing the log (its cursor moved far past the head), so it never learns of the delete.
+    await runInDurableObject(ledgerOf(name) as unknown as DurableObjectStub, (_instance, state) => state.storage.sql.exec("update outbox set seq = 1000000000 where destination = 'search'"))
+    expect((await api(name, 'POST', '/messages/' + gone.id + '/delete', {}, owner)).status).toBe(200)
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    // The index still has it as a candidate…
+    const index = env.SEARCH.getByName(name) as unknown as { search(input: unknown): Promise<{ candidates: { id: string }[] }> }
+    expect((await index.search({ parsed: parseQuery('okapi'), channels: ['eng'], me: null, offset: 0, limit: 10, now: Date.now() })).candidates.map((one) => one.id)).toContain(gone.id)
+    // …and the answer doesn't: read as the caller, it's deleted.
+    const answer = await search(name, owner, 'okapi')
+    expect(ids(answer)).toEqual([kept.id])
+    expect(JSON.stringify(answer)).not.toContain('deleted')
   })
 
   it('shows a DM to its owner, and to a member nothing: no hit, no snippet, no next page', async () => {

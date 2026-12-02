@@ -38,5 +38,10 @@
   "services": [{ "binding": "WAKE", "service": "workbus-app", "entrypoint": "Wake" }],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "workbus-bus-files" }],
   "worker_loaders": [{ "binding": "LOADER" }],
+  // Search by meaning (worker.ts): Workers AI embeds, Vectorize keeps the vectors (768 dimensions,
+  // cosine, metadata indexes on channel and kind), a namespace per board. Local runs use
+  // wrangler.dev.jsonc, whose index is workbus-search-dev.
+  "ai": { "binding": "AI" },
+  "vectorize": [{ "binding": "VECTORS", "index_name": "workbus-search" }],
   "observability": { "enabled": true }
 }

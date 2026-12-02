@@ -8,7 +8,13 @@ import type { GatewayEnv } from '../src/gateway/gateway.ts'
 import type { WatchConfig } from '../src/ledger/ledger.ts'
 import { testProvider } from './sync-provider.ts'
 import { wakePrincipals } from './wake.ts'
+import { fakeMeaning } from './meaning-fake.ts'
+// The fake's state, through this module, so a test sees the same one the SearchIndex writes.
+export { fake, vectorsOf } from './meaning-fake.ts'
 export { TestWake } from './wake.ts'
+
+/** Boards a test turns search by meaning on for after their words are indexed (search-meaning.test.ts). */
+export const meaningLater = new Set<string>()
 
 /** Boards a test turns search on for after they're in use (search.test.ts's backfill). */
 export const searchLater = new Set<string>()
@@ -35,6 +41,8 @@ export const { Ledger, Relay, Mailbox, Inbox, SearchIndex, BoardSession, gateway
   sync: { test: provider },
   // Search (search.test.ts): the boards whose names start with search, so the rest of the suite runs as it did.
   search: (board) => board.startsWith('search') || searchLater.has(board),
+  // By meaning, with a fake embedder and vector store (meaning-fake.ts): boards named searchm…, and those a test adds.
+  meaning: (board) => (board.startsWith('searchm') || meaningLater.has(board) ? fakeMeaning : null),
   // Wakes' sinks (wakes.test.ts): wake lets the app's principal target it, elsewhere no one but a Worker that isn't here.
   sinks: {
     wake: { binding: 'WAKE', method: 'wake', principals: wakePrincipals },
