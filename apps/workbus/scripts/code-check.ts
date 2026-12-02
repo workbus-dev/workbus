@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { ANSWER_MAX, BOARD_METHODS, CODE_DESCRIPTION, CODE_MAX, CODE_TYPES, codeAnswer, codeModule, LOG_LINES_MAX, runCode } from '../src/harness/code.ts'
 import { TOOLS } from '../src/org/rules.ts'
+import { REQUEST, stampedWrite, withRequest } from '../src/harness/stamp.ts'
 import { ENGINEER, ENGINEER_TEMPLATE } from '../src/org/seed.ts'
 
 let failures = 0
@@ -69,6 +70,21 @@ check(BOARD_METHODS.every((method) => module.includes('call("' + method + '")'))
 const told = ['me(', 'post(', 'reply(', 'read(', 'messages(', 'threads(', 'edit(', 'react(', 'label(', 'unread(', 'create(', 'list(', 'at(']
 check(told.every((name) => CODE_TYPES.includes(name)) && !/\bas\(|narrow\(|claim\(/.test(CODE_TYPES) && CODE_DESCRIPTION.includes(CODE_TYPES), 'the model is told that Board, typed, and nothing it lacks (no as, narrow, or claim)')
 check(!/\bfor\b/.test(source.slice(source.indexOf('tasksCreate'), source.indexOf('tasksList'))), "a script's task is never assigned or claimed: that's the board tools', by the seat's rules")
+
+// -- the request a script's writes carry (org.request, as the board tools stamp it) ------------------------------------
+check(JSON.stringify(withRequest({ team: 'eng', [REQUEST]: 'forged' }, '42')) === JSON.stringify({ team: 'eng', [REQUEST]: '42' }) && JSON.stringify(withRequest({ [REQUEST]: 'forged' }, null)) === '{}', "a write carries the operation's request, never one the script names")
+const writes: unknown[] = []
+const labelled = await stampedWrite('42', async (labels) => (writes.push(labels), { message: { id: '7', channel: 'eng' } }))
+check(JSON.stringify(writes) === JSON.stringify([{ [REQUEST]: '42' }]) && (labelled as any).message.id === '7', 'where the seat may label, the write itself carries it')
+const stamps: unknown[] = []
+const tries: unknown[] = []
+await stampedWrite('42', async (labels) => { tries.push(labels); if (labels[REQUEST]) throw new Error("forbidden: this token can't label in org/"); return { message: { id: '8', channel: 'org' } } }, async (id, request) => void stamps.push([id, request])).catch((error) => tries.push('threw: ' + error.message))
+check(JSON.stringify(tries) === JSON.stringify([{ [REQUEST]: '42' }, {}]) && JSON.stringify(stamps) === JSON.stringify([['8', '42']]), 'where it may post but not label, it posts without, and its Seat stamps what it made, as the app')
+const none: unknown[] = []
+await stampedWrite(null, async (labels) => void none.push(labels))
+check(JSON.stringify(none) === '[{}]', 'with no request, nothing is stamped')
+const cbSource = readFileSync(new URL('../src/harness/code-board.ts', import.meta.url), 'utf8')
+check(['post', 'reply', 'tasksCreate', 'docsCreate'].every((method) => new RegExp('  ' + method + '\\([^)]*\\) \\{\\n(.*\\n){0,2}.*#stamped').test(cbSource)), "CodeBoard's post, reply, tasksCreate, and docsCreate are stamped")
 
 // -- the brief ------------------------------------------------------------------------------------------------------------
 const watch = readFileSync(new URL('../src/seats/watch.ts', import.meta.url), 'utf8')

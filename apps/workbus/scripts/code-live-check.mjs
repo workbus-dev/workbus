@@ -26,8 +26,8 @@ async function board(path, body) {
   const answer = await response.json()
   return body ? clean.note(path, answer) : answer
 }
-async function code(seat, script, timeoutMs, lingerMs) {
-  const response = await fetch(app + '/dev/code', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ seat, code: script, ...(timeoutMs ? { timeoutMs } : {}), ...(lingerMs ? { lingerMs } : {}) }) })
+async function code(seat, script, timeoutMs, lingerMs, request) {
+  const response = await fetch(app + '/dev/code', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ seat, code: script, ...(timeoutMs ? { timeoutMs } : {}), ...(lingerMs ? { lingerMs } : {}), ...(request ? { request } : {}) }) })
   return response.json()
 }
 async function session(seat, thread, call, ...args) {
@@ -51,6 +51,14 @@ const summary = await code(ada, 'async () => { const { messages } = await board.
 check(summary.result?.read === 3 && summary.result.actor === 'worker:workbus-app+ada' && summary.logs?.[0] === 'read 3', 'a script reads a channel and posts a summary, as its seat', summary)
 const onBus = summary.result?.id ? await board('/messages/' + summary.result.id) : null
 check(onBus?.message?.by?.actor === 'worker:workbus-app+ada' && onBus.message.by.profile === 'ada', 'the bus has it as worker:workbus-app+ada', onBus?.message?.by)
+
+// -- the request its writes carry (org.request), as the board tools' do ------------------------------------
+const asked = seeded[0]
+const stampCan = { ...can, 'org/': ['read', 'post'] }
+const stampedRun = await code({ ...ada, can: stampCan }, 'async () => { const a = await board.post(' + JSON.stringify(channel) + ', { text: "for the request ' + run + '", labels: { "org.request": "forged" } }); const b = await board.reply(a.message.id, "a reply ' + run + '"); const t = await board.tasks.create({ channel: ' + JSON.stringify(channel) + ', text: "a task ' + run + '" }); const o = await board.post("org", "in org, where Ada may post but not label ' + run + '"); return [a.message.id, b.message.id, t.task.id, o.message.id] }', undefined, undefined, asked)
+const stampedIds = stampedRun.result ?? []
+const labels = await Promise.all(stampedIds.map(async (id) => (await board('/messages/' + id)).message?.labels?.['org.request'] ?? (await board('/messages/' + id)).replies?.find((one) => one.id === id)?.labels?.['org.request']))
+check(stampedIds.length === 4 && labels.every((label) => label === asked), "a script's post, reply, task, and a post where it may not label all carry the request (" + asked + '), never the one it names', { labels, error: stampedRun.error })
 
 // -- what it can't do -----------------------------------------------------------------------------------
 const net = await code(ada, 'async () => { const r = await fetch("https://example.com/"); return r.status }')
@@ -93,12 +101,13 @@ if (extra.split(',').includes('model')) {
   const turn = (text) => ({ type: 'turn', parts: [{ type: 'text', text }] })
   const t = (await board('/messages', { channel, text: 'A thread for the code run ' + run })).message.id
   await session('ada', t, 'configure', seat())
-  await session('ada', t, 'submit', turn('Use the code tool once: in one script, read the messages in ' + channel + ' and post there a one-line summary of them that starts with "Summary by code ' + run + ':". Then answer "done".'), { operationId: 'cursor-1' })
+  await session('ada', t, 'submit', turn('Use the code tool once: in one script, read the messages in ' + channel + ' and post there a one-line summary of them that starts with "Summary by code ' + run + ':". Then answer "done".'), { operationId: 'cursor-1', request: { id: t, via: 'person', reply: false } })
   const answered = await session('ada', t, 'wait', 'cursor-1', 180000)
   const tools = answered.usage?.tools ?? []
   check(tools.some((tool) => tool.name === 'code' && tool.ok), 'Haiku used the code tool, and the run record’s tools carry code', tools)
   const found = (await board('/messages?channel=' + channel + '&limit=100')).messages.find((message) => message.text.startsWith('Summary by code ' + run))
   check(found?.by?.actor === 'worker:workbus-app+ada', 'its summary is in the channel, posted as Ada', found ? { text: found.text, by: found.by.actor } : null)
+  check(found?.labels?.['org.request'] === t, "and it carries the session's request, as a board tool's post would", found?.labels)
 
   // A held call is a task in its thread, so the thread is a real one.
   const h = (await board('/messages', { channel, text: 'A thread for the held code call ' + run })).message.id

@@ -159,7 +159,7 @@ export class Session extends Agent<Env> {
     // Code Mode (§5.4): a script whose one global is the seat's own Board (harness/code-board.ts), with no network.
     if (seat.tools.includes('code')) {
       const { key, name, handle, avatar, can } = this.#seat()
-      tools.push(codeTool({ loader: this.env.LOADER as never, board: (deadline) => this.ctx.exports.CodeBoard({ props: { seat: { key, name, handle, ...(avatar ? { avatar } : {}), can }, deadline } }) }))
+      tools.push(codeTool({ loader: this.env.LOADER as never, board: (deadline) => this.ctx.exports.CodeBoard({ props: { seat: { key, name, handle, ...(avatar ? { avatar } : {}), can }, deadline, request: this.#request } }) }))
     }
     if (seat.tools.includes('web')) tools.push(...webTools({ seat: seat.key, egress: this.ctx.exports.Egress({ props: { seat: seat.key, mode: 'web' } }), ai: this.env.AI, browser: this.env.BROWSER as never, gateway: GATEWAY }))
     return tools

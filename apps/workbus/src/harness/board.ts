@@ -4,6 +4,7 @@
 import { z } from 'zod'
 
 import { permits, workable, type Can } from '../org/rules.ts'
+import { madeIds, REQUEST, stampedWrite } from './stamp.ts'
 import type { SeatRef, Tool, ToolResult } from './types.ts'
 
 /** The Board's methods the tools use, typed by hand (the binding's own types bring in the framework). */
@@ -111,23 +112,7 @@ export type BoardToolsOptions = {
   stamp?: (id: string, request: string) => Promise<unknown>
 }
 
-/** The label of the principal's request a seat's writes belong to (seats/seat.ts requestOf). */
-export const REQUEST = 'org.request'
-
-/** Every message or task ID in a write's answer: what it made, to label. */
-function madeIds(value: unknown): string[] {
-  const out = new Set<string>()
-  const visit = (node: unknown, depth: number) => {
-    if (!node || typeof node !== 'object' || depth > 3) return
-    if (Array.isArray(node)) return node.forEach((one) => visit(one, depth + 1))
-    const record = node as Record<string, unknown>
-    if (typeof record.id === 'string' && /^\d+$/.test(record.id) && ('channel' in record || 'task' in record || 'state' in record)) out.add(record.id)
-    for (const key of ['message', 'task', 'tasks', 'proposal', 'doc']) if (key in record) visit(record[key], depth + 1)
-  }
-  visit(value, 0)
-  return [...out]
-}
-
+export { REQUEST }
 /** The board tools, over the seat's Board, shaped by its edges (§4.5). */
 export function boardTools(board: () => SeatBoard, options: BoardToolsOptions): Tool<any>[] {
   const { claimToken } = options
@@ -155,17 +140,8 @@ export function boardTools(board: () => SeatBoard, options: BoardToolsOptions): 
    * A write that carries the request's label. Where the seat may post but not label (org/), the board
    * refuses the label: it's made without, then labeled by the seat's Seat, as the app.
    */
-  async function stamped<T>(write: (labels: Record<string, string>) => Promise<T>): Promise<T> {
-    const labels = stampOf()
-    if (!Object.keys(labels).length) return write({})
-    try {
-      return await write(labels)
-    } catch (error) {
-      if (!/label/i.test(String(error)) || !options.stamp) throw error
-      const made = await write({})
-      for (const id of madeIds(made)) await options.stamp(id, labels[REQUEST]!)
-      return made
-    }
+  function stamped<T>(write: (labels: Record<string, string>) => Promise<T>): Promise<T> {
+    return stampedWrite(request(), write, options.stamp)
   }
   /** Labels what a write made after it (a proposal's task, whose labels the write can't set), as the seat or else its Seat. */
   async function stampAfter(made: unknown): Promise<void> {
