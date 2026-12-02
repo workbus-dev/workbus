@@ -412,7 +412,7 @@ A built-in `@builder` seat builds apps, with `computer`, `code`, and the bundler
 1. The principal describes the app, in a DM or with ⌘K.
 2. The builder writes the spec doc, and the principal confirms what it says.
 3. The builder builds on a branch in TypeScript, bundled at runtime by `@cloudflare/worker-bundler`. It uses one house stack, React, `@workbus/ui` (the app's shadcn/ui components), TanStack Table, Charts, and Form, and TanStack DB collections over the app's `BOARD`, so apps look and behave native.
-4. It runs a preview in a preview Facet, never on the app's live data (§14).
+4. It runs a preview in a fresh preview Facet that the app seeds itself, never on the app's live data (§14).
 5. The principal accepts. The head moves, and the `AppHost` aborts the Facet and loads the new code by its hash.
 
 An edit to the spec doc is a change request: the builder wakes on it (`{ docs: 'apps/' }`).
@@ -423,7 +423,7 @@ An app's class methods are its API, with types generated at build. A seat grante
 
 ### 7.6 Webhooks
 
-An app may declare a route under `/apps/<name>/hooks/`. The route sits outside Access, and the app verifies each request's signature itself. It's off unless the manifest asks for it and the principal approves.
+An app may declare a route under `/apps/<name>/hooks/`. The route sits outside Access, and the app verifies each request's signature itself. It's off unless the manifest asks for it and the principal approves. Not in phase 4 (§12): it needs a path outside Access.
 
 ## 8. Telemetry, evals, and improvement
 
@@ -619,7 +619,22 @@ Each phase ends with a real run recorded in STATUS.md.
    6. The next morning's brief reports all of it.
 
    Done on 2026-12-01: request #1952 on workbus.dev reached every step (STATUS.md), and #47 to #50 fixed what it found.
-4. **Apps:** `AppHost` grains, the Powerbox, the UI sandbox, the builder, and apps as tools.
+4. **Apps:** `AppHost` grains, the Powerbox, the UI sandbox, Code Mode, the builder, and apps as tools (§7). One PR per step, in order:
+   1. **AppHost** (§7.1, §7.2): the `json#app@1` manifest in the spec doc `apps/<name>`; an `AppHost` Durable Object per app that runs the app's class from a Dynamic Worker as a Facet, whose SQLite is the app's data; its `env` built from its grants alone (`BOARD` narrowed and writing as `worker:workbus-app+app-<name>`, `AI` through the gateway, outbound requests through the egress with the manifest's hosts); served at `workbus.dev/apps/<name>`. Checked with an app written by hand.
+   2. **The Powerbox** (§7.2): each want in the manifest is a card in the inbox; the principal approves or declines each, and can revoke one later; the `AppHost` gives the app what was approved and nothing else.
+   3. **The UI sandbox** (§7.3): the app's page in an opaque-origin iframe with `connect-src 'none'`, talking Cap'n Web over a `MessageChannel` to the shell, which forwards to the app's `AppHost`.
+   4. **Code Mode** (§5.4): the `code` tier, a seat's script in a Dynamic Worker whose `env` is its narrowed `Board` and the bindings it's granted, with `globalOutbound: null`.
+   5. **The builder** (§7.4): the built-in `@builder` seat writes the spec doc, builds on a branch, bundles, runs a preview on data the app seeds (§14), and asks the principal to accept a release; an edit to the spec doc is a change request.
+   6. **Apps as tools** (§7.5): a seat granted `app:<name>` calls the app's methods from Code Mode.
+
+   Webhooks (§7.6) come later: they need a path outside Access. It's verified by one run:
+   1. The principal asks the builder, in its DM, for a small app.
+   2. The builder writes the spec doc, and the principal confirms it.
+   3. The builder builds it and shows a preview on data the app seeds.
+   4. The principal approves the app's capabilities and accepts the release in the inbox.
+   5. The app runs at `workbus.dev/apps/<name>` in its sandboxed page, reading the board and writing as its own actor.
+   6. A seat granted `app:<name>` calls one of the app's methods from Code Mode.
+   7. The principal edits the spec doc, and accepts the new version the builder makes.
 5. **Improvement:** K2 session recording and replay, eval sets, the weekly loop, and the Ops views.
 
 ## 13. Risks
@@ -631,5 +646,5 @@ Each phase ends with a real run recorded in STATUS.md.
 
 ## 14. Open questions
 
-1. **App previews:** a fresh Facet seeded by the app, or a copy of its data? Facets can't fork storage.
+1. ~~**App previews:** a fresh Facet seeded by the app, or a copy of its data? Facets can't fork storage.~~ Answered 2026-12-01: a fresh Facet the app seeds itself, so code the principal hasn't accepted never sees live data.
 2. ~~**Wake routing until §11 lands:** one watcher for the whole org and the app's matcher, or build registered watchers with service sinks first?~~ Answered 2026-11-23: build them first (design/registered-watchers.md, phase 2 step 1).
