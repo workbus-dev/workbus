@@ -43,6 +43,9 @@ type Backfill = { after: string; until: string; done: boolean; events: number; o
 type Cards = { done: boolean; apps: string[]; read: number; kept: number; error: string | null; at: string }
 /** Pages of the log a read of one app's cards scans per call (GET /events reads 200 rows a page, then filters). */
 const CARD_PAGES = 100
+/** How often the Watch reads the seats' DMs for outcomes (its tail can't: dm/<seat> is the owners' and that seat's). */
+const DMS_MS = 2 * 60 * 1000
+type Dms = { done: boolean; seats: string[]; read: number; kept: number; error: string | null; at: string }
 /** After a read of the cards that failed, how long until the next. */
 const CARDS_RETRY_MS = 10 * 60 * 1000
 /** A seat's status as the stall rules read it: its handle, state, can, and the queues its ready rules serve. */
@@ -228,6 +231,8 @@ export class Watch extends DurableObject<Env> {
     // when every app's were read to the end without an error (#72's first try marked it done on a page
     // with nothing in it: its kv holds true, which isn't a Cards, so it runs again).
     if (this.#cardsDue(Date.now())) backfilled += (await this.appCards()).kept
+    // The seats' DMs: the first read from the start (the backfill), then what's new every DMS_MS.
+    if (this.#backfill && this.#dmsAt() <= Date.now()) backfilled += (await this.seatDms()).kept
     const settled = await this.#settleDue()
     let sent = 0
     try {
@@ -312,6 +317,69 @@ export class Watch extends DurableObject<Env> {
   }
 
   /** When the apps' cards are to be read (again): now until done, and after an error, CARDS_RETRY_MS on. */
+  /**
+   * Each seat's DM, read as the seat (dm/<seat> is the owners' and that seat's, so the board's tail
+   * never brings it): tasks there completed, failed, reopened, or canceled, and a person's reactions
+   * on the seat's messages, through the same outcomeOf. From where each seat's last read ended (from
+   * the start the first time: the backfill), to the end: a read ends when the cursor stops moving,
+   * since GET /events scans 200 rows a page and a page can be empty long before the end (#74). Each
+   * outcome's id is its event's cursor, so a second read keeps nothing twice. No key: every seat in org/seats.
+   */
+  async seatDms(key?: string): Promise<{ read: number; kept: number; error: string | null; seats: string[] }> {
+    const app = bus()
+    let read = 0
+    let kept = 0
+    const errors: string[] = []
+    let seats: string[] = []
+    let finished = true
+    try {
+      seats = key ? [key] : await this.#seatKeys()
+    } catch (error) {
+      errors.push('listing org/seats: ' + String(error))
+    }
+    const settleMs = this.#settleMs
+    for (const seat of seats) {
+      const cursorKey = 'outcomes.dm:' + seat
+      const profile = (app.as as unknown as (profile: string) => typeof app)(seat)
+      let after = this.ctx.storage.kv.get<string>(cursorKey) ?? '0'
+      try {
+        let page = 0
+        for (; page < CARD_PAGES; page++) {
+          const answer = (await profile.events({ channel: 'dm/' + seat, after })) as { events: Delivered[]; cursor: string }
+          for (const event of answer.events) {
+            read++
+            const draft = outcomeOf(event)
+            // A recent one waits for its runs to end, as live outcomes do; an old one settles at once.
+            if (draft && this.outcomes.add(draft, Math.max(0, Date.parse(draft.at) + settleMs))) kept++
+          }
+          if (answer.cursor === after) break
+          after = answer.cursor
+        }
+        if (page === CARD_PAGES) finished = false
+      } catch (error) {
+        errors.push(seat + ': ' + String(error))
+      }
+      this.ctx.storage.kv.put(cursorKey, after)
+    }
+    const error = errors.length ? errors.join('; ') : null
+    if (!key) this.ctx.storage.kv.put('outcomes.dms', { done: !error && finished, seats, read, kept, error, at: new Date().toISOString() } satisfies Dms)
+    if (error) console.warn("watch: reading the seats' DMs: " + error)
+    if (kept || !finished) await this.#arm()
+    return { read, kept, error, seats }
+  }
+
+  get #dms(): Dms | null {
+    const value = this.ctx.storage.kv.get<unknown>('outcomes.dms')
+    return value && typeof value === 'object' ? (value as Dms) : null
+  }
+
+  /** When the seats' DMs are read next: now the first time and until a read finishes, after an error CARDS_RETRY_MS on, else DMS_MS after the last. */
+  #dmsAt(): number {
+    const dms = this.#dms
+    if (!dms || !dms.done) return dms?.error ? Date.parse(dms.at) + CARDS_RETRY_MS : 0
+    return Date.parse(dms.at) + DMS_MS
+  }
+
   #cardsAt(): number {
     const cards = this.#cards
     if (cards?.done) return Infinity
@@ -368,7 +436,9 @@ export class Watch extends DurableObject<Env> {
       const head = (await bus().events({ last: 1 }).catch(() => null)) as { cursor?: string } | null
       if (head?.cursor) (this.#startBackfill(head.cursor), await this.#arm())
     }
-    return { outcomes: this.outcomes.list(query), days: this.outcomes.days(query), unsent: this.outcomes.unsent(), backfill: this.#backfill, cards: this.#cards }
+    // A board whose only work is in seats' DMs brings the Watch no events: a read keeps its alarm (and the DM reads) going.
+    else await this.#arm()
+    return { outcomes: this.outcomes.list(query), days: this.outcomes.days(query), unsent: this.outcomes.unsent(), backfill: this.#backfill, cards: this.#cards, dms: this.#dms }
   }
 
   /** Sends outcomes to Basin again (since an ISO time): for a backfill once the stream has its pipeline. */
@@ -386,7 +456,8 @@ export class Watch extends DurableObject<Env> {
     const now = Date.now()
     const backfill = this.#backfill
     const cards = backfill ? this.#cardsAt() : Infinity
-    const want = Math.min(this.#sweepAt(now), this.outcomes.nextDue() ?? Infinity, backfill && !backfill.done ? now : Infinity, Math.max(cards, now))
+    const dms = backfill ? this.#dmsAt() : Infinity
+    const want = Math.min(this.#sweepAt(now), this.outcomes.nextDue() ?? Infinity, backfill && !backfill.done ? now : Infinity, Math.max(cards, now), Math.max(dms, now))
     if (want === Infinity) return
     const armed = await this.ctx.storage.getAlarm()
     if (armed === null || want < armed) await this.ctx.storage.setAlarm(Math.max(want, now))
