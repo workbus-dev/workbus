@@ -62,10 +62,10 @@
   // Run records (src/telemetry/): the stream runs_v1, into the Iceberg table telemetry.runs_v1 in the
   // bucket workbus-telemetry (design/workbus.md §8.1). Its schema is src/telemetry/runs_v1.schema.json.
   // Outcomes (src/outcomes/): the stream outcomes_v1, into telemetry.outcomes_v1 in the same bucket
-  // (§8.3). Its schema is src/outcomes/outcomes_v1.schema.json. The stream's ID is filled in once it exists.
+  // (§8.3). Its schema is src/outcomes/outcomes_v1.schema.json.
   "pipelines": [
     { "stream": "9f6075496bea44d488f44b0ee429d5f0", "binding": "RUNS" },
-    { "stream": "00000000000000000000000000000000", "binding": "OUTCOMES" }
+    { "stream": "a6fafd43b8a148599e105a87eacf3dfa", "binding": "OUTCOMES" }
   ],
   "observability": { "enabled": true },
   "upload_source_maps": true
