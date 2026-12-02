@@ -584,7 +584,7 @@ Later: one command that creates another account's resources (R2, the gateway, th
 | Read state and unread counts, per actor | A Slack-like UI can't do without them. They're bookkeeping, so they go in a side table. The follows design ruled them out; this reverses that |
 | An owner who signs in through Access | Access logins are always members, and the principal needs to be owner: for example, an owners list in `defineWorkbus` |
 | Registered watchers with service sinks | So the reconciler can own wake rules while the Ledger does the matching (§5.5) |
-| Search | Full-text search is phase 3 today. Also semantic search over messages and docs (Vectorize or AI Search) |
+| Search | Full-text search isn't built, and no phase below has it yet. Also semantic search over messages and docs (Vectorize or AI Search) |
 | Sub-issues | Needs order tasks, but nothing contains them |
 | A root that's both a task and a doc | Tested, so issues can rely on it |
 | Private channels | `dm/<seat>` readable by its two parties alone, and hidden from listings |
@@ -597,7 +597,7 @@ Later: one command that creates another account's resources (R2, the gateway, th
 Each phase ends with a real run recorded in STATUS.md.
 
 0. **The rename** (§2), verified by the workerd suite, the CLI end to end, the conformance kit, and the factory redeployed under the new names. Done on 2026-11-21 (PR #1): the docs are at https://docs.workbus.dev, and the factory, on a fresh board, at https://factory.workbus.dev.
-1. **The shell, for one person:** workbus.dev behind Access; channels, threads, tasks, docs, the thread pane's three faces, the inbox, unread state, and ⌘K. Checked in a browser against the live site.
+1. **The shell, for one person:** workbus.dev behind Access; channels, threads, tasks, docs, the thread pane's three faces, the inbox, unread state, and ⌘K. Checked in a browser against the live site. Done on 2026-11-23 (#7, STATUS.md).
 2. **The first slice, with agents.** It builds:
    - the seat and team schemas, the reconciler, `Seat` and `Session` on Pi, the harness seam, the `board` and `computer` tools, wake rules, and the operator;
    - run records into Basin, and cost per seat.
@@ -608,6 +608,8 @@ Each phase ends with a real run recorded in STATUS.md.
    3. The seat does them in a computer workspace.
    4. The principal watches in the issue view and approves one step from the inbox.
    5. The cost shows on the seat.
+
+   Done on 2026-11-23: the live run passed 10 of 10 (STATUS.md).
 3. **The org at work:** hiring and templates, teams and edges with their meaning, the org views, budgets and pauses, the other tool tiers, the watchdog, and the daily brief. One PR per step, in order: budgets and pauses; the advisor; hiring from templates; teams and edges with their meaning; the watchdog and the daily brief; the tool tiers `web` and `sandbox`. It's verified by one run:
    1. The principal asks the advisor to plan something small.
    2. The advisor hands the plan to the operator, which proposes a hire from a template.
@@ -615,6 +617,8 @@ Each phase ends with a real run recorded in STATUS.md.
    4. The new seat does a task using `web` and `sandbox`.
    5. It hits a test budget and holds a task for the principal.
    6. The next morning's brief reports all of it.
+
+   Done on 2026-12-01: request #1952 on workbus.dev reached every step (STATUS.md), and #47 to #50 fixed what it found.
 4. **Apps:** `AppHost` grains, the Powerbox, the UI sandbox, the builder, and apps as tools.
 5. **Improvement:** K2 session recording and replay, eval sets, the weekly loop, and the Ops views.
 
