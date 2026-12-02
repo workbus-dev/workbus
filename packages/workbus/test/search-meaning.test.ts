@@ -197,6 +197,9 @@ describe('search by meaning', () => {
     const seen = (await search(name, owner, 'how much money we can spend')).index.meaning
     expect(seen.cost!.index.tokens).toBeGreaterThan(0)
     expect(seen.cost!.index.usd).toBeGreaterThan(0)
+    // The model's own count, not an estimate: $0.011 per 1,000 neurons, 154 neurons a million tokens.
+    expect((seen.cost as unknown as { estimated: boolean }).estimated).toBe(false)
+    expect(seen.cost!.index.usd).toBeCloseTo((seen.cost!.index.tokens * 154 / 1e6 / 1000) * 0.011, 15)
     expect(seen.cost!.query.calls).toBe(2)
     expect(seen.backfill.embedded).toBe(1)
     const forMember = (await search(name, member, 'budget')).index.meaning

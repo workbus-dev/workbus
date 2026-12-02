@@ -3,7 +3,7 @@
 // vector store in memory that filters as Vectorize does ($in, $eq on metadata). It records each call,
 // so a test sees what was upserted, deleted, and asked.
 import type { Meaning } from '../src/search/meaning.ts'
-import { usageOf } from '../src/search/meaning.ts'
+import { EMBEDDING_MODEL, usageOf } from '../src/search/meaning.ts'
 
 const CONCEPTS: string[][] = [
   ['app', 'apps', 'application', 'tool'],
@@ -71,7 +71,10 @@ export const fakeMeaning: Meaning = {
         fake.failNext = false
         throw new Error('the fake model is down')
       }
-      return { vectors: texts.map(fakeVector), usage: usageOf('@cf/google/embeddinggemma-300m', texts.map((text) => (as === 'query' ? 'q ' : 'd ') + text)) }
+      // Usage as EmbeddingGemma 2 reports it: its token count, and neurons at its 154 a million tokens.
+      const prompts = texts.map((text) => (as === 'query' ? 'task: search result | query: ' : 'title: none | text: ') + text)
+      const tokens = prompts.reduce((sum, prompt) => sum + prompt.split(/\s+/).length, 0)
+      return { vectors: texts.map(fakeVector), usage: usageOf(EMBEDDING_MODEL, prompts, { prompt_tokens: tokens, neurons: (tokens * 154) / 1e6 }) }
     },
   },
   vectors: {
