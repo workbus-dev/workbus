@@ -39,6 +39,12 @@ const SETTLE_MS = 5 * 60 * 1000
 /** The backfill of outcomes from the board's log (GET /events), its pages per alarm. */
 const BACKFILL_PAGES = 10
 type Backfill = { after: string; until: string; done: boolean; events: number; outcomes: number }
+/** The apps' cards read (appCards): done once every app's were read to the end without an error. */
+type Cards = { done: boolean; apps: string[]; read: number; kept: number; error: string | null; at: string }
+/** Pages of the log a read of one app's cards scans per call (GET /events reads 200 rows a page, then filters). */
+const CARD_PAGES = 100
+/** After a read of the cards that failed, how long until the next. */
+const CARDS_RETRY_MS = 10 * 60 * 1000
 /** A seat's status as the stall rules read it: its handle, state, can, and the queues its ready rules serve. */
 const seatView = (key: string, status: any): SeatView => ({ key, handle: String(status.runtime?.handle ?? key), state: String(status.state), can: status.runtime?.can ?? {}, queues: queuesOf(status.runtime?.rules) })
 
@@ -218,11 +224,10 @@ export class Watch extends DurableObject<Env> {
   /** The alarm's outcomes: a few pages of the backfill, then those due settled with their runs, then the settled sent to Basin. */
   async #outcomesWork(): Promise<{ backfilled: number; settled: number; sent: number }> {
     let backfilled = await this.#backfillPages()
-    // Once: every app's cards so far (their releases), which the board's tail never brings.
-    if (!this.ctx.storage.kv.get<boolean>('outcomes.cards')) {
-      backfilled += (await this.appCards()).kept
-      this.ctx.storage.kv.put('outcomes.cards', true)
-    }
+    // Once: every app's cards so far (their releases), which the board's tail never brings. Done only
+    // when every app's were read to the end without an error (#72's first try marked it done on a page
+    // with nothing in it: its kv holds true, which isn't a Cards, so it runs again).
+    if (this.#cardsDue(Date.now())) backfilled += (await this.appCards()).kept
     const settled = await this.#settleDue()
     let sent = 0
     try {
@@ -246,8 +251,10 @@ export class Watch extends DurableObject<Env> {
         // The past's runs are in: settle at once.
         if (draft && this.outcomes.add(draft, 0)) (kept++, state.outcomes++)
       }
+      // GET /events scans 200 rows of the log a page and gives those the app may read: a page can be
+      // empty well before the end. The end is the cursor reaching until, or not moving.
       const at = Number(answer.cursor)
-      state.done = !answer.events.length || answer.cursor === state.after || at >= Number(state.until)
+      state.done = answer.cursor === state.after || at >= Number(state.until)
       state.after = answer.cursor
     }
     this.ctx.storage.kv.put('outcomes.backfill', state)
@@ -261,29 +268,74 @@ export class Watch extends DurableObject<Env> {
    * as its id and a second read adds nothing. The AppHost calls it when it answers a release card;
    * the first alarm after this reads every app's (the backfill). No name: every app in apps/.
    */
-  async appCards(name?: string): Promise<{ read: number; kept: number }> {
+  async appCards(name?: string): Promise<{ read: number; kept: number; error: string | null; apps: string[] }> {
     const app = bus()
-    const names = name ? [name] : appNamesOf(((await app.threads({ channel: 'apps/', limit: 200 })) as { threads: { message: any }[] }).threads.map(({ message }) => message))
     let read = 0
     let kept = 0
+    const errors: string[] = []
+    let names: string[] = []
+    let finished = true
+    try {
+      names = name ? [name] : appNamesOf(((await app.threads({ channel: 'apps/', limit: 200 })) as { threads: { message: any }[] }).threads.map(({ message }) => message))
+    } catch (error) {
+      errors.push('listing apps/: ' + String(error))
+    }
     for (const one of names) {
       const key = 'outcomes.cards:' + one
       const profile = (app.as as unknown as (profile: string) => typeof app)(appKey(one))
       let after = this.ctx.storage.kv.get<string>(key) ?? '0'
-      for (let page = 0; page < 50; page++) {
-        const answer = (await profile.events({ channel: cardChannel(one), after })) as { events: Delivered[]; cursor: string }
-        for (const event of answer.events) {
-          read++
-          const draft = outcomeOf(event)
-          if (draft && this.outcomes.add(draft, 0)) kept++
+      try {
+        let page = 0
+        for (; page < CARD_PAGES; page++) {
+          const answer = (await profile.events({ channel: cardChannel(one), after })) as { events: Delivered[]; cursor: string }
+          for (const event of answer.events) {
+            read++
+            const draft = outcomeOf(event)
+            if (draft && this.outcomes.add(draft, 0)) kept++
+          }
+          // A page of the log with none of its cards isn't the end: the end is the cursor not moving.
+          if (answer.cursor === after) break
+          after = answer.cursor
         }
-        if (!answer.events.length || answer.cursor === after) break
-        after = answer.cursor
+        if (page === CARD_PAGES) finished = false
+      } catch (error) {
+        errors.push(one + ': ' + String(error))
       }
       this.ctx.storage.kv.put(key, after)
     }
-    if (kept) await this.#arm()
-    return { read, kept }
+    const error = errors.length ? errors.join('; ') : null
+    // Every app's, read to the end without an error: done. A read of one app (the AppHost's, live) leaves the backfill's state as it is.
+    if (!name) this.ctx.storage.kv.put('outcomes.cards', { done: !error && finished, apps: names, read, kept, error, at: new Date().toISOString() } satisfies Cards)
+    if (error) console.warn('watch: reading the apps\' cards: ' + error)
+    if (kept || !finished || (!name && error)) await this.#arm()
+    return { read, kept, error, apps: names }
+  }
+
+  /** When the apps' cards are to be read (again): now until done, and after an error, CARDS_RETRY_MS on. */
+  #cardsAt(): number {
+    const cards = this.#cards
+    if (cards?.done) return Infinity
+    return cards?.error ? Date.parse(cards.at) + CARDS_RETRY_MS : 0
+  }
+
+  #cardsDue(now: number): boolean {
+    return Boolean(this.#backfill) && this.#cardsAt() <= now
+  }
+
+  /**
+   * The owner's read of the apps' cards again (POST /api/outcomes/cards): from where each app's last
+   * read ended, or (fromStart) from the beginning of the log. Ids are cursors, so nothing is kept twice.
+   */
+  async readCards(fromStart = false): Promise<{ read: number; kept: number; error: string | null; apps: string[]; cards: Cards | null }> {
+    if (fromStart) for (const key of [...this.ctx.storage.kv.list({ prefix: 'outcomes.cards:' })].map(([key]) => key)) this.ctx.storage.kv.delete(key)
+    const done = await this.appCards()
+    return { ...done, cards: this.#cards }
+  }
+
+  /** The apps' cards read so far (appCards with no name), or null: a value from before it was kept (#72's true) reads as null. */
+  get #cards(): Cards | null {
+    const value = this.ctx.storage.kv.get<unknown>('outcomes.cards')
+    return value && typeof value === 'object' ? (value as Cards) : null
   }
 
   /** Settles the outcomes due: each seat's runs in their tasks' threads read once, and a review's worker read from the task it reviewed. */
@@ -311,7 +363,7 @@ export class Watch extends DurableObject<Env> {
       const head = (await bus().events({ last: 1 }).catch(() => null)) as { cursor?: string } | null
       if (head?.cursor) (this.#startBackfill(head.cursor), await this.#arm())
     }
-    return { outcomes: this.outcomes.list(query), days: this.outcomes.days(query), unsent: this.outcomes.unsent(), backfill: this.#backfill }
+    return { outcomes: this.outcomes.list(query), days: this.outcomes.days(query), unsent: this.outcomes.unsent(), backfill: this.#backfill, cards: this.#cards }
   }
 
   /** Sends outcomes to Basin again (since an ISO time): for a backfill once the stream has its pipeline. */
@@ -328,8 +380,8 @@ export class Watch extends DurableObject<Env> {
   async #arm(): Promise<void> {
     const now = Date.now()
     const backfill = this.#backfill
-    const cards = backfill && !this.ctx.storage.kv.get<boolean>('outcomes.cards')
-    const want = Math.min(this.#sweepAt(now), this.outcomes.nextDue() ?? Infinity, (backfill && !backfill.done) || cards ? now : Infinity)
+    const cards = backfill ? this.#cardsAt() : Infinity
+    const want = Math.min(this.#sweepAt(now), this.outcomes.nextDue() ?? Infinity, backfill && !backfill.done ? now : Infinity, Math.max(cards, now))
     if (want === Infinity) return
     const armed = await this.ctx.storage.getAlarm()
     if (armed === null || want < armed) await this.ctx.storage.setAlarm(Math.max(want, now))
