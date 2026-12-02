@@ -61,7 +61,23 @@ route({ name: 'createChannel', method: 'POST', path: '/channels', body: z.strict
 const ArchivePath = z.strictObject({ path: z.string().min(1).max(501) })
 route({ name: 'archiveChannel', method: 'POST', path: '/channels/archive', body: ArchivePath })
 route({ name: 'unarchiveChannel', method: 'POST', path: '/channels/unarchive', body: ArchivePath })
-route({ name: 'channelMessages', method: 'GET', path: '/messages', query: z.strictObject({ channel: ChannelPath, after: Ref.optional(), limit: QueryInt(1, 500).optional() }) })
+/** Message IDs, at most 100: ids=1,2,3, the key repeated, or a list (the binding's). */
+export const MAX_MESSAGE_IDS = 100
+const MessageIds = z
+  .union([z.string(), z.array(z.string())])
+  .transform((value) => (Array.isArray(value) ? value : [value]).flatMap((one) => one.split(',')).map((one) => one.trim()))
+  .pipe(z.array(z.string().regex(/^[1-9]\d{0,15}$/, 'a message ID is its number, like 42')).min(1, 'name at least one message ID').max(MAX_MESSAGE_IDS, 'at most ' + MAX_MESSAGE_IDS + ' message IDs at once'))
+// GET /messages reads messages: a channel's, in order (channel, after, limit), or several by ID (ids),
+// each as GET /messages/:id shows it and only those the caller may read.
+route({
+  name: 'channelMessages',
+  method: 'GET',
+  path: '/messages',
+  query: z
+    .strictObject({ channel: ChannelPath.optional(), ids: MessageIds.optional(), after: Ref.optional(), limit: QueryInt(1, 500).optional() })
+    .refine((query) => (query.channel === undefined) !== (query.ids === undefined), { message: "pass channel (a channel's messages) or ids (messages by ID), not both" })
+    .refine((query) => query.ids === undefined || (query.after === undefined && query.limit === undefined), { path: ['ids'], message: 'ids reads those messages: it takes no after or limit' }),
+})
 route({ name: 'message', method: 'GET', path: '/messages/:id', query: z.strictObject({ after: Ref.optional(), limit: QueryInt(1, 500).optional() }) })
 route({
   name: 'threads',

@@ -226,6 +226,8 @@ A subtree reaches a [private channel](/guides/identity-and-access/#private-chann
 
 ## Messages
 
+`GET /messages` reads a channel's messages (`channel`, `after`, `limit`), or several messages by ID: `ids=41,42,57` (or `ids` repeated), at most 100. Each comes back once, in the order asked, as `GET /messages/{id}` shows its message (without replies), a deleted one too. Only what you may read comes back: an ID that doesn't exist and one you can't read (a DM, a private channel) are both left out, the same way, so the answer never says which. A cold thread's messages are read in place, without restoring the thread.
+
 <ApiGroup tag="messages" />
 
 ## Threads

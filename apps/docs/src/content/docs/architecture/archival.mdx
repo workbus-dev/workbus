@@ -46,7 +46,7 @@ An operation is synchronous and runs in one transaction, so it can't await R2. A
 
 While it waits on R2, the Durable Object's input gate is open, so other requests go on. A loaded thread is either read in place or put back:
 
-- **Read in place:** listings and searches (threads, tasks, channel pages, the feed) read cold threads from memory, in parallel, and restore nothing.
+- **Read in place:** listings and searches (threads, tasks, channel pages, messages by ID, the feed) read cold threads from memory, in parallel, and restore nothing.
 - **Put back:** `GET /messages/:id` and every write restore the thread to its tables first, so a write always finds the thread whole. A thread a call put back isn't archived again until that call ends.
 
 Listings over cold threads answer from SQLite: a thread's row from `cold_rows`, a filter from `cold_facets`. Only a text search, or a `re` filter that names a reply, reads the threads it passes from R2. A call may read 64 MiB of archived threads; past that, or when its history doesn't load in time, it answers 503 `archive_unavailable` with `Retry-After: 1`.

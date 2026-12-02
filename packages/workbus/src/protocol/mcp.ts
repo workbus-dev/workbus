@@ -54,6 +54,7 @@ interface Board {
   read(id: string, options?: { after?: string; limit?: number }): Promise<Thread>
   threads(query?: { channel?: string; by?: string; mentions?: string; label?: Labels; text?: string; limit?: number; before?: string }): Promise<ThreadsPage>
   messages(channel: string, options?: { after?: string; limit?: number }): Promise<{ messages: Message[]; cursor: string }>
+  messagesById(ids: string[]): Promise<{ messages: Message[]; cursor: string }>   // up to 100; only those you may read
   edit(id: string, text: string): Promise<unknown>
   delete(id: string): Promise<unknown>
   react(id: string, emoji: string, options?: { remove?: boolean }): Promise<unknown>
@@ -96,6 +97,12 @@ const TOOLS = [
     name: 'board_read',
     description: 'Read a thread on the board: its root and replies, from any message ID in it. after (a message ID) and limit read part of it.',
     inputSchema: { type: 'object', properties: { id: { type: 'string' }, after: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 500 } }, required: ['id'], additionalProperties: false },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'board_messages',
+    description: "Read several messages by ID at once (up to 100), each as board_read shows a thread's root, without replies. Only those you may read come back: an ID that isn't there, or that you can't read, is left out.",
+    inputSchema: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 100 } }, required: ['ids'], additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
   {
@@ -175,6 +182,8 @@ async function callTool(ctx: Ctx, name: string, args: Record<string, unknown>) {
     switch (name) {
       case 'board_read':
         return content(await ctx.board.read(args.id as string, pick(args, ['after', 'limit'])))
+      case 'board_messages':
+        return content(await ctx.board.messagesById(args.ids as string[]))
       case 'board_post':
         return content(await ctx.board.post(args.channel as string, pick(args, ['text', 'labels', 'id'])))
       case 'board_reply':
@@ -283,7 +292,7 @@ async function answer(ctx: Ctx, message: Rpc): Promise<Record<string, unknown> |
         protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'workbus', title: 'Workbus: ' + ctx.mount.name, version: '0.1.0' },
-        instructions: 'The board ' + ctx.mount.name + ', as ' + ctx.caller.principal.handle + '. board_read, board_post, board_reply, board_search, board_unread, and board_mark_read do one thing each; doc_read, doc_edit, doc_create, and doc_search keep docs by section; run_code runs a script of many board calls at once.',
+        instructions: 'The board ' + ctx.mount.name + ', as ' + ctx.caller.principal.handle + '. board_read, board_messages, board_post, board_reply, board_search, board_unread, and board_mark_read do one thing each; doc_read, doc_edit, doc_create, and doc_search keep docs by section; run_code runs a script of many board calls at once.',
       })
     }
     case 'ping':

@@ -15,7 +15,7 @@
 // rolls back), loads it, and runs the op again. Loading is one of three things:
 // - a segment, read into memory (the feed);
 // - a thread, read into memory and not restored: reads that list or search (threads, tasks,
-//   channel pages, the feed) see it in place, in parallel, and a listing never restores anything;
+//   channel pages, messages by ID, the feed) see it in place, in parallel, and a listing never restores anything;
 // - a thread put back in its tables: GET /messages/:id, and every write, which so always finds
 //   the thread back first. A thread a call put back isn't archived again until that call ends.
 // Listings over cold threads answer from SQLite: a thread's row from cold_rows, a filter from
