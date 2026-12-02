@@ -168,3 +168,19 @@ export function cardAnswerOf(event: { type: string; payload?: any; message?: any
 export const cardChannel = (name: string) => 'dm/app-' + name
 /** The app a card's channel is for. */
 export const appOfChannel = (channel: string) => /^dm\/app-([a-z][a-z0-9-]{0,27})$/.exec(channel)?.[1] ?? null
+
+/**
+ * Who answered a card, as its result says it (never a raw actor ID): a card is held in the app's
+ * private channel, which only the board's owners read, so a person answering one there is the
+ * principal, as the seats' approvals say ("Approved by the principal"). Anyone else is named by
+ * handle; with no handle known, generically.
+ */
+export function answeredBy(by: string, channel: string, handle: string | null): string {
+  if (appOfChannel(channel) !== null && !by.startsWith('worker:')) return 'the principal'
+  return handle ? '@' + handle : 'someone on the board'
+}
+
+/** An answered card's result: who answered, and what it means now. */
+export function answerNote(app: string, spec: Spec, approved: boolean, who: string): string {
+  return approved ? 'Approved by ' + who + ': ' + sentence(app, spec).replace(/^Lets/, 'it lets') : 'Declined by ' + who + ": it isn't asked again until the manifest of " + app + ' changes this want.'
+}

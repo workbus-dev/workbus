@@ -17,7 +17,7 @@ import { DurableObject } from 'cloudflare:workers'
 import { bus } from '../bus.ts'
 import { periodOf } from '../seats/budget.ts'
 import { appActor, appKey, canonical, codeProblem, effective, grantsProblem, type AppCode, type AppManifestState, type Grants } from './manifest.ts'
-import { answer, card, cardChannel, closing, grantsOf, keyOf, plan, revoke, sentence, specsOf, type Spec, type Want } from './powerbox.ts'
+import { answer, answerNote, answeredBy, appOfChannel, card, cardChannel, closing, grantsOf, keyOf, plan, revoke, sentence, specsOf, type Spec, type Want } from './powerbox.ts'
 
 /** Who may answer a card: a person. Only owners can read dm/app-<name>; an answer by a Worker (the app's own profile, say) is ignored. */
 const answeredByPerson = (actor: string) => !actor.startsWith('worker:')
@@ -109,6 +109,12 @@ export class AppHost extends DurableObject<Env> {
     return bus().as({ key: appKey(name), name: this.#get<AppManifestState>('manifest')?.title ?? name })
   }
 
+  /** An actor's handle on the board, or null: how a card's result names someone who isn't the principal. */
+  async #handleOf(name: string, actor: string): Promise<string | null> {
+    const { actors } = (await this.#profile(name).actors().catch(() => ({ actors: [] }))) as { actors: { id: string; handle?: string }[] }
+    return actors.find((one) => one.id === actor)?.handle ?? null
+  }
+
   /** After a change: if what the app gets changed, its Facet restarts on the next request. */
   #changed(was: string, why: string): boolean {
     if (canonical(this.#effective()) === was) return false
@@ -197,7 +203,9 @@ export class AppHost extends DurableObject<Env> {
       this.#saveWant(next)
       this.#changed(was, 'a card was ' + decision)
       const spec = want.card!.spec
-      const note = decision === 'approved' ? 'Approved by ' + by + ': ' + sentence(name, spec).replace(/^Lets/, 'it lets') : 'Declined by ' + by + ": it isn't asked again until the manifest of " + name + ' changes this want.'
+      // Who answered, in words (no actor ID): the principal, or someone's handle (powerbox.ts answeredBy).
+      const handle = appOfChannel(cardChannel(name)) !== null && !by.startsWith('worker:') ? null : await this.#handleOf(name, by)
+      const note = answerNote(name, spec, decision === 'approved', answeredBy(by, cardChannel(name), handle))
       await this.#profile(name).tasks.complete(task, note).catch((error: unknown) => console.warn('apphost ' + name + ': ending card #' + task, String(error)))
       return { answered: true, key: want.key, effective: this.#effective() }
     })
