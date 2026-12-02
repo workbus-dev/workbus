@@ -32,11 +32,22 @@ export function candidateOf(current: string, proposed: string): { charter?: stri
   return out
 }
 
-/** The reply in the proposal's thread: the eval's summary, the cases the candidate fails or fixes, and where to read it. */
+/**
+ * A text with no mention left in it: a seat as its handle (ada), anyone else as what the mention
+ * names, and a written @handle as the handle. The app's replies about a seat (an eval of a proposal
+ * to change it) aren't messages to it: a mention would wake it, a turn for nothing.
+ */
+export const unmention = (text: string) =>
+  text
+    .replace(/@\[worker:workbus-app\+([a-z0-9-]+)\]/g, '$1')
+    .replace(/@\[([^\]]+)\]/g, '$1')
+    .replace(/(^|[^\w.@])@([a-z][a-z0-9-]*)/gi, '$1$2')
+
+/** The reply in the proposal's thread: the eval's summary, the cases the candidate fails or fixes, and where to read it. It mentions no one (unmention). */
 export function proposalReply(input: { seat: string; run: string; summary: string; cases: { ask: string; current: string; candidate: string }[]; calibrated: string | null; spent: number }): string {
-  const lines = input.cases.map((one) => '- ' + one.ask.slice(0, 100) + ': current ' + one.current + ', proposed ' + one.candidate)
+  const lines = input.cases.map((one) => '- ' + unmention(one.ask).slice(0, 100) + ': current ' + one.current + ', proposed ' + one.candidate)
   return [
-    "**The eval of this proposal** against @" + input.seat + "'s eval set (run " + input.run + ', $' + input.spent.toFixed(4) + '):',
+    '**The eval of this proposal** against ' + input.seat + "'s eval set (run " + input.run + ', $' + input.spent.toFixed(4) + '):',
     input.summary,
     ...(lines.length ? ['', ...lines] : []),
     '',

@@ -4,7 +4,7 @@
 // thread, and each seat before and after a charter change.
 //   node scripts/weekly-check.ts
 import { nextWeekly, weekOf, weekTable, weeklyPrompt } from '../src/seats/weekly.ts'
-import { candidateOf, proposalReply } from '../src/evals/proposal.ts'
+import { candidateOf, proposalReply, unmention } from '../src/evals/proposal.ts'
 import { chartersOf } from '../src/ops/model.ts'
 
 let failures = 0
@@ -57,8 +57,10 @@ const modelOnly = candidateOf(fixed, '# Ada\n\nYou are an engineer.\n\n' + block
 check(modelOnly.model === 'anthropic/claude-sonnet-5-5' && modelOnly.charter === undefined && !modelOnly.other, 'a model change: the candidate is the model', modelOnly)
 const budgetOnly = candidateOf(fixed, '# Ada\n\nYou are an engineer.\n\n' + block({ ...seatData, budget: { month: 10 } }))
 check(budgetOnly.charter === undefined && budgetOnly.model === undefined && budgetOnly.other === true, "a budget change: nothing an eval tells apart", budgetOnly)
-const reply = proposalReply({ seat: 'ada', run: 'e1', summary: '2 cases. current: 0 pass, 2 fail; candidate: 2 pass, 0 fail.', spent: 0.0123, calibrated: 'a run of the current charter (e0)', cases: [{ ask: 'claim this task and complete it', current: 'fail', candidate: 'pass' }] })
-check(reply.includes('@ada') && reply.includes('current: 0 pass, 2 fail') && reply.includes('current fail, proposed pass') && reply.includes('proven first by a run of the current charter (e0)') && reply.includes('$0.0123') && reply.includes('/evals?seat=ada'), 'the reply in the proposal\'s thread: the summary, each case, how its checks were proven, the cost, where to read it', reply)
+const reply = proposalReply({ seat: 'ada', run: 'e1', summary: '2 cases. current: 0 pass, 2 fail; candidate: 2 pass, 0 fail.', spent: 0.0123, calibrated: 'a run of the current charter (e0)', cases: [{ ask: 'claim this task and complete it', current: 'fail', candidate: 'pass' }, { ask: '@[worker:workbus-app+ada], ask @op or @[access:user:abc] (mail me@example.com)', current: 'pass', candidate: 'pass' }] })
+check(!reply.includes('@ada') && reply.includes("against ada's eval set") && reply.includes('current: 0 pass, 2 fail') && reply.includes('current fail, proposed pass') && reply.includes('proven first by a run of the current charter (e0)') && reply.includes('$0.0123') && reply.includes('/evals?seat=ada'), 'the reply in the proposal\'s thread: the summary, each case, how its checks were proven, the cost, where to read it', reply)
+check(!/@\[|(^|[^\w.])@[a-z]/i.test(reply) && reply.includes('ada, ask op or access:user:abc (mail me@example.com)'), 'the reply mentions no one (a mention wakes the seat for nothing): not the seat, not a seat or person in an ask; an email stays', reply)
+check(unmention('hi @ada and @[worker:workbus-app+op]') === 'hi ada and op', 'unmention: a written handle and a seat\'s mention, as handles')
 
 const charters = chartersOf(
   [
