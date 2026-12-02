@@ -497,13 +497,30 @@ type Run = {
 
 A consumer of the board's log records what happened to the work:
 
-- a task completed, failed, or reopened;
-- a proposal applied or dropped;
-- a review sent back;
-- the principal's reactions on a seat's messages;
+- a task completed, failed, reopened, or canceled;
+- a proposal (a hire, a new doc, a change to one) applied, declined, or withdrawn, and an app's release applied or declined;
+- a review passed or sent back;
+- a person's reactions on a seat's messages, each emoji as data;
 - time to done, and cost per completed task.
 
 Outcomes join to runs by thread and task.
+
+The consumer is the `Watch` (§8.6), which already tails the whole board for the brief, so one tail and one cursor serve both. Each event makes at most one outcome, keyed by the event's cursor (`src/outcomes/outcome.ts`). Some events make none:
+
+- the app's own writes, which its wake never brings;
+- moderation;
+- a seat's holds (approvals, budget tasks, and can't-work tasks in its DM);
+- an app's capability cards.
+
+A seat has no tool to fail a task: it holds one instead, so a failure is a person's. A review is a task a reviews edge made (§4.5). It's sent back when its reviewer declines it from its hold, fails it, or cancels it.
+
+An outcome settles a few minutes after it happens (`OUTCOMES_SETTLE_MS`, 5 minutes), once the run that finished the task has ended. Then the Watch reads, from each Seat, the runs in the task's thread or recorded for the task. Its cost is the cost of those that started by the time of the outcome, each counted once. It also keeps the charter and model of the last of them, so before and after compare by charter (§8.5). Time to done is made → done, for what got done: completed, applied, or passed.
+
+Settled outcomes go to Basin as `outcomes_v1` (schema `src/outcomes/outcomes_v1.schema.json`), in the bucket `workbus-telemetry` beside `runs_v1`. A send that fails stays unsent until the next one. `POST /api/outcomes/resend` sends them again, and Basin counts each id once.
+
+`GET /api/outcomes?seat=&since=` reads them for the Ops views (§8.7). It answers the board's owner alone, with the outcomes and the same by UTC day and seat.
+
+The past is backfilled from the board's log. The Watch's first event, or the first read, starts the backfill, which reads `GET /events` from the beginning up to that cursor through the alarm and settles as it goes. A message the log still has is read as it was at that event. A deleted one makes no outcome.
 
 ### 8.4 Evals
 
