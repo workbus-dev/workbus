@@ -23,7 +23,7 @@ import { appsOf } from '../org/rules.ts'
 import { appTools } from '../harness/app-tools.ts'
 import { Approval, compile, gate, gatewayLog, meter, systemPrompt, type Hold } from '../harness/pi.ts'
 import type { Outcome, Receipt, SeatRef, SessionEvent, SubmitOptions, Tool, ToolAnswer, TranscriptMessage, Turn, Usage } from '../harness/types.ts'
-import { batches, encode, recordsOf, type TranscriptRecord } from '../transcripts/record.ts'
+import { batches, encode, recordsOf, timeOf, type TranscriptRecord } from '../transcripts/record.ts'
 import { isBoardTool, replayAnswer } from '../evals/model.ts'
 import type { K2Record, Produced } from '../transcripts/k2.ts'
 
@@ -578,11 +578,14 @@ function transcript(entry: any): TranscriptMessage[] {
     const key = id + '.' + index
     const parts: any[] = Array.isArray(message?.content) ? message.content : typeof message?.content === 'string' ? [{ type: 'text', text: message.content }] : []
     const text = parts.filter((p) => p?.type === 'text').map((p) => p.text).join('')
-    if (message?.role === 'user') out.push({ id: key, role: 'user', text })
+    // When it happened, as Pi says: a user message and a tool's answer when made; what the model said and called when its response ended.
+    const at = message?.role === 'assistant' ? timeOf(message.timestamp, message.durationMs) : timeOf(message?.timestamp)
+    const when = at ? { at } : {}
+    if (message?.role === 'user') out.push({ id: key, role: 'user', text, ...when })
     else if (message?.role === 'assistant') {
-      if (text) out.push({ id: key, role: 'assistant', text })
-      for (const call of parts.filter((p) => p?.type === 'toolCall')) out.push({ id: key + '.' + call.id, role: 'tool', text: JSON.stringify(call.arguments ?? {}), tool: { name: call.name, call: call.id } })
-    } else if (message?.role === 'toolResult') out.push({ id: key, role: 'tool', text, tool: { name: message.toolName, call: message.toolCallId, ok: message.isError !== true } })
+      if (text) out.push({ id: key, role: 'assistant', text, ...when })
+      for (const call of parts.filter((p) => p?.type === 'toolCall')) out.push({ id: key + '.' + call.id, role: 'tool', text: JSON.stringify(call.arguments ?? {}), tool: { name: call.name, call: call.id }, ...when })
+    } else if (message?.role === 'toolResult') out.push({ id: key, role: 'tool', text, tool: { name: message.toolName, call: message.toolCallId, ok: message.isError !== true }, ...when })
   }
   return out
 }

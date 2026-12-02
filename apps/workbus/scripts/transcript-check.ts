@@ -3,7 +3,7 @@
 // both ways (bytes to produce, standard base64 from consume); batches under K2's request size; each
 // record once, in order, whatever K2 delivers twice; and the subscription's HTTP calls.
 //   node scripts/transcript-check.ts
-import { CUT, batches, decode, encode, inOrder, recordsOf, type Message } from '../src/transcripts/record.ts'
+import { CUT, batches, decode, encode, inOrder, recordsOf, timeOf, type Message } from '../src/transcripts/record.ts'
 import { WORKER, httpConsumer } from '../src/transcripts/k2.ts'
 
 let failures = 0
@@ -30,6 +30,13 @@ check(recordsOf({ session: 's', seat: 'ada', thread: '40', operation: '58', next
 check(recordsOf({ session: 's', seat: 'ada', thread: '40', operation: '58', next: 18, at: records[0]!.at, messages: [messages[0]!] })[0]!.kind === 'user', 'the prompt unchanged: not again')
 const long = recordsOf({ session: 's', seat: 'ada', thread: '40', operation: '59', next: 1, at: records[0]!.at, messages: [{ id: 'x', role: 'tool', text: 'y'.repeat(50_000), tool: { name: 'read', call: 'c9', ok: true } }] })[0]!
 check(long.text.length === CUT.tool_result && long.cut === 50_000, "a long tool answer is cut, saying how long it was", { length: long.text.length, cut: long.cut })
+
+// Each record at its own time (phase 5's run: every record of a run read the time it was recorded, so /runs showed one time for every step).
+const timed: Message[] = messages.map((message, index) => ({ ...message, at: new Date(Date.parse('2026-12-02T07:59:50.000Z') + index * 1000).toISOString() }))
+const timedRecords = recordsOf({ session: 'ada:40', seat: 'ada', thread: '40', operation: '61', next: 1, at: '2026-12-02T08:00:00.000Z', prompt: 'You are Ada (@ada)…', messages: [...timed.slice(0, 2), { id: 'e1.9', role: 'assistant', text: 'no time' }], end })
+check(timedRecords.map((r) => r.at).join() === ['2026-12-02T07:59:50.000Z', '2026-12-02T07:59:50.000Z', '2026-12-02T07:59:51.000Z', '2026-12-02T08:00:00.000Z', '2026-12-02T08:00:00.000Z'].join(), "each record at its message's time: the prompt at the first message's, one with no time and the end at the operation's end", timedRecords.map((r) => r.at))
+const ms = Date.parse('2026-12-02T05:13:47.000Z')
+check(timeOf(ms) === '2026-12-02T05:13:47.000Z' && timeOf(ms, 4000) === '2026-12-02T05:13:51.000Z' && timeOf(undefined) === undefined && timeOf(0) === undefined && timeOf(String(ms)) === undefined && timeOf(ms, -5) === '2026-12-02T05:13:47.000Z', "a harness's time: Unix ms as ISO, plus a duration (a response's end); nothing for what isn't one")
 
 const encoded = records.map(encode)
 check(encoded[0]!.headers.session === 'ada:40' && encoded[0]!.headers.run === 'ada:57' && encoded[0]!.headers.kind === 'prompt', 'headers: session, run, kind')
