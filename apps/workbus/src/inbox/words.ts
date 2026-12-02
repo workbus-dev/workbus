@@ -1,5 +1,5 @@
 // What an inbox item IS, in plain words (design/workbus.md §6.1): an approval for a command, a hire
-// to apply, a change to the org, a budget hold, a decision, a reply. With who it's from and the
+// to apply, a change to the org, a budget hold, an app's ask for access (§7.2), a decision, a reply. With who it's from and the
 // request it belongs to (org.request), so an item says what it asks before it's opened.
 import type { InboxItem } from './items.ts'
 import { describe, type Preview } from '@/task/proposal'
@@ -21,6 +21,8 @@ export function wordsOf(one: InboxItem, name: (actor: string) => string, seatNam
         const ask = askOf(reason.reason)
         return { what: ask ? 'An approval for a command: ' + (seatName(ask.handle) ?? '@' + ask.handle) + ' wants to run ' + ask.tool : 'An approval: ' + reason.reason, who, request }
       }
+      // The Powerbox's card (apps/host.ts): its reason is the want in plain words, "Lets the app hello …".
+      if (reason.hold === 'capability') return { what: 'App access: ' + (reason.reason || firstLine(task?.text ?? '')), who, request }
       if (reason.hold === 'budget') return { what: 'A budget hold: ' + firstLine(task?.text ?? reason.reason), who, request }
       if (reason.hold === 'decision') return { what: 'A decision for you: ' + (reason.reason || firstLine(task?.text ?? '')), who, request }
       if (reason.hold === 'review') return { what: 'A review for you: ' + (reason.reason || firstLine(task?.text ?? '')), who, request }

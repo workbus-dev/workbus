@@ -23,6 +23,8 @@ function arrange(channels: Channel[]) {
   const teams = new Map<string, Channel[]>()
   for (const channel of channels) {
     const [first, ...rest] = channel.path.split('/')
+    // An app's private channel (dm/app-<name>) holds its Powerbox cards, which reach the inbox and /apps: it isn't a conversation.
+    if (first === 'dm' && rest[0]?.startsWith('app-')) continue
     if (first === 'dm') dms.push(channel)
     else if (rest.length === 0) loose.push(channel)
     else teams.set(first!, [...(teams.get(first!) ?? []), channel])
@@ -78,7 +80,7 @@ export function Sidebar({ inboxCount }: { inboxCount?: number }) {
       </li>
     )
   }
-  const place = (to: '/' | '/my-work' | '/docs' | '/tasks' | '/settings' | '/org', label: string, Icon: LucideIcon, count?: number) => (
+  const place = (to: '/' | '/my-work' | '/docs' | '/tasks' | '/settings' | '/org' | '/apps', label: string, Icon: LucideIcon, count?: number) => (
     <SidebarItem asChild icon={Icon} active={to === '/' ? at('/') : pathname.startsWith(to)} {...(count ? { count } : {})}>
       <Link to={to}>{label}</Link>
     </SidebarItem>
@@ -158,7 +160,7 @@ export function Sidebar({ inboxCount }: { inboxCount?: number }) {
           <DocsTree />
         </div>
         {place('/tasks', 'Tasks', SquareCheck)}
-        {inert('Apps', LayoutGrid)}
+        {place('/apps', 'Apps', LayoutGrid)}
         {inert('Ops', Activity)}
       </div>
       <div className="border-t border-line px-2.5 py-2">{place('/settings', 'Settings', Settings)}</div>

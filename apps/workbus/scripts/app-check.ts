@@ -34,28 +34,29 @@ check(manifestProblem('tally', { ai: APP_MODELS[0] }, holds) === null, 'or names
 for (const host of ['https://api.stripe.com', 'api.stripe.com:8443', '*.stripe.com', 'api.stripe.com/v1', 'localhost', 'box.internal', '127.0.0.1', '10.0.0.5', 'metadata.google.internal'])
   check(manifestProblem('tally', { egress: [host] }, holds) !== null, 'its egress refuses ' + host, manifestProblem('tally', { egress: [host] }, holds))
 const wants = wantsOf(good)
-check(canonical(wants) === canonical({ board: { 'eng/': ['read'], 'ops/': ['read', 'post'] }, schedule: true, ai: 'anthropic/claude-haiku-5-5', egress: ['api.stripe.com', 'example.com'] }), 'wants: ai true is the default model, hosts lowercased and sorted', wants)
+check(canonical(wants) === canonical({ board: { 'eng/': ['read'], 'ops/': ['read', 'post'] }, schedule: true, ai: { model: 'anthropic/claude-haiku-5-5', month: 1 }, egress: ['api.stripe.com', 'example.com'] }), 'wants: ai true is the default model and a $1 budget, hosts lowercased and sorted', wants)
 check(canonical(wantsOf({ board: { 'eng/': ['edit'] } }).board) === canonical({ 'eng/': ['read', 'edit'] }), 'wants: edit implies read, as the board reads it')
 
 // -- the doc --------------------------------------------------------------------------------------
 const doc = (blocks: { schema: string; version: number; data: unknown }[], slug = 'tally') => ({ id: '40', slug, title: 'Tally', revision: 41, blocks })
 const ok = checkApp(doc([{ schema: 'app', version: 1, data: good }]), holds)
 check(ok.why === null && ok.manifest?.className === 'App' && ok.manifest.title === 'Tally' && ok.manifest.revision === 41, 'a spec doc with a manifest applies, its class App by default', ok)
-check(/no json#app@1 block/.test(checkApp(doc([]), holds).why ?? ''), 'a spec doc without a manifest does not apply')
+check(/no json#app@2 \(or @1\) block/.test(checkApp(doc([]), holds).why ?? ''), 'a spec doc without a manifest does not apply')
 check(/2 json#app blocks/.test(checkApp(doc([{ schema: 'app', version: 1, data: {} }, { schema: 'app', version: 1, data: {} }]), holds).why ?? ''), 'nor one with two')
 check(/more than the app holds/.test(checkApp(doc([{ schema: 'app', version: 1, data: { board: { 'sales/': ['read'] } } }]), holds).why ?? ''), 'nor one that wants what the app Worker does not hold')
 
 // -- grants within wants, and what the app gets -----------------------------------------------------
 const within = (grants: Grants) => grantsProblem(grants, wants)
 check(within({}) === null, 'granting nothing is within any wants')
-check(within({ board: { 'ops/': ['post'] }, ai: 'anthropic/claude-haiku-5-5', egress: ['Example.com'] }) === null, 'some of what is wanted', within({ board: { 'ops/': ['post'] }, ai: 'anthropic/claude-haiku-5-5', egress: ['Example.com'] }))
+check(within({ board: { 'ops/': ['post'] }, ai: { model: 'anthropic/claude-haiku-5-5', month: 0.5 }, egress: ['Example.com'] }) === null, 'some of what is wanted', within({ board: { 'ops/': ['post'] }, ai: { model: 'anthropic/claude-haiku-5-5', month: 0.5 }, egress: ['Example.com'] }))
 check(/nothing at eng\/x/.test(within({ board: { 'eng/x': ['read'] } }) ?? ''), 'a grant at a pattern the manifest does not name is refused (a pattern is granted as asked)')
 check(/post at eng\//.test(within({ board: { 'eng/': ['post'] } }) ?? ''), 'more at a pattern than it asks for is refused')
 check(/react at ops\//.test(within({ board: { 'ops/': ['react'] } }) ?? '') , 'react implies read, but read does not give react')
 check(/schedule/.test(grantsProblem({ schedule: true }, wantsOf({})) ?? ''), 'schedule only if asked for')
-check(/doesn't ask for ai/.test(grantsProblem({ ai: 'anthropic/claude-haiku-5-5' }, wantsOf({})) ?? ''), 'ai only if asked for')
+check(/doesn't ask for ai/.test(grantsProblem({ ai: { model: 'anthropic/claude-haiku-5-5', month: 1 } }, wantsOf({})) ?? ''), 'ai only if asked for')
+check(/more than the manifest asks for/.test(grantsProblem({ ai: { model: 'anthropic/claude-haiku-5-5', month: 2 } }, wants) ?? ''), 'and a budget no higher than it asks for')
 check(/no egress to evil.example/.test(within({ egress: ['evil.example'] }) ?? ''), 'egress only to the hosts asked for')
-const all: Grants = { board: { 'eng/': ['read'], 'ops/': ['read', 'post'] }, schedule: true, ai: 'anthropic/claude-haiku-5-5', egress: ['api.stripe.com', 'example.com'] }
+const all: Grants = { board: { 'eng/': ['read'], 'ops/': ['read', 'post'] }, schedule: true, ai: { model: 'anthropic/claude-haiku-5-5', month: 1 }, egress: ['api.stripe.com', 'example.com'] }
 check(canonical(effective(all, wants)) === canonical(all), 'the app gets what is granted and wanted')
 const less = wantsOf({ board: { 'ops/': ['read'] }, egress: ['example.com'] })
 check(canonical(effective(all, less)) === canonical({ board: { 'ops/': ['read'] }, egress: ['example.com'] }), 'a manifest that asks for less takes the rest away', effective(all, less))

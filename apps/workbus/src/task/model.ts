@@ -31,6 +31,7 @@ export const HOLD_LABEL: Record<string, string> = {
   review: 'Review',
   budget: 'Budget',
   edited: 'Edited by someone else',
+  capability: 'App access',
 }
 
 export type Task = Message & { task: TaskFacet }

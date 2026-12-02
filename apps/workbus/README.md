@@ -101,27 +101,39 @@ rules.
 
 ## Apps
 
-An app (design/workbus.md §7) is a spec doc `apps/<name>` whose `json#app@1` block is its manifest,
-and an `AppHost` Durable Object (`src/apps/host.ts`) that keeps its versions, head, and grants and
-runs head's class as a Facet of a Dynamic Worker; the Facet's SQLite is the app's data. Its env is
-built from its grants alone: `BOARD` (`src/apps/board.ts`, as `worker:workbus-app+app-<name>`,
-narrowed), `AI` (`src/apps/ai.ts`, Haiku through the gateway) if granted, and its network through the
-egress in mode `app`, to the granted hosts only (none at all when none are granted). The board's
-owner manages apps through the app Worker (the Powerbox and the builder will replace this):
+An app (design/workbus.md §7) is a spec doc `apps/<name>` whose `json#app@2` (or `@1`) block is its
+manifest, and an `AppHost` Durable Object (`src/apps/host.ts`) that keeps its versions, head, and
+wants, and runs head's class as a Facet of a Dynamic Worker; the Facet's SQLite is the app's data.
+
+Its grants come from the Powerbox (`src/apps/powerbox.ts`). Each want in the manifest (each board
+pattern with its permissions, `schedule`, `ai` with its monthly budget, each `egress` host) is a
+card: a task held for the principal (kind `capability`) in `dm/app-<name>`, the app's private
+channel, which only owners can read, so only an owner can answer one. It shows in the inbox as
+"App access: Lets the app … ". Approve, and the app has it from its next request. Decline, and it
+isn't asked again until the manifest changes that want. `/apps` lists each app with its head, its
+wants and their cards, and its AI spend this month. It has Revoke on each grant, and Ask again for a
+declined or revoked want. Its env comes from the approved wants alone:
+- `BOARD` (`src/apps/board.ts`), as `worker:workbus-app+app-<name>`, narrowed.
+- `AI` (`src/apps/ai.ts`): Haiku through the gateway, refused once the month's spend reaches its budget.
+- Its network: the egress in mode `app`, to the approved hosts.
 
 ```bash
-GET  /api/apps[/<name>]                              # the spec docs, checked, and each AppHost's status
+GET  /api/apps[/<name>]                              # the spec docs, checked, each AppHost's status, wants, and AI spend
 POST /api/apps/<name>/versions {mainModule, modules, className?}   # install a version: its hash
 PUT  /api/apps/<name>/head {hash}                    # move head: the app restarts on that code, its data kept
-PUT  /api/apps/<name>/grants {board?, schedule?, ai?, egress?}     # within what the manifest wants
+POST /api/apps/<name>/revoke {want}                  # take a grant back (by its key: board:eng/, ai, egress:<host>, schedule)
+POST /api/apps/<name>/ask {want}                     # ask again for a declined or revoked want, on a new card
 ANY  /apps/<name>/api/<path>                         # the app's own HTTP, as /<path>: sandboxed (CSP sandbox, no cookies), no cross-site writes
-node scripts/app-check.ts                            # the manifest, grants, and the egress's app mode, in node
+node scripts/app-check.ts                            # the manifest, the egress's app mode, and serving, in node
+node scripts/powerbox-check.ts                       # the cards a manifest makes and closes, answers, revokes, the words, the AI's price
 TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/app-live-check.mjs http://localhost:8831 http://127.0.0.1:8832 [ai]
+TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/powerbox-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # three Haiku calls
 ```
 
-`app-live-check` needs `.dev.vars` here with `WORKBUS_DEV_TOKEN` (an owner's token, which vite dev
-reads with in place of Access) and the bus set up with `org-setup.ts` (which registers `json#app@1`
-and gives the app Worker `apps/`); `ai` makes one Haiku call.
+The live checks need `.dev.vars` here with `WORKBUS_DEV_TOKEN` (an owner's token, which vite dev
+reads with in place of Access), and the bus set up with `org-setup.ts`. That registers `json#app@1`
+and `@2`, and gives the app Worker `apps/`. The browser suite's `apps` area answers cards in the
+inbox and on `/apps`.
 
 ## Deploy
 

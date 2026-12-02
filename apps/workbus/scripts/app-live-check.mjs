@@ -107,9 +107,20 @@ const made = await board('POST', '/docs', { channel: 'apps', slug: name, body: b
 const docId = String(made.doc?.id ?? made.message?.id ?? made.id)
 check(Boolean(docId), 'the spec doc apps/' + name + ' is made', made.doc ?? made)
 const seen = await api('GET', '/api/apps/' + name)
-check(seen.status === 200 && seen.json.problem === null && seen.json.manifest?.wants?.ai === 'anthropic/claude-haiku-5-5', 'the app reads its manifest: wants, the model, no problem', seen.json)
+check(seen.status === 200 && seen.json.problem === null && seen.json.manifest?.wants?.ai?.model === 'anthropic/claude-haiku-5-5', 'the app reads its manifest: wants, the model, no problem', seen.json)
 
-// -- install, head, and the owner's grants ------------------------------------------------------------
+/** The Powerbox's card for a want, approved by the owner (scripts/powerbox-live-check.mjs checks the cards themselves); answers when the AppHost has it. */
+async function approve(key) {
+  const card = await until(async () => (await api('GET', '/api/apps/' + name)).json?.wants?.find((want) => want.key === key)?.card)
+  const answered = await board('POST', '/tasks/' + card + '/unblock', { decision: 'approved' })
+  if (answered.task?.task?.answer?.decision !== 'approved') throw new Error('the card for ' + key + ' was not approved: ' + JSON.stringify(answered))
+  return until(async () => {
+    const st = (await api('GET', '/api/apps/' + name)).json
+    return st?.wants?.find((want) => want.key === key)?.state === 'granted' ? st : null
+  })
+}
+
+// -- install, head, and the cards approved ------------------------------------------------------------
 const v1 = await api('POST', '/api/apps/' + name + '/versions', code('v1'))
 check(v1.status === 200 && /^[0-9a-f]{64}$/.test(v1.json.hash) && v1.json.created === true, 'a version installs, by content hash', v1.json)
 const again = await api('POST', '/api/apps/' + name + '/versions', code('v1'))
@@ -121,14 +132,11 @@ const noHeadRaw = await fetch(app + base + '/count')
 check(noHeadRaw.status === 404 && sandboxed(noHeadRaw.headers), "the AppHost's own 404 is sandboxed too", [...noHeadRaw.headers])
 const head1 = await api('PUT', '/api/apps/' + name + '/head', { hash: v1.json.hash })
 check(head1.status === 200 && head1.json.head === v1.json.hash, 'head moves to it', head1.json)
-const beyond = await api('PUT', '/api/apps/' + name + '/grants', { board: { 'eng/': ['read', 'post', 'edit'] } })
-check(beyond.status === 409 && /more than the manifest asks for/.test(beyond.json.error), 'a grant beyond the manifest is refused', beyond.json)
-const unasked = await api('PUT', '/api/apps/' + name + '/grants', { egress: ['example.net'] })
-check(unasked.status === 409 && /no egress to example.net/.test(unasked.json.error), 'and a host it does not ask for', unasked.json)
-const granted = await api('PUT', '/api/apps/' + name + '/grants', { board: { 'eng/': ['read', 'post'] }, egress: ['example.com'] })
-check(granted.status === 200 && granted.json.effective.egress?.[0] === 'example.com' && !granted.json.effective.ai, 'the owner grants the board in eng/ and example.com, not ops/, example.org, or AI', granted.json)
-const memberGrant = await api('PUT', '/api/apps/' + name + '/grants', { egress: ['example.com', 'example.org'] }, { 'x-dev-token': member })
-check(memberGrant.status === 403, 'a member may not grant', memberGrant.json)
+const noRoute = await api('PUT', '/api/apps/' + name + '/grants', { board: { 'eng/': ['read', 'post', 'edit'] } })
+check(noRoute.status === 404, 'there is no grants route: only the Powerbox’s cards grant', noRoute.status)
+await approve('board:eng/')
+const granted = await approve('egress:example.com')
+check(JSON.stringify(granted?.effective) === JSON.stringify({ board: { 'eng/': ['read', 'post'] }, egress: ['example.com'] }), 'the owner approves the cards for eng/ and example.com, not ops/, example.org, or AI', granted?.effective)
 
 // -- the app, as itself ------------------------------------------------------------------------------
 const first = await api('GET', base + '/count')
@@ -175,8 +183,8 @@ const before = (await api('GET', base + '/count')).json?.count
 for (const [what, headers] of [['Sec-Fetch-Site: cross-site', { 'sec-fetch-site': 'cross-site' }], ['Sec-Fetch-Site: same-site', { 'sec-fetch-site': 'same-site' }], ['an Origin of another site', { origin: 'https://evil.example' }]]) {
   const post = await api('POST', base + '/count', {}, headers)
   check(post.status === 403, 'a POST to the app with ' + what + ' is refused', post.json)
-  const grant = await api('PUT', '/api/apps/' + name + '/grants', { egress: ['example.com', 'example.org'] }, headers)
-  check(grant.status === 403, 'and a PUT to its grants', grant.json)
+  const revoke = await api('POST', '/api/apps/' + name + '/revoke', { want: 'egress:example.com' }, headers)
+  check(revoke.status === 403, 'and a revoke', revoke.json)
 }
 const headMove = await api('PUT', '/api/apps/' + name + '/head', { hash: v1.json.hash }, { origin: 'https://evil.example' })
 const install = await api('POST', '/api/apps/' + name + '/versions', code('evil'), { 'sec-fetch-site': 'cross-site' })
@@ -222,9 +230,9 @@ const fourth = await api('GET', base + '/count')
 check(back.status === 200 && fourth.json?.version === 'v1' && fourth.json.count === third.json.count + 1, 'and back again', fourth.json)
 
 // -- a grant change reloads the env -------------------------------------------------------------------
-const wider = await api('PUT', '/api/apps/' + name + '/grants', { board: { 'eng/': ['read', 'post'], 'ops/': ['read'] }, egress: ['example.com'] })
+const wider = await approve('board:ops/')
 const nowRead = await api('GET', base + '/message?id=' + shut.message.id)
-check(wider.status === 200 && nowRead.json?.ok === true, 'granted ops/ read, the running app reads it on its next request', nowRead.json)
+check(Boolean(wider) && nowRead.json?.ok === true, 'granted ops/ read, the running app reads it on its next request', nowRead.json)
 const fifth = await api('GET', base + '/count')
 check(fifth.json?.count === fourth.json.count + 1, 'and its data is still there', fifth.json)
 
@@ -247,9 +255,9 @@ const narrowed = await api('GET', base + '/message?id=' + shut.message.id)
 check(narrowed.json?.ok === false, 'a manifest that asks for less takes the rest away: ops/ is gone', narrowed.json)
 
 if (extra.split(',').includes('ai')) {
-  const withAI = await api('PUT', '/api/apps/' + name + '/grants', { board: { 'eng/': ['read', 'post'] }, ai: 'anthropic/claude-haiku-5-5' })
+  const withAI = await approve('ai')
   const keys = await api('GET', base + '/env')
-  check(withAI.status === 200 && keys.json?.keys.includes('AI'), 'granted AI, it has AI', keys.json)
+  check(Boolean(withAI) && keys.json?.keys.includes('AI'), 'its AI card approved, it has AI', keys.json)
   const pong = await api('GET', base + '/ai')
   check(pong.json?.ai === true && /pong/i.test(pong.json.answer?.text ?? ''), 'and calls Haiku through the gateway', pong.json)
 }

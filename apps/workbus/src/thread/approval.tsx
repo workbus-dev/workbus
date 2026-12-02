@@ -1,5 +1,6 @@
-// A task held for an approval (design/workbus.md §6.2), as the system's ApprovalCard at the top of
-// its thread: who wants to run what, Approve (⌘↵) and Decline. Either answer gives the task back to
+// A task held for an approval (design/workbus.md §6.2), or an app's ask for access (a Powerbox card,
+// §7.2), as the system's ApprovalCard at the top of its thread: who wants to run what, or what the
+// app could do with the want, Approve (⌘↵) and Decline. Either answer gives the task back to
 // the seat that held it, with the decision on the task (design/cross-principal-tasks.md), which wakes
 // its parked session. In the inbox, ⌘↵ is the inbox's own (its selected item), so here it's off there.
 import { useLocation } from '@tanstack/react-router'
@@ -52,9 +53,21 @@ export function Approval({ root }: { root: Message }) {
   const answer = useAnswer()
   const name = useActorNames()
   const hold = isTask(root) ? holdOf(root) : null
-  const held = !!hold && hold.kind === 'approval'
+  const held = !!hold && (hold.kind === 'approval' || hold.kind === 'capability')
   useHotkey('Mod+Enter', () => answer(root, 'approved'), { enabled: held && pathname !== '/', meta: { name: 'Approve', group: 'Thread' } })
   if (!held) return null
+  if (hold.kind === 'capability')
+    return (
+      <div data-testid="approval" data-kind="capability" data-task={root.id} className="px-6 pb-3">
+        <ApprovalCard
+          eyebrow={holdLabel(hold.kind)}
+          title={hold.reason}
+          reason="Approving gives the app this from its next request; declining keeps it from it, and it isn't asked again until its manifest changes this want. A grant can be revoked at /apps."
+          onApprove={() => answer(root, 'approved')}
+          onDecline={() => answer(root, 'declined')}
+        />
+      </div>
+    )
   const ask = askOf(hold.reason)
   const seat = seats.find((one) => (ask ? one.handle === ask.handle : one.holds.some((h) => h.task === root.id)))
   const who = seat?.name ?? (ask ? '@' + ask.handle : 'A seat')

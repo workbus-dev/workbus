@@ -58,7 +58,7 @@ export default {
     const served = /^\/apps\/([a-z][a-z0-9-]{0,27})\/api(\/.*)?$/.exec(new URL(request.url).pathname)
     if (served) return serveApp(env, request, served[1]!, served[2] ?? '/')
     // Apps: their versions, head, and grants (the owner sets grants here until the Powerbox, step 2).
-    const apps = /^\/api\/apps(?:\/([a-z][a-z0-9-]{0,27})(?:\/(versions|head|grants))?)?$/.exec(new URL(request.url).pathname)
+    const apps = /^\/api\/apps(?:\/([a-z][a-z0-9-]{0,27})(?:\/(versions|head|revoke|ask))?)?$/.exec(new URL(request.url).pathname)
     if (apps) return appsApi(env, request, apps[1], apps[2])
     const seat = /^\/api\/seats\/([a-z][a-z0-9-]{0,31})$/.exec(new URL(request.url).pathname)?.[1]
     if (seat && request.method === 'GET') return seatStatus(env, seat, new URL(request.url).searchParams.get('file'))
@@ -96,17 +96,20 @@ type HostStub = {
   status(name: string): Promise<AppStatus>
   install(name: string, code: AppCode): Promise<{ hash: string; created: boolean }>
   setHead(name: string, hash: string): Promise<{ head: string; previous: string | null }>
-  setGrants(name: string, grants: Grants): Promise<{ grants: Grants; effective: Grants }>
+  revoke(name: string, key: string): Promise<{ revoked: boolean; effective: Grants }>
+  askAgain(name: string, key: string): Promise<{ opened: string[] }>
 }
 
 /**
- * The owner's API for apps (until the builder, step 5, and the Powerbox, step 2):
+ * The owner's API for apps (versions and head until the builder, step 5; grants are the Powerbox's cards):
  *   GET  /api/apps                  every spec doc in apps/, checked, with its AppHost's status
  *   GET  /api/apps/<name>           one
  *   POST /api/apps/<name>/versions  { mainModule, modules, className? }: installs a version (by hash)
  *   PUT  /api/apps/<name>/head      { hash }: moves head, which restarts the app on that code
- *   PUT  /api/apps/<name>/grants    { board?, schedule?, ai?, egress? }: within the manifest's wants
- * Each reads the spec doc first, so the AppHost has its manifest as the board has it now.
+ *   POST /api/apps/<name>/revoke    { want }: a grant taken back (the /apps page's Revoke), by its key
+ *   POST /api/apps/<name>/ask       { want }: a declined or revoked want asked again, on a new card
+ * Each reads the spec doc first, so the AppHost has its manifest (and its cards) as the board has it now.
+ * There's no route that grants: only an approved card does (design/workbus.md §7.2).
  */
 async function appsApi(env: Env, request: Request, name: string | undefined, what: string | undefined): Promise<Response> {
   if (crossSite(request)) return Response.json(CROSS_SITE, { status: 403 })
@@ -128,7 +131,8 @@ async function appsApi(env: Env, request: Request, name: string | undefined, wha
   try {
     if (what === 'versions' && request.method === 'POST') return Response.json(await host.install(name, { mainModule: input.mainModule, modules: input.modules, className: input.className ?? check.manifest!.className } as AppCode))
     if (what === 'head' && request.method === 'PUT') return Response.json(await host.setHead(name, String(input.hash)))
-    if (what === 'grants' && request.method === 'PUT') return Response.json(await host.setGrants(name, input as Grants))
+    if (what === 'revoke' && request.method === 'POST') return Response.json(await host.revoke(name, String(input.want)))
+    if (what === 'ask' && request.method === 'POST') return Response.json(await host.askAgain(name, String(input.want)))
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     const code = /^([a-z_]+):/.exec(message)?.[1]
