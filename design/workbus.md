@@ -551,6 +551,40 @@ AI Gateway's evals are deprecated, so evals are ours:
 - An eval runs a candidate (a charter revision, a model, a skill) against that set on a scratch board, never the org's.
 - Grading is deterministic where a check can be, and done by a judge seat where it can't. A check counts only if it fails on a seeded regression, which is OpenRig's rule.
 
+The `Evals` object (`src/evals/`, one for the org) keeps each seat's set and runs it.
+
+**Cases.** Each case is captured from one run: its transcript from the store #73 fills, and its thread as it was, read as the seat, keeping the messages from before the run began. A case keeps:
+
+- the wake-up, as the seat got it;
+- each tool call with its recorded answer;
+- its checks.
+
+The set is built from what went well: tasks the seat completed that were never reopened, and its messages a person reacted `+1` to. In each case the run that did it is the last one that started before. The owner can add one of the seat's runs, drop a case, or add a check.
+
+**Checks** are deterministic:
+
+- the task completed;
+- a reply in its thread;
+- a tool used, or not used;
+- the reply or result contains some text.
+
+A judge seat comes in a later step.
+
+**A variant** is one case under one charter and model, run on the scratch board `evals` on the same bus, never the org's:
+
+- the thread is seeded there by the app, each message saying who wrote it;
+- the root is a task for the seat when it was one;
+- the recorded wake-up is sent with its IDs remapped to the scratch thread's;
+- it runs in a Session of its own, `evals~<run>~<n>:<thread>`, never the seat's;
+- board tools act on the scratch board, and every other tool answers as the recorded run's did;
+- nothing asks for approval, nothing reaches the seat's Seat, and nothing is recorded to its runs or transcripts.
+
+**The seeded-regression rule.** `calibrate` runs a seeded regression against the set: a broken charter the owner gives, or one that does nothing. Each check it fails is trusted from then on. A case passes when all its trusted checks pass, and is unproven while none is trusted. So a check that can't fail never passes a candidate.
+
+**A comparison** runs the seat as it is against a candidate charter or model, one variant per alarm, and stops at its spend cap. Its summary (pass, fail, unproven, and cost per variant) is what a proposal of the weekly loop carries.
+
+A seeded regression appended at the end of a charter can be outweighed by what a task asks. Seed it at the top, as the seat's first rule.
+
 ### 8.5 The improvement loop
 
 - Each week, `@op` or an `@ops` seat reads outcomes and runs with Basin SQL and finds where seats struggle. It proposes changes (to a charter, a skill, a route, a model, a budget, or the org) along with the queries and numbers that show the problem.

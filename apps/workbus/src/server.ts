@@ -33,6 +33,7 @@ export { Egress } from './egress/egress.ts'
 export { Watch } from './seats/watch.ts'
 export { AppHost } from './apps/host.ts'
 export { Transcripts } from './transcripts/store.ts'
+export { Evals } from './evals/runner.ts'
 export { AppBoard } from './apps/board.ts'
 export { AppAI } from './apps/ai.ts'
 export { CodeBoard } from './harness/code-board.ts'
@@ -80,6 +81,9 @@ export default {
     if (new URL(request.url).pathname === '/api/briefs' && request.method === 'GET') return briefPreview(env, request)
     // Outcomes (outcomes/, seats/watch.ts): what happened to the work, for the Ops views; the board's owner alone.
     if (new URL(request.url).pathname === '/api/outcomes' && request.method === 'GET') return readOutcomes(env, request)
+    // Evals (evals/, §8.4): a seat's eval set and its runs on the scratch board; the board's owner alone.
+    const evalPath = /^\/api\/evals\/([a-z][a-z0-9-]{0,31})(\/.*)?$/.exec(new URL(request.url).pathname)
+    if (evalPath) return evalsApi(env, request, evalPath[1]!, evalPath[2] ?? '')
     // The Ops views (ops/model.ts): runs, spend, and outcomes per seat over time, failures and lapses, apps' AI spend.
     if (new URL(request.url).pathname === '/api/ops' && request.method === 'GET') return readOps(env, request)
     if (new URL(request.url).pathname === '/api/outcomes/resend' && request.method === 'POST') return resendOutcomes(env, request)
@@ -345,6 +349,69 @@ async function readOps(env: Env, request: Request): Promise<Response> {
     ),
   ])
   return Response.json(opsOf({ since, now, seats, runs, outcomes, lapses, failedRuns, apps }))
+}
+
+type EvalsStub = {
+  list(seat: string): Promise<unknown>
+  build(seat: string, options: { since?: number; max?: number }): Promise<unknown>
+  add(seat: string, run: string): Promise<{ case?: unknown; why?: string }>
+  drop(seat: string, id: string): Promise<boolean>
+  addCheck(seat: string, id: string, check: Record<string, unknown>): Promise<unknown>
+  start(seat: string, kind: 'calibrate' | 'compare', candidate: { charter?: string; model?: string }, cap?: number): Promise<unknown>
+  result(seat: string, id: string): Promise<unknown>
+}
+
+/**
+ * Evals (evals/, design/workbus.md §8.4), the board's owner alone:
+ *   GET  /api/evals/<seat>                         its eval set (cases, checks, which are trusted) and its runs
+ *   POST /api/evals/<seat>/cases/build { max?, since? }   the set from what went well (completed and never reopened; +1'd)
+ *   POST /api/evals/<seat>/cases { run }           one of its runs added as a case
+ *   POST /api/evals/<seat>/cases/<id>/drop          a case dropped
+ *   POST /api/evals/<seat>/cases/<id>/checks { kind, tool?, text? }   a check added (counts once a seeded regression fails it)
+ *   POST /api/evals/<seat>/calibrate { charter?, cap? }   a seeded regression: each check it fails is trusted
+ *   POST /api/evals/<seat>/run { charter?, model?, cap? }   the seat as it is against a candidate
+ *   GET  /api/evals/<seat>/runs/<id>                a run's result: each case's variants and checks, and its summary
+ */
+async function evalsApi(env: Env, request: Request, seat: string, rest: string): Promise<Response> {
+  if (crossSite(request)) return Response.json(CROSS_SITE, { status: 403 })
+  if ((await roleOf(env, request)) !== 'owner') return Response.json({ error: "only the board's owner runs evals" }, { status: 403 })
+  const evals = env.EVALS.getByName('bus') as unknown as EvalsStub
+  const body = request.method === 'POST' ? ((await request.json().catch(() => ({}))) as Record<string, unknown>) : {}
+  const text = (value: unknown, most: number) => (typeof value === 'string' && value.trim() && value.length <= most ? value : undefined)
+  const cap = body.cap === undefined ? undefined : Number(body.cap)
+  if (cap !== undefined && !(cap > 0 && cap <= 5)) return Response.json({ error: 'cap is USD, over 0 and at most 5' }, { status: 400 })
+  if (request.method === 'GET' && rest === '') return Response.json(await evals.list(seat))
+  const runId = /^\/runs\/([a-z0-9]{1,40})$/.exec(rest)?.[1]
+  if (request.method === 'GET' && runId) {
+    const result = await evals.result(seat, runId)
+    return result ? Response.json(result) : Response.json({ error: 'no run ' + runId }, { status: 404 })
+  }
+  if (request.method !== 'POST') return Response.json({ error: 'no such route' }, { status: 404 })
+  if (rest === '/cases/build') return Response.json(await evals.build(seat, { ...(typeof body.since === 'string' && Number.isFinite(Date.parse(body.since)) ? { since: Date.parse(body.since) } : {}), ...(Number.isInteger(body.max) ? { max: Math.min(Number(body.max), 50) } : {}) }))
+  if (rest === '/cases') {
+    const run = text(body.run, 300)
+    if (!run) return Response.json({ error: 'a case is { run }: one of the seat\'s runs' }, { status: 400 })
+    const added = await evals.add(seat, run)
+    return added.case ? Response.json(added) : Response.json({ error: added.why }, { status: 422 })
+  }
+  const caseMatch = /^\/cases\/([a-z0-9-]{1,40})\/(drop|checks)$/.exec(rest)
+  if (caseMatch) {
+    if (caseMatch[2] === 'drop') return (await evals.drop(seat, caseMatch[1]!)) ? Response.json({ dropped: true }) : Response.json({ error: 'no case ' + caseMatch[1] }, { status: 404 })
+    const kind = body.kind
+    const check = kind === 'task_completed' || kind === 'replied' ? { kind } : (kind === 'used_tool' || kind === 'not_used_tool') && text(body.tool, 80) ? { kind, tool: body.tool } : kind === 'contains' && text(body.text, 500) ? { kind, text: body.text } : null
+    if (!check) return Response.json({ error: 'a check is { kind: task_completed | replied | used_tool | not_used_tool | contains, tool?, text? }' }, { status: 400 })
+    const changed = await evals.addCheck(seat, caseMatch[1]!, check)
+    return changed ? Response.json(changed) : Response.json({ error: 'no case ' + caseMatch[1] }, { status: 404 })
+  }
+  if (rest === '/calibrate' || rest === '/run') {
+    const charter = body.charter === undefined ? undefined : text(body.charter, 20_000)
+    const model = body.model === undefined ? undefined : typeof body.model === 'string' && /^[a-z0-9-]+\/[a-z0-9.-]{1,80}$/.test(body.model) ? body.model : null
+    if (charter === undefined && body.charter !== undefined) return Response.json({ error: 'charter is the charter text, under 20,000 characters' }, { status: 400 })
+    if (model === null) return Response.json({ error: 'model is <provider>/<id>, like anthropic/claude-haiku-5.5' }, { status: 400 })
+    const started = await evals.start(seat, rest === '/calibrate' ? 'calibrate' : 'compare', { ...(charter ? { charter } : {}), ...(model ? { model } : {}) }, cap)
+    return Response.json(started, { status: (started as { error?: string }).error ? 422 : 202 })
+  }
+  return Response.json({ error: 'no such route' }, { status: 404 })
 }
 
 /** POST /api/outcomes/resend[?since=<ISO>], the board's owner alone: outcomes sent to Basin again (it counts each id once). */

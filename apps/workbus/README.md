@@ -152,6 +152,7 @@ TOKEN=<owner token> node scripts/transcript-live-check.mjs http://localhost:8831
 TOKEN=<owner token> node scripts/release-outcome-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # an app's releases as outcomes, no model
 TOKEN=<owner token> node scripts/release-backfill-live-check.mjs setup|check <state.json>   # the release backfill on a live-shaped board (setup under #71's code)
 TOKEN=<owner token> BASIN_LOG=<log> node scripts/ops-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # Ops and the telemetry tool, with Haiku (BASIN_SQL_URL and BASIN_SQL_TOKEN in .dev.vars point at a stand-in that logs to <log>)
+TOKEN=<owner token> [EVALS_TOKEN=<owner token for /b/evals>] node scripts/eval-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # evals, with Haiku (org-setup.ts on /b/evals first)
 TOKEN=<owner token> node scripts/outcome-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # outcomes, with Haiku (OUTCOMES_SETTLE_MS=15000 in .dev.vars)
 TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/release-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # previews and releases, no model
 TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/powerbox-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # three Haiku calls

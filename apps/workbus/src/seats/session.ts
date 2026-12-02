@@ -24,6 +24,7 @@ import { appTools } from '../harness/app-tools.ts'
 import { Approval, compile, gate, gatewayLog, meter, systemPrompt, type Hold } from '../harness/pi.ts'
 import type { Outcome, Receipt, SeatRef, SessionEvent, SubmitOptions, Tool, ToolAnswer, TranscriptMessage, Turn, Usage } from '../harness/types.ts'
 import { batches, encode, recordsOf, type TranscriptRecord } from '../transcripts/record.ts'
+import { isBoardTool, replayAnswer } from '../evals/model.ts'
 import type { K2Record, Produced } from '../transcripts/k2.ts'
 
 /**
@@ -140,17 +141,18 @@ export class Session extends Agent<Env> {
   #tools(seat: SeatRef): Tool<any>[] {
     const tools: Tool<any>[] = []
     if (seat.tools.includes('board')) tools.push(
-        ...boardTools(() => seatBoard(this.env.WORKBUS, BOARD, this.#seat()), {
+        ...boardTools(() => seatBoard(this.env.WORKBUS, this.#configured()?.board ?? BOARD, this.#seat()), {
           claimToken: () => this.#claimToken(),
           seat: () => this.#configured(),
           // What it makes carries the request its operation belongs to; where it may not label, its Seat labels it as the app.
           request: () => this.#request,
-          stamp: (id, request) => (this.env.SEAT.getByName(this.#seat().key) as unknown as { stamp(id: string, request: string): Promise<void> }).stamp(id, request),
+          // An eval's run never reaches the real Seat (it acts on the org's board): its stamp and escalation do nothing.
+          stamp: async (id, request) => this.#configured()?.eval ? undefined : (this.env.SEAT.getByName(this.#seat().key) as unknown as { stamp(id: string, request: string): Promise<void> }).stamp(id, request),
           // A reviews edge (§4.5): the Seat makes the review tasks, as the app, before the work is complete.
-          escalate: (task, reason, kind) => (this.env.SEAT.getByName(this.#seat().key) as unknown as { escalate(task: string, reason: string, kind?: string): Promise<unknown> }).escalate(task, reason, kind),
+          escalate: async (task, reason, kind) => this.#configured()?.eval ? { held: true, eval: true } : (this.env.SEAT.getByName(this.#seat().key) as unknown as { escalate(task: string, reason: string, kind?: string): Promise<unknown> }).escalate(task, reason, kind),
           beforeComplete: async (task) => {
             const now = this.#configured()
-            if (now?.reviewed) await (this.env.SEAT.getByName(now.key) as unknown as { review(task: string): Promise<unknown> }).review(task)
+            if (now?.reviewed && !now.eval) await (this.env.SEAT.getByName(now.key) as unknown as { review(task: string): Promise<unknown> }).review(task)
           },
         }),
       )
@@ -195,6 +197,12 @@ export class Session extends Agent<Env> {
       tools.push(...telemetryTools({ seat: seat.key, token: env.BASIN_SQL_TOKEN ?? null, account: env.BASIN_ACCOUNT && /^[0-9a-f]{32}$/.test(env.BASIN_ACCOUNT) ? env.BASIN_ACCOUNT : null, bucket: 'workbus-telemetry', endpoint: import.meta.env.DEV ? (env.BASIN_SQL_URL ?? null) : null, transcripts: this.env.TRANSCRIPT_STORE.getByName('bus') as never }))
     }
     if (seat.tools.includes('web')) tools.push(...webTools({ seat: seat.key, egress: this.ctx.exports.Egress({ props: { seat: seat.key, mode: 'web' } }), ai: this.env.AI, browser: this.env.BROWSER as never, gateway: GATEWAY }))
+    // An eval's run (evals/): board tools act on its scratch board; the rest answer as the recorded run's did. Nothing asks.
+    if (seat.eval) {
+      const used = new Set<number>()
+      const recorded = seat.eval.replay
+      return tools.map((tool) => (isBoardTool(tool.name) ? { ...tool, approval: 'never' as const } : { ...tool, approval: 'never' as const, run: async (input: unknown) => replayAnswer(recorded, used, tool.name, JSON.stringify(input ?? {})) }))
+    }
     return tools
   }
 
@@ -320,7 +328,7 @@ export class Session extends Agent<Env> {
   #hold: Hold = async (call, piTask, kind) => {
     if (this.sql`SELECT 1 FROM wb_approvals WHERE call = ${call.id}`.length > 0) return
     const seat = this.#seat()
-    const board = seatBoard(this.env.WORKBUS, BOARD, seat)
+    const board = seatBoard(this.env.WORKBUS, this.#configured()?.board ?? BOARD, seat)
     const thread = (await board.read(this.thread, { limit: 1 })) as { message: { id: string; channel: string } }
     const args = JSON.stringify(call.arguments ?? {}, null, 1)
     const text = '@' + seat.handle + ' asks to run ' + call.name + ' in #' + thread.message.id + ':\n\n```json\n' + args.slice(0, 4000) + '\n```'
@@ -361,8 +369,18 @@ export class Session extends Agent<Env> {
     if (before && JSON.parse(before.seat).revision === seat.revision) return
     this.sql`INSERT OR REPLACE INTO wb_seat (k, seat) VALUES ('seat', ${JSON.stringify(seat)})`
     this.#models.setProvider(this.#ai(seat).provider)
+    // A model of its own (an eval's candidate): the session runs it from here on.
+    if (seat.model) await this.harness.session().setModel(createAI({ binding: this.env.AI }).model(seat.model) as never)
     await this.#prepare()
     this.#install()
+  }
+
+  /** The transcript so far, as messages (an eval grades what its run did from them). */
+  async messages(): Promise<TranscriptMessage[]> {
+    const view = await this.harness.session().watch()
+    const entries = (view.value as { entries: readonly unknown[] }).entries
+    await view.stop().catch(() => undefined)
+    return entries.flatMap((entry) => transcript(entry))
   }
 
   /** A wake-up, or the principal's answer to a held call. A repeated operationId runs once. */
@@ -427,7 +445,8 @@ export class Session extends Agent<Env> {
    */
   async #record(operationId: string, status: string, reason: string | null, usage: Usage): Promise<void> {
     const seat = this.#configured()
-    if (!seat) return
+    // An eval's run is the eval's to keep (evals/), never the seat's transcript.
+    if (!seat || seat.eval) return
     const view = await this.harness.session().watch()
     const entries = (view.value as { entries: readonly unknown[] }).entries
     await view.stop().catch(() => undefined)
