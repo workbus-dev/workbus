@@ -109,6 +109,14 @@ check(Boolean(docId), 'the spec doc apps/' + name + ' is made', made.doc ?? made
 const seen = await api('GET', '/api/apps/' + name)
 check(seen.status === 200 && seen.json.problem === null && seen.json.manifest?.wants?.ai?.model === 'anthropic/claude-haiku-5-5', 'the app reads its manifest: wants, the model, no problem', seen.json)
 
+/** A release asked for, and its card applied by the owner: answers when head is the version. */
+async function release(hash) {
+  const asked = await api('POST', '/api/apps/' + name + '/releases', { version: hash })
+  if (!asked.json?.task) throw new Error('no release card: ' + JSON.stringify(asked.json))
+  await board('POST', '/tasks/' + asked.json.task + '/unblock', { decision: 'approved' })
+  return until(async () => ((await api('GET', '/api/apps/' + name)).json?.head === hash ? asked.json : null))
+}
+
 /** The Powerbox's card for a want, approved by the owner (scripts/powerbox-live-check.mjs checks the cards themselves); answers when the AppHost has it. */
 async function approve(key) {
   const card = await until(async () => (await api('GET', '/api/apps/' + name)).json?.wants?.find((want) => want.key === key)?.card)
@@ -130,8 +138,10 @@ check(noHead.status === 404, 'with no head, the app answers nothing', noHead.jso
 const sandboxed = (headers) => headers.get('content-security-policy') === "sandbox; default-src 'none'" && headers.get('x-content-type-options') === 'nosniff' && headers.get('cross-origin-resource-policy') === 'same-origin'
 const noHeadRaw = await fetch(app + base + '/count')
 check(noHeadRaw.status === 404 && sandboxed(noHeadRaw.headers), "the AppHost's own 404 is sandboxed too", [...noHeadRaw.headers])
-const head1 = await api('PUT', '/api/apps/' + name + '/head', { hash: v1.json.hash })
-check(head1.status === 200 && head1.json.head === v1.json.hash, 'head moves to it', head1.json)
+const noHeadRoute = await api('PUT', '/api/apps/' + name + '/head', { hash: v1.json.hash })
+check(noHeadRoute.status === 404, 'there is no route that moves head: only an applied release card does', noHeadRoute.status)
+const head1 = await release(v1.json.hash)
+check(head1?.hash === v1.json.hash, 'head moves to it, by a release card the owner applies', head1)
 const noRoute = await api('PUT', '/api/apps/' + name + '/grants', { board: { 'eng/': ['read', 'post', 'edit'] } })
 check(noRoute.status === 404, 'there is no grants route: only the Powerbox’s cards grant', noRoute.status)
 await approve('board:eng/')
@@ -186,9 +196,9 @@ for (const [what, headers] of [['Sec-Fetch-Site: cross-site', { 'sec-fetch-site'
   const revoke = await api('POST', '/api/apps/' + name + '/revoke', { want: 'egress:example.com' }, headers)
   check(revoke.status === 403, 'and a revoke', revoke.json)
 }
-const headMove = await api('PUT', '/api/apps/' + name + '/head', { hash: v1.json.hash }, { origin: 'https://evil.example' })
+const headMove = await api('POST', '/api/apps/' + name + '/releases', { version: v1.json.hash }, { origin: 'https://evil.example' })
 const install = await api('POST', '/api/apps/' + name + '/versions', code('evil'), { 'sec-fetch-site': 'cross-site' })
-check(headMove.status === 403 && install.status === 403, 'and a head move or an install', [headMove.json, install.json])
+check(headMove.status === 403 && install.status === 403, 'and a release or an install', [headMove.json, install.json])
 const after = (await api('GET', base + '/count')).json?.count
 check(after === before + 1, 'none of them reached the app', { before, after })
 const own = await api('POST', base + '/count', {}, { 'sec-fetch-site': 'same-origin', origin: new URL(app).origin })
@@ -221,13 +231,13 @@ for (const url of ['https://example.org/', 'https://www.cloudflare.com/', 'http:
 // -- a new version: head moves, the data stays --------------------------------------------------------
 const v2 = await api('POST', '/api/apps/' + name + '/versions', code('v2'))
 check(v2.json?.hash && v2.json.hash !== v1.json.hash, 'a second version installs beside the first')
-const head2 = await api('PUT', '/api/apps/' + name + '/head', { hash: v2.json.hash })
-check(head2.json?.previous === v1.json.hash, 'head moves to it', head2.json)
+const head2 = await release(v2.json.hash)
+check(head2?.hash === v2.json.hash, 'its release applied, head moves to it', head2)
 const third = await api('GET', base + '/count')
 check(third.json?.version === 'v2' && third.json.count === crossRead.json.count + 1, 'the next request runs the new code, and the counter carries on', third.json ?? third.text)
-const back = await api('PUT', '/api/apps/' + name + '/head', { hash: v1.json.hash })
+const back = await release(v1.json.hash)
 const fourth = await api('GET', base + '/count')
-check(back.status === 200 && fourth.json?.version === 'v1' && fourth.json.count === third.json.count + 1, 'and back again', fourth.json)
+check(Boolean(back) && fourth.json?.version === 'v1' && fourth.json.count === third.json.count + 1, 'and back again', fourth.json)
 
 // -- a grant change reloads the env -------------------------------------------------------------------
 const wider = await approve('board:ops/')

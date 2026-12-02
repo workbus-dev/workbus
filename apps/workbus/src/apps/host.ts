@@ -18,6 +18,7 @@ import { bus } from '../bus.ts'
 import { periodOf } from '../seats/budget.ts'
 import { isData, MAX_CALL_BYTES } from './frame.ts'
 import { appActor, appKey, callable, canonical, codeProblem, effective, grantsProblem, type AppCode, type AppManifestState, type Grants } from './manifest.ts'
+import { previewFacet, previewGrants, releaseCard, releaseNote, releaseProblem, resolveVersion, versionLabel } from './release.ts'
 import { answer, answerNote, answeredBy, appOfChannel, card, cardChannel, closing, grantsOf, keyOf, plan, revoke, sentence, specsOf, type Spec, type Want } from './powerbox.ts'
 
 /** Who may answer a card: a person. Only owners can read dm/app-<name>; an answer by a Worker (the app's own profile, say) is ignored. */
@@ -32,6 +33,8 @@ const COMPATIBILITY_FLAGS = ['nodejs_compat']
 
 /** One want as the /apps page shows it: its words, and where it stands. */
 export type WantStatus = { key: string; words: string; state: 'granted' | 'asked' | 'declined' | 'not asked'; spec: Spec | null; granted: Spec | null; card: string | null; refused: Spec | null }
+/** A release asked for: its version, and its card (a task held for the principal in dm/app-<name>). */
+export type ReleaseState = { hash: string; n: number | null; task: string | null; ask: number; notes: string }
 export type AiSpend = { period: string; spent: number; calls: number; month: number | null }
 
 export type AppStatus = {
@@ -43,7 +46,10 @@ export type AppStatus = {
   /** What the app gets now: its grants, within what the manifest still wants. */
   effective: Grants
   head: string | null
-  versions: { hash: string; className: string; at: string; modules: string[]; ui: boolean; methods: string[] }[]
+  versions: { hash: string; n: number | null; className: string; at: string; modules: string[]; ui: boolean; methods: string[] }[]
+  /** The release card open for a version, if any, and the version being previewed. */
+  release: ReleaseState | null
+  preview: { hash: string; n: number | null; seeded: boolean } | null
   /** The Dynamic Worker's id for head: changes with the code and with what the app gets. */
   loaded: string | null
 }
@@ -60,6 +66,10 @@ export class AppHost extends DurableObject<Env> {
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS app_versions (hash TEXT PRIMARY KEY, code TEXT NOT NULL, at INTEGER NOT NULL)')
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS app_wants (key TEXT PRIMARY KEY, want TEXT NOT NULL)')
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS app_ai (period TEXT PRIMARY KEY, cost REAL NOT NULL, calls INTEGER NOT NULL)')
+    // Versions are numbered (v1, v2, …) in the order they were installed; those from before numbers get theirs now.
+    if (!ctx.storage.sql.exec<{ name: string }>('PRAGMA table_info(app_versions)').toArray().some((column) => column.name === 'n')) ctx.storage.sql.exec('ALTER TABLE app_versions ADD COLUMN n INTEGER')
+    for (const row of ctx.storage.sql.exec<{ hash: string }>('SELECT hash FROM app_versions WHERE n IS NULL ORDER BY at, rowid').toArray())
+      ctx.storage.sql.exec('UPDATE app_versions SET n = (SELECT coalesce(max(n), 0) + 1 FROM app_versions) WHERE hash = ?', row.hash)
   }
 
   /** Card work, one pass at a time: its bus calls await, and two passes mustn't ask twice. */
@@ -154,10 +164,7 @@ export class AppHost extends DurableObject<Env> {
       this.#changed(was, 'its manifest changed what it gets')
       const profile = this.#profile(name)
       // Once: the wake the cards' answers come back by, set as the profile that makes them.
-      if (!this.#get<boolean>('wake')) {
-        await profile.setWake(POWERBOX_PREFIX + name, { sink: 'wake', rules: { owned: 'owned' } })
-        this.#set('wake', true)
-      }
+      await this.#keepWake(name)
       const tasks = profile.tasks
       const closed: string[] = []
       for (const close of next.close) {
@@ -193,6 +200,8 @@ export class AppHost extends DurableObject<Env> {
   async answer(name: string, task: string, decision: 'approved' | 'declined', by: string): Promise<{ answered: boolean; key?: string; effective: Grants }> {
     this.#claim(name)
     return this.#serial(async () => {
+      const release = this.#get<ReleaseState>('release')
+      if (release?.task === task) return this.#answerRelease(name, release, decision, by)
       const want = this.#wants().find((one) => one.card?.task === task)
       if (!want) return { answered: false, effective: this.#effective() }
       if (!answeredByPerson(by)) {
@@ -212,12 +221,32 @@ export class AppHost extends DurableObject<Env> {
     })
   }
 
+  /** A release card answered by a person: applied, head moves to its version (and its preview, done, goes); declined, the app stays as it is. */
+  async #answerRelease(name: string, release: ReleaseState, decision: 'approved' | 'declined', by: string): Promise<{ answered: boolean; key?: string; effective: Grants }> {
+    if (!answeredByPerson(by)) {
+      console.warn('apphost ' + name + ': release card #' + release.task + ' answered by ' + by + ', not a person: ignored')
+      return { answered: false, effective: this.#effective() }
+    }
+    if (decision === 'approved') {
+      this.#moveHead(release.hash)
+      const preview = this.#get<{ hash: string }>('preview')
+      if (preview?.hash === release.hash) {
+        this.ctx.facets.delete(previewFacet(release.hash))
+        this.#set('preview', null)
+      }
+    }
+    this.#set('release', null)
+    const handle = !by.startsWith('worker:') ? null : await this.#handleOf(name, by)
+    await this.#profile(name).tasks.complete(release.task!, releaseNote(name, release.n, decision === 'approved', answeredBy(by, cardChannel(name), handle))).catch((error: unknown) => console.warn('apphost ' + name + ': ending release card #' + release.task, String(error)))
+    return { answered: true, key: 'release', effective: this.#effective() }
+  }
+
   /** Answers the wake missed: each open card's task read back, and any answer it carries applied. */
   async syncCards(name: string): Promise<{ answered: string[] }> {
     this.#claim(name)
     const answered: string[] = []
-    for (const want of this.#wants()) {
-      const task = want.card?.task
+    const release = this.#get<ReleaseState>('release')?.task
+    for (const task of [...this.#wants().map((want) => want.card?.task), release]) {
       if (!task) continue
       const read = await this.#profile(name).message(task).catch(() => null)
       const view = read?.message?.task as { state?: string; answer?: { decision?: string; by?: string } | null } | undefined
@@ -270,7 +299,7 @@ export class AppHost extends DurableObject<Env> {
   }
 
   /** Stores a version (idempotent by content): its hash. It doesn't run until head moves to it. */
-  async install(name: string, code: AppCode): Promise<{ hash: string; created: boolean }> {
+  async install(name: string, code: AppCode): Promise<{ hash: string; created: boolean; n: number | null }> {
     this.#claim(name)
     const problem = codeProblem(code)
     if (problem) throw new Error('invalid_code: ' + problem)
@@ -278,26 +307,71 @@ export class AppHost extends DurableObject<Env> {
     const text = canonical({ mainModule: code.mainModule, modules: code.modules, className: code.className, ...(code.ui !== undefined ? { ui: code.ui } : {}), ...(code.methods !== undefined ? { methods: code.methods } : {}) })
     const hash = await sha256(text)
     const there = this.ctx.storage.sql.exec('SELECT 1 FROM app_versions WHERE hash = ?', hash).toArray().length > 0
-    if (!there) this.ctx.storage.sql.exec('INSERT INTO app_versions (hash, code, at) VALUES (?, ?, ?)', hash, text, Date.now())
-    return { hash, created: !there }
+    if (!there) this.ctx.storage.sql.exec('INSERT INTO app_versions (hash, code, at, n) VALUES (?, ?, ?, (SELECT coalesce(max(n), 0) + 1 FROM app_versions))', hash, text, Date.now())
+    return { hash, created: !there, n: this.#number(hash) }
   }
 
-  /** Moves head to an installed version and aborts the running Facet; its data is kept. */
-  async setHead(name: string, hash: string): Promise<{ head: string; previous: string | null }> {
-    this.#claim(name)
-    if (this.ctx.storage.sql.exec('SELECT 1 FROM app_versions WHERE hash = ?', hash).toArray().length === 0) throw new Error('no_version: ' + hash + ' is not installed')
+  #number(hash: string): number | null {
+    return this.ctx.storage.sql.exec<{ n: number | null }>('SELECT n FROM app_versions WHERE hash = ?', hash).toArray()[0]?.n ?? null
+  }
+  #versions(): { hash: string; n: number | null }[] {
+    return this.ctx.storage.sql.exec<{ hash: string; n: number | null }>('SELECT hash, n FROM app_versions ORDER BY n').toArray()
+  }
+
+  /**
+   * Moves head to an installed version and aborts the running Facet; its data is kept. Private: only
+   * an applied release card moves head (answer()), never a route.
+   */
+  #moveHead(hash: string): { head: string; previous: string | null } {
     const previous = this.#get<string>('head')
     this.#set('head', hash)
     if (previous !== hash) this.#restart('head moved to ' + hash.slice(0, 12))
     return { head: hash, previous }
   }
 
+  /**
+   * A release asked for (by the builder, or the owner): a card held for the principal in
+   * dm/app-<name>, "Release v3 of Tally". One is open at a time: a newer one closes the older card.
+   */
+  async requestRelease(name: string, ref: string, notes = ''): Promise<{ task: string | null; n: number | null; hash: string }> {
+    this.#claim(name)
+    const hash = resolveVersion(ref, this.#versions())
+    const problem = releaseProblem(hash, this.#get<string>('head'))
+    if (problem) throw new Error('no_release: ' + problem)
+    return this.#serial(async () => {
+      const open = this.#get<ReleaseState>('release')
+      const profile = this.#profile(name)
+      if (open?.task && open.hash !== hash) await profile.tasks.cancel(open.task, 'A newer release of ' + name + ' is asked for: ' + versionLabel(this.#number(hash!)) + '.').catch((error: unknown) => console.warn('apphost ' + name + ': closing release card #' + open.task, String(error)))
+      if (open?.task && open.hash === hash) return { task: open.task, n: open.n, hash: hash! }
+      const n = this.#number(hash!)
+      const ask = (this.#get<number>('releaseAsks') ?? 0) + 1
+      this.#set('releaseAsks', ask)
+      const title = this.#get<AppManifestState>('manifest')?.title ?? name
+      const words = releaseCard(name, title, n, hash!, notes, ask)
+      await this.#keepWake(name)
+      const made = await profile.tasks.create({ channel: cardChannel(name), text: words.text, id: words.id })
+      const task = String(made.task?.id ?? made.message?.id)
+      await profile.tasks.block(task, words.reason, 'release').catch((error: unknown) => {
+        if (!/already|blocked/.test(String(error))) throw error
+      })
+      this.#set('release', { hash: hash!, n, task, ask, notes } satisfies ReleaseState)
+      return { task, n, hash: hash! }
+    })
+  }
+
+  /** The wake the cards' answers come back by (powerbox and release cards alike), set once as the app's profile. */
+  async #keepWake(name: string): Promise<void> {
+    if (this.#get<boolean>('wake')) return
+    await this.#profile(name).setWake(POWERBOX_PREFIX + name, { sink: 'wake', rules: { owned: 'owned' } })
+    this.#set('wake', true)
+  }
+
   async status(name: string): Promise<AppStatus> {
     const held = this.#get<string>('name')
     if (held !== null && held !== name) throw new Error('this AppHost is ' + held + "'s, not " + name + "'s")
-    const versions = this.ctx.storage.sql.exec<{ hash: string; code: string; at: number }>('SELECT hash, code, at FROM app_versions ORDER BY at').toArray().map((row) => {
+    const versions = this.ctx.storage.sql.exec<{ hash: string; code: string; at: number; n: number | null }>('SELECT hash, code, at, n FROM app_versions ORDER BY n').toArray().map((row) => {
       const code = JSON.parse(row.code) as AppCode
-      return { hash: row.hash, className: code.className, at: new Date(row.at).toISOString(), modules: Object.keys(code.modules), ui: typeof code.ui === 'string', methods: code.methods ?? [] }
+      return { hash: row.hash, n: row.n, className: code.className, at: new Date(row.at).toISOString(), modules: Object.keys(code.modules), ui: typeof code.ui === 'string', methods: code.methods ?? [] }
     })
     const head = this.#get<string>('head')
     const manifest = this.#get<AppManifestState>('manifest')
@@ -310,7 +384,7 @@ export class AppHost extends DurableObject<Env> {
     const period = periodOf(Date.now())
     const row = this.ctx.storage.sql.exec<{ cost: number; calls: number }>('SELECT cost, calls FROM app_ai WHERE period = ?', period).toArray()[0]
     const gets = this.#effective()
-    return { name: held, manifest, grants: grantsOf(this.#wants()), wants, ai: { period, spent: row?.cost ?? 0, calls: row?.calls ?? 0, month: gets.ai?.month ?? null }, effective: gets, head, versions, loaded: head && held ? await this.#loaderId(held, head) : null }
+    return { name: held, manifest, grants: grantsOf(this.#wants()), wants, ai: { period, spent: row?.cost ?? 0, calls: row?.calls ?? 0, month: gets.ai?.month ?? null }, effective: gets, head, versions, release: this.#get<ReleaseState>('release'), preview: this.#get<{ hash: string; n: number | null; seeded: boolean }>('preview'), loaded: head && held ? await this.#loaderId(held, head) : null }
   }
 
   async #loaderId(name: string, head: string): Promise<string> {
@@ -350,13 +424,59 @@ export class AppHost extends DurableObject<Env> {
     })
   }
 
-  /** Head's UI (design/workbus.md §7.3): its document and its API's methods, or null when head has none. It changes only when head moves. */
-  async ui(name: string): Promise<{ head: string | null; ui: string | null; methods: string[] }> {
+  /**
+   * A version's preview Facet (design/workbus.md §7.4, §14): its own, named by the version, never the
+   * app's, so a candidate never sees live data. Its env is previewGrants(): the board read-only within
+   * the app's grants, its AI as granted (counted against the app's budget), no egress, no schedule.
+   * The first time, the app seeds it: its class's seed(), if it has one. Previewing another version
+   * deletes the last one's Facet, so each preview starts fresh.
+   */
+  async #previewFacet(name: string, hash: string) {
+    const was = this.#get<{ hash: string; n: number | null; seeded: boolean }>('preview')
+    if (was && was.hash !== hash) this.ctx.facets.delete(previewFacet(was.hash))
+    const gets = previewGrants(this.#effective())
+    const id = 'app:' + name + ':preview:' + hash.slice(0, 16) + ':' + (await sha256(canonical(gets))).slice(0, 16)
+    const title = this.#get<AppManifestState>('manifest')?.title ?? name
+    const facet = this.ctx.facets.get(previewFacet(hash), async () => {
+      const code = this.#code(hash)
+      const worker = this.env.LOADER.get(id, () => ({
+        compatibilityDate: COMPATIBILITY_DATE,
+        compatibilityFlags: COMPATIBILITY_FLAGS,
+        mainModule: code.mainModule,
+        modules: code.modules as Record<string, string>,
+        env: this.#env(name, gets, title),
+        globalOutbound: null,
+      }))
+      return { class: worker.getDurableObjectClass(code.className) }
+    })
+    if (!was || was.hash !== hash || !was.seeded) {
+      let seeded = true
+      try {
+        await (facet as unknown as { seed(): Promise<unknown> }).seed()
+      } catch (error) {
+        // No seed(): the preview starts empty. Any other failure is the version's, said where it's previewed.
+        if (!/does not implement|is not a function|RPC receiver/i.test(String(error))) console.warn('apphost ' + name + ': seeding ' + hash.slice(0, 12), String(error))
+        seeded = /does not implement|is not a function|RPC receiver/i.test(String(error))
+      }
+      this.#set('preview', { hash, n: this.#number(hash), seeded })
+    }
+    return facet
+  }
+
+  /** Which version a call or a UI is for: head, or a version previewed (its number or hash). */
+  #which(preview: string | number | null | undefined): { hash: string | null; preview: boolean } {
+    if (preview === undefined || preview === null || preview === '') return { hash: this.#get<string>('head'), preview: false }
+    return { hash: resolveVersion(preview, this.#versions()), preview: true }
+  }
+
+  /** A version's UI (design/workbus.md §7.3): head's, or a previewed version's, with its methods. Head's changes only when head moves. */
+  async ui(name: string, preview?: string | number | null): Promise<{ head: string | null; ui: string | null; methods: string[]; version: { hash: string; n: number | null; preview: boolean } | null }> {
     this.#claim(name)
     const head = this.#get<string>('head')
-    if (!head) return { head: null, ui: null, methods: [] }
-    const code = this.#code(head)
-    return { head, ui: code.ui ?? null, methods: code.methods ?? [] }
+    const which = this.#which(preview)
+    if (!which.hash) return { head, ui: null, methods: [], version: null }
+    const code = this.#code(which.hash)
+    return { head, ui: code.ui ?? null, methods: code.methods ?? [], version: { hash: which.hash, n: this.#number(which.hash), preview: which.preview } }
   }
 
   /**
@@ -364,14 +484,14 @@ export class AppHost extends DurableObject<Env> {
    * method head's version names in its methods, on the Facet, with the app's grants as its HTTP has
    * them. Arguments and the answer are data, never stubs: anything else is refused.
    */
-  async call(name: string, method: string, args: unknown[]): Promise<{ ok: true; value: unknown } | { ok: false; status: number; error: string }> {
+  async call(name: string, method: string, args: unknown[], preview?: string | number | null): Promise<{ ok: true; value: unknown } | { ok: false; status: number; error: string }> {
     this.#claim(name)
-    const head = this.#get<string>('head')
-    if (!head) return { ok: false, status: 404, error: name + ' has no version at head' }
-    const code = this.#code(head)
+    const which = this.#which(preview)
+    if (!which.hash) return { ok: false, status: 404, error: which.preview ? 'no such version of ' + name + ' to preview' : name + ' has no version at head' }
+    const code = this.#code(which.hash)
     if (!callable(code, method)) return { ok: false, status: 403, error: String(method) + " isn't one of " + name + "'s methods" + (code.methods?.length ? ' (' + code.methods.join(', ') + ')' : ': its version names none') }
     if (!Array.isArray(args) || !isData(args) || JSON.stringify(args).length > MAX_CALL_BYTES) return { ok: false, status: 400, error: 'arguments are a list of data (JSON), under ' + MAX_CALL_BYTES + ' bytes' }
-    const facet = (await this.#facet(name, head)) as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>
+    const facet = (which.preview ? await this.#previewFacet(name, which.hash) : await this.#facet(name, which.hash)) as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>
     let value: unknown
     try {
       value = await facet[method]!(...args)

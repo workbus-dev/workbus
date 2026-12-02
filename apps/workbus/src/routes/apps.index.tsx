@@ -18,7 +18,8 @@ type App = {
   problem: string | null
   manifest?: { title: string; revision: number } | null
   head?: string | null
-  versions?: { hash: string }[]
+  versions?: { hash: string; n: number | null; ui: boolean }[]
+  release?: { hash: string; n: number | null; task: string | null } | null
   wants?: Want[]
   ai?: { period: string; spent: number; calls: number; month: number | null }
 }
@@ -73,6 +74,30 @@ function Apps() {
             {app.ai && app.ai.month !== null ? (
               <p data-testid="app-ai" className="font-mono text-mono-ui text-muted-foreground">
                 AI {money(app.ai.spent)} of {money(app.ai.month)} in {app.ai.period} · {app.ai.calls} {app.ai.calls === 1 ? 'call' : 'calls'}
+              </p>
+            ) : null}
+            {app.versions?.length ? (
+              <p data-testid="app-versions" className="flex flex-wrap items-center gap-2 font-mono text-mono-ui text-muted-foreground">
+                {app.versions.map((version) => {
+                  const label = version.n ? 'v' + version.n : version.hash.slice(0, 8)
+                  const live = version.hash === app.head
+                  const asked = app.release?.hash === version.hash && app.release.task
+                  return (
+                    <span key={version.hash} data-version={label} data-live={live ? 'yes' : 'no'} className="inline-flex items-center gap-1">
+                      <span className={live ? 'text-text' : undefined}>{label + (live ? ' (live)' : '')}</span>
+                      {!live && version.ui ? (
+                        <Link to="/apps/$name" params={{ name: app.name }} search={{ preview: label }} data-action="preview" className="underline">
+                          preview
+                        </Link>
+                      ) : null}
+                      {asked ? (
+                        <button type="button" data-action="release" className="underline" onClick={() => thread.open(app.release!.task!)}>
+                          release card #{app.release!.task}
+                        </button>
+                      ) : null}
+                    </span>
+                  )
+                })}
               </p>
             ) : null}
             <ul className="flex flex-col divide-y divide-line rounded border border-line">

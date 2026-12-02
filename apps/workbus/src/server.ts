@@ -62,7 +62,7 @@ export default {
     const served = /^\/apps\/([a-z][a-z0-9-]{0,27})\/api(\/.*)?$/.exec(new URL(request.url).pathname)
     if (served) return serveApp(env, request, served[1]!, served[2] ?? '/')
     // Apps: their versions, head, and grants (the owner sets grants here until the Powerbox, step 2).
-    const apps = /^\/api\/apps(?:\/([a-z][a-z0-9-]{0,27})(?:\/(versions|head|revoke|ask|ui|call))?)?$/.exec(new URL(request.url).pathname)
+    const apps = /^\/api\/apps(?:\/([a-z][a-z0-9-]{0,27})(?:\/(versions|releases|revoke|ask|ui|call))?)?$/.exec(new URL(request.url).pathname)
     if (apps) return appsApi(env, request, apps[1], apps[2])
     const seat = /^\/api\/seats\/([a-z][a-z0-9-]{0,31})$/.exec(new URL(request.url).pathname)?.[1]
     if (seat && request.method === 'GET') return seatStatus(env, seat, new URL(request.url).searchParams.get('file'))
@@ -99,11 +99,11 @@ async function serveApp(env: Env, request: Request, name: string, rest: string):
 
 type HostStub = {
   status(name: string): Promise<AppStatus>
-  install(name: string, code: AppCode): Promise<{ hash: string; created: boolean }>
-  setHead(name: string, hash: string): Promise<{ head: string; previous: string | null }>
+  install(name: string, code: AppCode): Promise<{ hash: string; created: boolean; n: number | null }>
+  requestRelease(name: string, ref: string, notes?: string): Promise<{ task: string | null; n: number | null; hash: string }>
   revoke(name: string, key: string): Promise<{ revoked: boolean; effective: Grants }>
-  ui(name: string): Promise<{ head: string | null; ui: string | null; methods: string[] }>
-  call(name: string, method: string, args: unknown[]): Promise<{ ok: true; value: unknown } | { ok: false; status: number; error: string }>
+  ui(name: string, preview?: string | null): Promise<{ head: string | null; ui: string | null; methods: string[]; version: { hash: string; n: number | null; preview: boolean } | null }>
+  call(name: string, method: string, args: unknown[], preview?: string | number | null): Promise<{ ok: true; value: unknown } | { ok: false; status: number; error: string }>
   askAgain(name: string, key: string): Promise<{ opened: string[] }>
 }
 
@@ -112,11 +112,13 @@ type HostStub = {
  *   GET  /api/apps                  every spec doc in apps/, checked, with its AppHost's status
  *   GET  /api/apps/<name>           one
  *   POST /api/apps/<name>/versions  { mainModule, modules, className? }: installs a version (by hash)
- *   PUT  /api/apps/<name>/head      { hash }: moves head, which restarts the app on that code
+ *   POST /api/apps/<name>/releases  { version, notes? }: asks the principal to release a version (v3, or its hash), on a card;
+ *                                   applying it moves head. Nothing else moves head (design/workbus.md §7.4).
  *   POST /api/apps/<name>/revoke    { want }: a grant taken back (the /apps page's Revoke), by its key
  *   POST /api/apps/<name>/ask       { want }: a declined or revoked want asked again, on a new card
- *   GET  /api/apps/<name>/ui        head's UI and its methods: what /apps/<name> draws in its sandboxed frame
- *   POST /api/apps/<name>/call      { method, args }: one call from that frame, to a method head names (§7.3)
+ *   GET  /api/apps/<name>/ui        head's UI and its methods (?preview=v3: that version's): what /apps/<name> draws in its sandboxed frame
+ *   POST /api/apps/<name>/call      { method, args, preview? }: one call from that frame, to a method the version names (§7.3),
+ *                                   on head's Facet, or the version's preview Facet, seeded by the app, never its live data
  * Each reads the spec doc first, so the AppHost has its manifest (and its cards) as the board has it now.
  * There's no route that grants: only an approved card does (design/workbus.md §7.2).
  */
@@ -126,11 +128,12 @@ async function appsApi(env: Env, request: Request, name: string | undefined, wha
   const hostOf = (app: string) => env.APP_HOST.getByName(app) as unknown as HostStub
   // The frame's two routes go straight to the AppHost: no spec doc read on every call.
   try {
-    if (name && what === 'ui' && request.method === 'GET') return Response.json(await hostOf(name).ui(name), { headers: { 'cache-control': 'no-store' } })
+    if (name && what === 'ui' && request.method === 'GET') return Response.json(await hostOf(name).ui(name, new URL(request.url).searchParams.get('preview')), { headers: { 'cache-control': 'no-store' } })
     if (name && what === 'call' && request.method === 'POST') {
-      const input = (await request.json().catch(() => null)) as { method?: unknown; args?: unknown } | null
-      if (!input || typeof input.method !== 'string') return Response.json({ error: 'a call is { method, args }' }, { status: 400 })
-      const answer = await hostOf(name).call(name, input.method, (input.args ?? []) as unknown[])
+      const input = (await request.json().catch(() => null)) as { method?: unknown; args?: unknown; preview?: unknown } | null
+      if (!input || typeof input.method !== 'string') return Response.json({ error: 'a call is { method, args, preview? }' }, { status: 400 })
+      const preview = typeof input.preview === 'string' || typeof input.preview === 'number' ? input.preview : null
+      const answer = await hostOf(name).call(name, input.method, (input.args ?? []) as unknown[], preview)
       return answer.ok ? Response.json({ value: answer.value }) : Response.json({ error: answer.error }, { status: answer.status })
     }
   } catch (error) {
@@ -151,7 +154,7 @@ async function appsApi(env: Env, request: Request, name: string | undefined, wha
   const host = hostOf(name)
   try {
     if (what === 'versions' && request.method === 'POST') return Response.json(await host.install(name, { mainModule: input.mainModule, modules: input.modules, className: input.className ?? check.manifest!.className, ...(input.ui !== undefined ? { ui: input.ui } : {}), ...(input.methods !== undefined ? { methods: input.methods } : {}) } as AppCode))
-    if (what === 'head' && request.method === 'PUT') return Response.json(await host.setHead(name, String(input.hash)))
+    if (what === 'releases' && request.method === 'POST') return Response.json(await host.requestRelease(name, String(input.version ?? input.hash ?? ''), typeof input.notes === 'string' ? input.notes : ''))
     if (what === 'revoke' && request.method === 'POST') return Response.json(await host.revoke(name, String(input.want)))
     if (what === 'ask' && request.method === 'POST') return Response.json(await host.askAgain(name, String(input.want)))
   } catch (error) {
