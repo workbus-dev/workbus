@@ -22,7 +22,18 @@ check(CORE.seats.includes('builder') && CORE.edges.some((edge) => edge.from === 
 
 // -- the starter --------------------------------------------------------------------------------------------------
 const files = starter('tally', 'Tally')
-check(['package.json', 'app.json', 'build.mjs', 'src/app.js', 'src/ui.jsx', 'README.md'].every((path) => path in files), 'the starter: its class, its UI, app.json, and build.mjs', Object.keys(files))
+check(['package.json', 'app.json', 'build.mjs', 'src/app.js', 'src/ui.jsx', 'src/people.js', 'README.md'].every((path) => path in files), 'the starter: its class, its UI, people.js, app.json, and build.mjs', Object.keys(files))
+
+// -- who and when, as people read them (src/people.js, run as the frame runs it) ---------------------------------------
+const people = await import('data:text/javascript,' + encodeURIComponent(files['src/people.js']!))
+check(people.who({ author: { name: 'Jared', handle: 'jared' }, by: { actor: 'workbus:user:jared' } }) === 'Jared' && people.who({ name: 'Ada' }) === 'Ada', 'who: the name, from a message or an author')
+check(people.who({ author: { handle: 'ada' } }) === '@ada' && people.who({ by: { actor: 'worker:workbus-app+app-standup' } }) === 'someone' && people.who(null) === 'someone', 'its @handle without a name, and never the actor id')
+const now = new Date(2026, 11, 2, 15, 0)
+check(people.when(new Date(2026, 11, 2, 4, 53).toISOString(), now) === '4:53 AM', 'when: today is the time (4:53 AM)', people.when(new Date(2026, 11, 2, 4, 53).toISOString(), now))
+check(people.when(new Date(2026, 11, 1, 16, 5).toISOString(), now) === 'Dec 1, 4:05 PM', 'this year is the day and the time (Dec 1, 4:05 PM)', people.when(new Date(2026, 11, 1, 16, 5).toISOString(), now))
+check(people.when(new Date(2025, 11, 1, 9, 0).toISOString(), now) === 'Dec 1, 2025' && people.when('not a time', now) === '', 'before is the day and the year (Dec 1, 2025); junk is nothing')
+check(!/T\d\d:\d\d/.test(people.when('2026-12-02T04:53:58.688Z', now)), 'never a raw timestamp')
+check(/people\.js/.test(files['src/ui.jsx']!) && /who\(\) and when\(\)/.test(files['README.md']!), 'the starter’s UI and README point to them')
 const app = JSON.parse(files['app.json']!)
 check(app.className === 'App' && JSON.stringify(app.methods) === JSON.stringify(['total', 'add']) && !app.methods.includes('seed'), 'app.json names the methods the UI calls, never seed')
 check(/async seed\(\)/.test(files['src/app.js']!) && /export class App extends DurableObject/.test(files['src/app.js']!), 'its class has seed(), for previews')
@@ -52,7 +63,12 @@ check((await run('app_scaffold', { app: 'Tally!' })).isError === true, 'an app�
 const scaffolded = await run('app_scaffold', { app: 'tally', title: 'Tally' })
 check(!scaffolded.isError && disk.has(APP_DIR('tally') + '/src/app.js') && disk.has(APP_DIR('tally') + '/app.json'), 'app_scaffold writes the starter into /workspace/apps/tally', scaffolded.text)
 check(/scaffolded already/.test((await run('app_scaffold', { app: 'tally' })).text), 'and never over an app already there')
-check(/scaffolded already/.test((await tools.app_scaffold!.run(tools.app_scaffold!.input.parse({ app: 'apps/tally' }), {} as never)).text), 'an app named by its spec doc’s path (apps/tally) is the same app')
+disk.delete(APP_DIR('tally') + '/src/people.js')
+disk.set(APP_DIR('tally') + '/src/app.js', enc.encode('// the app as it was'))
+const topped = await run('app_scaffold', { app: 'tally' })
+check(!topped.isError && /people\.js/.test(topped.text) && new TextDecoder().decode(disk.get(APP_DIR('tally') + '/src/app.js')) === '// the app as it was' && disk.has(APP_DIR('tally') + '/src/people.js'), 'on an app from before people.js, it adds only what the app lacks, and keeps the rest', topped.text)
+check(/scaffolded already|people\.js|added/.test((await tools.app_scaffold!.run(tools.app_scaffold!.input.parse({ app: 'apps/tally' }), {} as never)).text), 'an app named by its spec doc’s path (apps/tally) is the same app')
+check(tools.app_status!.input.parse({ app: 'Tally' }).app === 'tally' && tools.app_status!.input.parse({ app: '/apps/Tally/' }).app === 'tally', 'or by its title, as the doc’s heading has it (Tally): names are lowercase')
 const unapplied = await run('app_install', { app: 'tally' })
 check(unapplied.isError === true && /applied/.test(unapplied.text), 'app_install waits for the spec doc to be applied', unapplied.text)
 manifest = { title: 'Tally' }

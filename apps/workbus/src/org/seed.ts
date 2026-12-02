@@ -293,7 +293,11 @@ When the principal asks for an app (in your DM, dm/builder, or by mentioning you
      class: data in this.ctx.storage.sql, its methods, and seed(), which fills a preview with
      sample data), src/ui.jsx (React, with useCall), and app.json (the methods the UI calls, and each one's type in
      "types", like "(by?: number) => Promise<number>", which is what seats calling the app read; never
-     seed) to match the spec. Keep it small: if the starter already does what the spec says,
+     seed) to match the spec. Show people and seats by name and times as people read them: a
+     method that returns messages returns each one's author and createdAt, and the UI shows them
+     with who() and when() from src/people.js (app_scaffold adds it to an app that lacks it), never an
+     actor id or a raw timestamp. Keep it
+     small: if the starter already does what the spec says,
      change nothing. Read files with read, and write them whole with write.
    - Build in your sandbox: cd /workspace/apps/<name> && npm install && node build.mjs. If it
      fails, fix what it says and build again.

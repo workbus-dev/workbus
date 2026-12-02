@@ -27,8 +27,8 @@ export type AppToolDeps = { host: (name: string) => Host; files: () => Files }
 
 const json = (value: unknown): ToolResult => ({ text: JSON.stringify(value, null, 1) })
 const fail = (text: string): ToolResult => ({ text, isError: true })
-/** An app's name as the model may write it: tally, or apps/tally (its spec doc's path). */
-const App = z.string().transform((name) => name.trim().replace(/^\/?apps\//, '').replace(/\/+$/, '')).describe("The app's name (tally): its spec doc is apps/<name>")
+/** An app's name as the model may write it: tally, apps/tally (its spec doc's path), or Tally (its doc's title, as a heading has it). */
+const App = z.string().transform((name) => name.trim().replace(/^\/?apps\//, '').replace(/\/+$/, '').toLowerCase()).describe("The app's name (tally): its spec doc is apps/<name>")
 const decoder = new TextDecoder()
 
 async function answer(run: () => Promise<ToolResult>): Promise<ToolResult> {
@@ -87,7 +87,7 @@ export function appTools(deps: AppToolDeps): Tool<any>[] {
   return [
     {
       name: 'app_scaffold',
-      description: "Write the starter app into your workspace at /workspace/apps/<app>/: a counter that already builds and runs. Its files: src/app.js (the app's class: its data, its methods, and seed() for previews), src/ui.jsx (React, with a useCall hook over workbus.call), app.json (title, class, and the methods its UI may call), and build.mjs. Change them to make the app, then build in your sandbox (cd /workspace/apps/<app> && npm install && node build.mjs) and app_install. It won't overwrite an app already scaffolded.",
+      description: "Write the starter app into your workspace at /workspace/apps/<app>/: a counter that already builds and runs. Its files: src/app.js (the app's class: its data, its methods, and seed() for previews), src/ui.jsx (React, with a useCall hook over workbus.call), app.json (title, class, and the methods its UI may call), and build.mjs. Change them to make the app, then build in your sandbox (cd /workspace/apps/<app> && npm install && node build.mjs) and app_install. On an app already scaffolded it overwrites nothing: it adds only the starter's files the app lacks (src/people.js, say).",
       input: z.object({ app: App, title: z.string().max(64).optional().describe("The app's display name") }),
       replay: 'safe',
       approval: 'never',
@@ -96,9 +96,13 @@ export function appTools(deps: AppToolDeps): Tool<any>[] {
           const bad = named(app)
           if (bad) return bad
           const files = deps.files()
-          if ((await readText(files, APP_DIR(app) + '/app.json')) !== null) return fail(APP_DIR(app) + ' is scaffolded already: change its files instead')
-          const written = Object.entries(starter(app, title ?? app)).map(([path, text]) => ({ path: APP_DIR(app) + '/' + path, data: new TextEncoder().encode(text) }))
+          // An app already there keeps every file it has: only the starter's files it lacks are added (src/people.js, to an app from before it).
+          const there = (await readText(files, APP_DIR(app) + '/app.json')) !== null
+          const all = Object.entries(starter(app, title ?? app)).map(([path, text]) => ({ path: APP_DIR(app) + '/' + path, data: new TextEncoder().encode(text) }))
+          const written = there ? (await Promise.all(all.map(async (file) => ((await readText(files, file.path)) === null ? file : null)))).filter((file): file is (typeof all)[number] => file !== null) : all
+          if (there && !written.length) return fail(APP_DIR(app) + ' is scaffolded already, with every starter file: change its files instead')
           await files.applyFiles(written)
+          if (there) return json({ dir: APP_DIR(app), added: written.map((file) => file.path), kept: 'every file it had' })
           return json({ dir: APP_DIR(app), files: written.map((file) => file.path), next: 'Change src/app.js, src/ui.jsx, and app.json; then in your sandbox: cd ' + APP_DIR(app) + ' && npm install && node build.mjs; then app_install.' })
         }),
     },

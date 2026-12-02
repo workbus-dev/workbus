@@ -14,6 +14,7 @@ export function starter(name: string, title: string): Record<string, string> {
     'build.mjs': BUILD,
     'src/app.js': APP,
     'src/ui.jsx': UI,
+    'src/people.js': PEOPLE,
     'README.md': README(name),
   }
 }
@@ -69,6 +70,7 @@ import { createRoot } from 'react-dom/client'
 // workbus.call(method, ...args) is the UI's one way out: to the app's methods (app.json's methods),
 // data in and data out. The design system's tokens are already on the page: var(--text), var(--body),
 // var(--muted), var(--line), var(--raised), var(--brand), var(--on-brand).
+// Showing who wrote something, or when? who() and when() in ./people.js: a name and a readable time.
 export function useCall(method, ...args) {
   const key = JSON.stringify(args)
   const [state, setState] = useState({ loading: true, value: undefined, error: null })
@@ -105,9 +107,37 @@ function App() {
 createRoot(document.getElementById('root')).render(<App />)
 `
 
+const PEOPLE = `// Who wrote something, and when, as people read them: never an actor id (worker:workbus-app+…,
+// workbus:user:…) or a raw timestamp (2026-12-02T04:53:58.688Z). A message from the board
+// (this.env.BOARD in the app's class) carries author: { name, handle, kind } beside by.actor, and
+// createdAt: return them from the app's methods, and show them with these in the UI.
+//   import { who, when } from './people.js'
+//   <li>{who(note)} · {when(note.createdAt)}</li>
+
+/** A message's (or an author's) name; @handle when it has no name; "someone" when it has neither. */
+export function who(message) {
+  const author = message && typeof message === 'object' && 'author' in message ? message.author : message
+  if (author && typeof author.name === 'string' && author.name) return author.name
+  if (author && typeof author.handle === 'string' && author.handle) return '@' + author.handle
+  return 'someone'
+}
+
+/** A time as people read it, in the viewer's own zone: 4:53 AM today, Dec 1, 4:53 AM this year, Dec 1, 2025 before. */
+export function when(at, now = new Date()) {
+  const date = new Date(at)
+  if (Number.isNaN(date.getTime())) return ''
+  const time = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+  if (date.toDateString() === now.toDateString()) return time
+  const day = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  return date.getFullYear() === now.getFullYear() ? day + ', ' + time : day + ', ' + date.getFullYear()
+}
+`
+
 const README = (name: string) => `# ${name}
 
 An app on the board (design/workbus.md §7). Change src/app.js (its class and data), src/ui.jsx (its UI),
 and app.json (its title, class, the methods the UI may call: list every method the UI calls, and
-never seed, and each method's type, which is what seats that call the app are told). Then, in the sandbox, in this directory: npm install && node build.mjs. Then app_install.
+never seed, and each method's type, which is what seats that call the app are told). To show who
+wrote something and when, return each message's author and createdAt from the class, and show them
+with who() and when() from src/people.js: a name and a readable time, never an actor id or a raw timestamp. Then, in the sandbox, in this directory: npm install && node build.mjs. Then app_install.
 `
