@@ -21,8 +21,12 @@ export const RRF_K = 60
 const PRICE_PER_M_TOKENS: Record<string, number> = { '@cf/google/embeddinggemma-2': 0.0017, '@cf/google/embeddinggemma-300m': 0.012, '@cf/baai/bge-m3': 0.012 }
 const USD_PER_1000_NEURONS = 0.011
 
-/** What embedding cost: the tokens (as the model said, or estimated at four characters each) and dollars. */
-export type Usage = { tokens: number; usd: number; estimated: boolean }
+/**
+ * What embedding cost: the tokens (as the model said, or estimated at four characters each) and
+ * dollars; usd is null when the model's price isn't known (it gave no neurons and isn't priced here),
+ * never a silent $0.
+ */
+export type Usage = { tokens: number; usd: number | null; estimated: boolean }
 
 /** Texts as vectors, for a document (what's indexed) or a query. */
 export type Embedder = { model: string; embed(texts: string[], as: 'document' | 'query'): Promise<{ vectors: number[][]; usage: Usage }> }
@@ -75,14 +79,17 @@ export function workersAiMeaning(ai: Ai, vectors: VectorStore, model = EMBEDDING
   }
 }
 
+/** Tokens at a model's listed price, or null for a model whose price isn't known. */
+const priced = (model: string, tokens: number): number | null => (Object.hasOwn(PRICE_PER_M_TOKENS, model) ? (tokens / 1e6) * PRICE_PER_M_TOKENS[model]! : null)
+
 /** What a call cost: the model's own count when it gives one, else four characters a token at its listed price. */
 export function usageOf(model: string, prompts: string[], given?: { prompt_tokens?: number; neurons?: number }): Usage {
   if (given?.prompt_tokens !== undefined) {
-    const usd = given.neurons !== undefined ? (given.neurons / 1000) * USD_PER_1000_NEURONS : (given.prompt_tokens / 1e6) * (PRICE_PER_M_TOKENS[model] ?? 0)
+    const usd = given.neurons !== undefined ? (given.neurons / 1000) * USD_PER_1000_NEURONS : priced(model, given.prompt_tokens)
     return { tokens: given.prompt_tokens, usd, estimated: false }
   }
   const tokens = prompts.reduce((sum, prompt) => sum + Math.ceil(prompt.length / 4), 0)
-  return { tokens, usd: (tokens / 1e6) * (PRICE_PER_M_TOKENS[model] ?? 0), estimated: true }
+  return { tokens, usd: priced(model, tokens), estimated: true }
 }
 
 /**

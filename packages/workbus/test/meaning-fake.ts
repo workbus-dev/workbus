@@ -42,6 +42,8 @@ export const fake = {
   calls: [] as { op: 'upsert' | 'delete' | 'query' | 'embed'; ids?: string[]; namespace?: string; filter?: Record<string, unknown>; texts?: string[] }[],
   /** The next embed throws, as a model that's down would. */
   failNext: false,
+  /** The next embed answers one vector short, as a model that drops an input would. */
+  shortNext: false,
   /** The model the embedder says it is: a test changes it to see everything embedded again. */
   model: 'fake-embedder',
 }
@@ -74,7 +76,12 @@ export const fakeMeaning: Meaning = {
       // Usage as EmbeddingGemma 2 reports it: its token count, and neurons at its 154 a million tokens.
       const prompts = texts.map((text) => (as === 'query' ? 'task: search result | query: ' : 'title: none | text: ') + text)
       const tokens = prompts.reduce((sum, prompt) => sum + prompt.split(/\s+/).length, 0)
-      return { vectors: texts.map(fakeVector), usage: usageOf(EMBEDDING_MODEL, prompts, { prompt_tokens: tokens, neurons: (tokens * 154) / 1e6 }) }
+      const vectors = texts.map(fakeVector)
+      if (fake.shortNext) {
+        fake.shortNext = false
+        vectors.pop()
+      }
+      return { vectors, usage: usageOf(EMBEDDING_MODEL, prompts, { prompt_tokens: tokens, neurons: (tokens * 154) / 1e6 }) }
     },
   },
   vectors: {

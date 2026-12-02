@@ -59,7 +59,8 @@ export type IndexStatus = {
     on: boolean
     model: string | null
     backfill: { running: boolean; pending: number; embedded: number; chunks: number }
-    cost: { index: Spent; query: Spent; estimated: boolean }
+    /** unpriced: some of it was a model whose price isn't known, so its dollars are left out, not taken as $0. */
+    cost: { index: Spent; query: Spent; estimated: boolean; unpriced: boolean }
     error: string | null
   }
 }
@@ -315,6 +316,12 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
     if (meaning) {
       try {
         while (Date.now() - started < BACKFILL_SLICE_MS && (await this.embedTurn(meaning.board, meaning.meaning)) > 0);
+        // Entries the model gave no vector for: left queued, tried again in 30 s, not at once.
+        if (this.failedLast > 0) {
+          this.setMeta('meaningError', 'no vector for ' + this.failedLast + (this.failedLast === 1 ? ' entry' : ' entries') + ': tried again in 30 s')
+          await this.ctx.storage.setAlarm(Date.now() + EMBED_RETRY_MS)
+          return
+        }
         this.setMeta('meaningError', '')
       } catch (error) {
         console.error('[workbus] search by meaning (tried again in 30 s):', error)
@@ -362,38 +369,62 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
     // To embed: every chunk of every entry, a batch a call.
     const texts = planned.flatMap((one) => one.texts.map((text, chunk) => ({ one, text, chunk })))
     const vectors: { id: string; values: number[]; namespace: string; metadata: Record<string, string> }[] = []
+    // Each chunk's vector ID, by entry and chunk; an entry a chunk of which got no vector fails, alone,
+    // and stays queued for the next try, the rest going on.
+    const ids = new Map<string, string>()
+    const failed = new Set<string>()
+    const at = (key: string, chunk: number) => key + '\n' + chunk
     for (let i = 0; i < texts.length; i += EMBED_BATCH) {
       const batch = texts.slice(i, i + EMBED_BATCH)
       const { vectors: values, usage } = await meaning.embedder.embed(batch.map((item) => item.text), 'document')
       this.spend('index', usage)
-      for (let j = 0; j < batch.length; j++) vectors.push({ id: await vectorId(board, batch[j]!.one.key, batch[j]!.chunk), values: values[j]!, namespace: board, metadata: batch[j]!.one.metadata })
+      for (let j = 0; j < batch.length; j++) {
+        const { one, chunk } = batch[j]!
+        const values_ = values[j]
+        if (!Array.isArray(values_) || values_.length === 0) {
+          failed.add(one.key)
+          continue
+        }
+        const id = await vectorId(board, one.key, chunk)
+        ids.set(at(one.key, chunk), id)
+        vectors.push({ id, values: values_, namespace: board, metadata: one.metadata })
+      }
     }
-    for (let i = 0; i < vectors.length; i += 500) await meaning.vectors.upsert(vectors.slice(i, i + 500))
+    const taking = planned.filter((one) => !failed.has(one.key) && one.texts.every((_, chunk) => ids.has(at(one.key, chunk))))
+    for (const one of planned) if (!taking.includes(one)) failed.add(one.key)
+    if (failed.size) console.warn('[workbus] search by meaning: no vector for ' + failed.size + ' entries (' + [...failed].slice(0, 5).join(', ') + '): left to try again')
+    const upserting = vectors.filter((vector) => !failed.has(vector.metadata.entry!))
+    for (let i = 0; i < upserting.length; i += 500) await meaning.vectors.upsert(upserting.slice(i, i + 500))
     // What each entry no longer has (fewer chunks than before): deleted.
     const stale: string[] = []
-    for (const one of planned) {
+    for (const one of taking) {
       const keep = new Set(await Promise.all(one.texts.map((_, chunk) => vectorId(board, one.key, chunk))))
       for (const row of this.sql.exec<{ vid: string }>('select vid from chunks where key = ?', one.key).toArray()) if (!keep.has(row.vid as string)) stale.push(row.vid as string)
     }
     if (stale.length) await meaning.vectors.deleteByIds(stale)
     this.ctx.storage.transactionSync(() => {
-      for (const one of planned) {
+      for (const one of taking) {
         this.sql.exec('delete from chunks where key = ?', one.key)
-        for (let chunk = 0; chunk < one.texts.length; chunk++) this.sql.exec('insert into chunks (vid, key, chunk, text) values (?, ?, ?, ?) on conflict (vid) do update set key = excluded.key, chunk = excluded.chunk, text = excluded.text', vectors.find((vector) => vector.metadata.entry === one.key && vector.id.endsWith(':' + chunk))!.id, one.key, chunk, one.texts[chunk]!)
+        for (let chunk = 0; chunk < one.texts.length; chunk++) this.sql.exec('insert into chunks (vid, key, chunk, text) values (?, ?, ?, ?) on conflict (vid) do update set key = excluded.key, chunk = excluded.chunk, text = excluded.text', ids.get(at(one.key, chunk))!, one.key, chunk, one.texts[chunk]!)
         this.sql.exec('insert into embedded (key, hash) values (?, ?) on conflict (key) do update set hash = excluded.hash', one.key, one.hash)
         done.push({ key: one.key, seq: one.seq })
       }
       // Taken unless it was queued again meanwhile (a newer change to embed next turn).
       for (const { key, seq } of done) this.sql.exec('delete from embed_queue where key = ? and seq = ?', key, seq)
     })
-    return turn.length
+    this.failedLast = failed.size
+    return done.length
   }
+  /** How many entries the last turn couldn't embed (left queued). */
+  private failedLast = 0
 
   /** What embedding cost, for indexing or for queries, kept per board. */
   private spend(what: 'index' | 'query', usage: Usage) {
     const prefix = 'cost.' + what + '.'
     this.setMeta(prefix + 'tokens', String(Number(this.meta(prefix + 'tokens') ?? 0) + usage.tokens))
-    this.setMeta(prefix + 'usd', String(Number(this.meta(prefix + 'usd') ?? 0) + usage.usd))
+    // A model with no known price: its tokens count, its dollars aren't guessed (unpriced says so).
+    if (usage.usd === null) this.setMeta('cost.unpriced', '1')
+    else this.setMeta(prefix + 'usd', String(Number(this.meta(prefix + 'usd') ?? 0) + usage.usd))
     this.setMeta(prefix + 'calls', String(Number(this.meta(prefix + 'calls') ?? 0) + 1))
     if (usage.estimated) this.setMeta('cost.estimated', '1')
   }
@@ -417,7 +448,7 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
         on: meaning !== null,
         model: meaning?.meaning.embedder.model ?? null,
         backfill: { running: pending > 0, pending, embedded: count('select count(*) as n from embedded'), chunks: count('select count(*) as n from chunks') },
-        cost: { index: spent('index'), query: spent('query'), estimated: this.meta('cost.estimated') === '1' },
+        cost: { index: spent('index'), query: spent('query'), estimated: this.meta('cost.estimated') === '1', unpriced: this.meta('cost.unpriced') === '1' },
         error: this.meta('meaningError') || null,
       },
     }

@@ -6,7 +6,7 @@
 // what was indexed before meaning came on embedded by its backfill.
 import { env, runInDurableObject } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
-import { chunksOf, fuse, vectorFilter, vectorId } from '../src/search/meaning.ts'
+import { chunksOf, fuse, usageOf, vectorFilter, vectorId } from '../src/search/meaning.ts'
 import { fake, meaningLater, vectorsOf } from './worker.ts'
 import { api, freshBoard, tokenFor, until } from './helpers.ts'
 
@@ -238,6 +238,48 @@ describe('search by meaning', () => {
     } finally {
       fake.model = 'fake-embedder'
     }
+  })
+
+  it('leaves an entry the model gave no vector for queued, the rest embedded, and tries it again', async () => {
+    const name = freshBoard('searchm-novector')
+    const owner = await bearer(name, 'jared')
+    await post(name, owner, { channel: 'eng', text: 'warm up the index' })
+    await settled(name, owner)
+    const index = env.SEARCH.getByName(name) as unknown as { status(): Promise<{ meaning: { error: string | null; backfill: { pending: number; embedded: number } } }> }
+    // Alone: the turn takes nothing, so it says so and waits (30 s live) rather than spin.
+    fake.shortNext = true
+    const alone = await post(name, owner, { channel: 'eng', text: 'the weather is sunny' })
+    const short = await until(async () => {
+      const status = await index.status()
+      return status.meaning.error?.includes('no vector') ? status : null
+    }, 'the entry without a vector to show', 5_000)
+    expect([short.meaning.error, short.meaning.backfill.pending, short.meaning.backfill.embedded]).toEqual(['no vector for 1 entry: tried again in 30 s', 1, 1])
+    expect(entryVectors(name, 'm:' + alone.id)).toHaveLength(0)
+    await runInDurableObject(env.SEARCH.getByName(name), (instance) => (instance as unknown as { alarm(): Promise<void> }).alarm())
+    const after = await index.status()
+    expect([after.meaning.error, after.meaning.backfill.pending, after.meaning.backfill.embedded]).toEqual([null, 0, 2])
+    // In a batch: the others go on, and the one without a vector is embedded again on the next turn.
+    // (The alarm held off, so both are queued for one turn.)
+    await runInDurableObject(env.SEARCH.getByName(name), (_instance, state) => state.storage.setAlarm(Date.now() + 60_000))
+    const batch = [await post(name, owner, { channel: 'eng', text: 'the forecast says rain' }), await post(name, owner, { channel: 'eng', text: 'a zebra crossing near the office' })]
+    await until(async () => ((await index.status()).meaning.backfill.pending === 2 ? true : null), 'both to be queued', 5_000)
+    fake.shortNext = true
+    const embeds = fake.calls.filter((call) => call.op === 'embed').length
+    await runInDurableObject(env.SEARCH.getByName(name), (instance) => (instance as unknown as { alarm(): Promise<void> }).alarm())
+    const turns = fake.calls.filter((call) => call.op === 'embed').slice(embeds).map((call) => call.texts)
+    expect(turns).toEqual([['the forecast says rain', 'a zebra crossing near the office'], ['a zebra crossing near the office']])
+    for (const message of [alone, ...batch]) {
+      const vectors = entryVectors(name, 'm:' + message.id)
+      expect({ id: message.id, vectors: vectors.length, values: vectors.every(([, one]) => Array.isArray(one.values) && one.values.length > 0) }).toEqual({ id: message.id, vectors: 1, values: true })
+    }
+    expect((await index.status()).meaning.backfill.embedded).toBe(4)
+  })
+
+  it("prices a call by the model's own count, or its listed price, and never takes an unknown price as $0", () => {
+    expect(usageOf('@cf/google/embeddinggemma-2', ['x'], { prompt_tokens: 1_000_000, neurons: 154 })).toEqual({ tokens: 1_000_000, usd: 154 / 1000 * 0.011, estimated: false })
+    expect(usageOf('@cf/google/embeddinggemma-2', ['x'], { prompt_tokens: 1_000_000 }).usd).toBeCloseTo(0.0017)
+    expect(usageOf('@cf/someone/unknown-model', ['abcdefgh'])).toEqual({ tokens: 2, usd: null, estimated: true })
+    expect(usageOf('@cf/someone/unknown-model', ['x'], { prompt_tokens: 10 }).usd).toBeNull()
   })
 
   it('embeds what was indexed before meaning came on (its backfill), and retries when the model fails', async () => {
