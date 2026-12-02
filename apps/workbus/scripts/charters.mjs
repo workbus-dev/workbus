@@ -5,7 +5,7 @@
 // read (a doc changed since is refused, not overwritten).
 //   TOKEN=<owner token> node scripts/charters.mjs <board url> [--apply] [path...]
 //   ACCESS_TOKEN=$(cloudflared access token -app=https://workbus.dev) node scripts/charters.mjs https://workbus.dev/b/bus [--apply]
-// With no paths: org/seats/op, org/seats/advisor, org/seats/ada, org/templates/engineer, org/templates/writer.
+// With no paths: every seat and template the seed has (org/seats/*, org/templates/*): op, ada, advisor, builder, engineer, writer.
 import { SEED } from '../src/org/seed.ts'
 
 const args = process.argv.slice(2)
@@ -50,7 +50,8 @@ function diff(a, b) {
   return out
 }
 
-const wanted = paths.length ? paths : ['org/seats/op', 'org/seats/advisor', 'org/seats/ada', 'org/templates/engineer', 'org/templates/writer']
+// Every seed seat and template, from SEED itself: a seat the seed gains is in the list without naming it here.
+const wanted = paths.length ? paths : SEED.filter((doc) => doc.channel === 'org/seats' || doc.channel === 'org/templates').map((doc) => doc.channel + '/' + doc.slug)
 let changed = 0
 for (const path of wanted) {
   const seed = SEED.find((one) => one.channel + '/' + one.slug === path)
