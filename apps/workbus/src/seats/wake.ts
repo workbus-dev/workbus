@@ -8,6 +8,9 @@ import { WorkerEntrypoint } from 'cloudflare:workers'
 import { bus } from '../bus.ts'
 import { reconcile, ORG_WAKE, SEAT_PREFIX, WATCHDOG_WAKE, SCHEDULES_PREFIX, type SeatStub } from '../org/reconcile.ts'
 import type { Delivered, DeliveredContext } from './seat.ts'
+import { APPS_WAKE, reconcileApps, type AppHostStub } from '../apps/reconcile.ts'
+
+export const appHostOf = (env: Env) => (name: string) => env.APP_HOST.getByName(name) as unknown as AppHostStub
 
 const APP = 'worker:workbus-app'
 
@@ -22,6 +25,13 @@ export class Wake extends WorkerEntrypoint<Env> {
       const pass = await reconcile(bus(), seatOf(this.env), doc === undefined ? undefined : String(doc))
       console.log('wake: org ' + event.type + ' at ' + event.cursor + ': ' + pass.applied.map((seat) => seat.seat + ' ' + seat.wake).join(', ') + (pass.replies.length ? '; replied in ' + pass.replies.join(', ') : ''))
       return { reconciled: pass.applied, problems: pass.plan.problems.length, replies: pass.replies }
+    }
+    if (context.wake === APPS_WAKE) {
+      if (context.actor !== APP) throw new Error("wake: the apps' wake is the app's own, not " + context.actor + "'s")
+      const doc = event.message ? (event.message.re ?? event.message.id) : (event.payload?.id ?? undefined)
+      const pass = await reconcileApps(bus(), appHostOf(this.env), { changed: doc === undefined ? undefined : String(doc) })
+      console.log('wake: apps ' + event.type + ' at ' + event.cursor + ': ' + pass.checked.map((app) => app.name + (app.why ? ' refused' : ' applied')).join(', ') + (pass.replies.length ? '; replied in ' + pass.replies.join(', ') : ''))
+      return { checked: pass.checked.length, replies: pass.replies }
     }
     if (context.wake === WATCHDOG_WAKE) {
       if (context.actor !== APP) throw new Error("wake: the watchdog's wake is the app's own, not " + context.actor + "'s")

@@ -1,0 +1,97 @@
+// Apps' rules (src/apps/manifest.ts), the app mode of the egress policy (src/egress/policy.ts), and
+// the json#app@1 schema, in node: what a manifest may want, what may be granted from it, what the
+// app then gets, and where its requests may go.
+//   node scripts/app-check.ts
+import { APP_MODELS, canonical, checkApp, codeProblem, effective, grantsProblem, manifestProblem, wantsOf, appActor, type Grants, type Manifest } from '../src/apps/manifest.ts'
+import { decide, type EgressProps } from '../src/egress/policy.ts'
+import { APP_CAN } from '../src/org/grant.ts'
+import { plan, type Permission } from '../src/org/rules.ts'
+import { check as schemaCheck } from '../src/org/schema-check.ts'
+import { APP_SCHEMA, ORG_SCHEMAS } from '../src/org/schemas.ts'
+
+let failures = 0
+const check = (ok: boolean, what: string, detail: unknown = '') => {
+  if (!ok) failures++
+  console.log((ok ? 'ok   ' : 'FAIL ') + what + (detail === '' ? '' : '  ' + JSON.stringify(detail)))
+}
+const holds = APP_CAN as Record<string, Permission[]>
+const good: Manifest = { board: { 'eng/': ['read'], 'ops/': ['read', 'post'] }, schedule: true, ai: true, egress: ['API.Stripe.com', 'example.com'] }
+
+// -- the manifest ---------------------------------------------------------------------------------
+check(manifestProblem('tally', good, holds) === null, 'the design’s manifest applies', manifestProblem('tally', good, holds))
+check(/slug is its name/.test(manifestProblem('Tally', good, holds) ?? ''), 'an app’s name is a lowercase slug')
+check(manifestProblem('a'.repeat(28), {}, holds) === null && /slug/.test(manifestProblem('a'.repeat(29), {}, holds) ?? ''), 'a name is at most 28 characters, so app-<name> is a profile key')
+check(/class name/.test(manifestProblem('tally', { class: 'not-a-class' }, holds) ?? ''), 'its class is a class name')
+for (const pattern of ['org/', 'org/seats', 'apps/', 'apps/tally', 'dm/', 'dm/op', '*'])
+  check(/nothing in org\/, apps\/, or dm\//.test(manifestProblem('tally', { board: { [pattern]: ['read'] } }, holds) ?? ''), 'an app is given nothing at ' + pattern)
+check(/sync/.test(manifestProblem('tally', { board: { 'eng/': ['read', 'sync'] as Permission[] } }, holds) ?? ''), 'an app may not ask for sync')
+check(/manage/.test(manifestProblem('tally', { board: { 'eng/': ['manage'] as Permission[] } }, holds) ?? ''), 'or manage')
+check(/more than the app holds/.test(manifestProblem('tally', { board: { 'sales/': ['read'] } }, holds) ?? ''), 'an app may want no more than the app Worker holds', manifestProblem('tally', { board: { 'sales/': ['read'] } }, holds))
+check(/neither a channel/.test(manifestProblem('tally', { board: { 'Eng Stuff/': ['read'] } }, holds) ?? ''), 'its board names channel patterns')
+check(/claude-haiku-5-5/.test(manifestProblem('tally', { ai: 'dynamic/apps' }, holds) ?? ''), 'its ai is a model the app calls', manifestProblem('tally', { ai: 'dynamic/apps' }, holds))
+check(manifestProblem('tally', { ai: APP_MODELS[0] }, holds) === null, 'or names it')
+for (const host of ['https://api.stripe.com', 'api.stripe.com:8443', '*.stripe.com', 'api.stripe.com/v1', 'localhost', 'box.internal', '127.0.0.1', '10.0.0.5', 'metadata.google.internal'])
+  check(manifestProblem('tally', { egress: [host] }, holds) !== null, 'its egress refuses ' + host, manifestProblem('tally', { egress: [host] }, holds))
+const wants = wantsOf(good)
+check(canonical(wants) === canonical({ board: { 'eng/': ['read'], 'ops/': ['read', 'post'] }, schedule: true, ai: 'anthropic/claude-haiku-5-5', egress: ['api.stripe.com', 'example.com'] }), 'wants: ai true is the default model, hosts lowercased and sorted', wants)
+check(canonical(wantsOf({ board: { 'eng/': ['edit'] } }).board) === canonical({ 'eng/': ['read', 'edit'] }), 'wants: edit implies read, as the board reads it')
+
+// -- the doc --------------------------------------------------------------------------------------
+const doc = (blocks: { schema: string; version: number; data: unknown }[], slug = 'tally') => ({ id: '40', slug, title: 'Tally', revision: 41, blocks })
+const ok = checkApp(doc([{ schema: 'app', version: 1, data: good }]), holds)
+check(ok.why === null && ok.manifest?.className === 'App' && ok.manifest.title === 'Tally' && ok.manifest.revision === 41, 'a spec doc with a manifest applies, its class App by default', ok)
+check(/no json#app@1 block/.test(checkApp(doc([]), holds).why ?? ''), 'a spec doc without a manifest does not apply')
+check(/2 json#app blocks/.test(checkApp(doc([{ schema: 'app', version: 1, data: {} }, { schema: 'app', version: 1, data: {} }]), holds).why ?? ''), 'nor one with two')
+check(/more than the app holds/.test(checkApp(doc([{ schema: 'app', version: 1, data: { board: { 'sales/': ['read'] } } }]), holds).why ?? ''), 'nor one that wants what the app Worker does not hold')
+
+// -- grants within wants, and what the app gets -----------------------------------------------------
+const within = (grants: Grants) => grantsProblem(grants, wants)
+check(within({}) === null, 'granting nothing is within any wants')
+check(within({ board: { 'ops/': ['post'] }, ai: 'anthropic/claude-haiku-5-5', egress: ['Example.com'] }) === null, 'some of what is wanted', within({ board: { 'ops/': ['post'] }, ai: 'anthropic/claude-haiku-5-5', egress: ['Example.com'] }))
+check(/nothing at eng\/x/.test(within({ board: { 'eng/x': ['read'] } }) ?? ''), 'a grant at a pattern the manifest does not name is refused (a pattern is granted as asked)')
+check(/post at eng\//.test(within({ board: { 'eng/': ['post'] } }) ?? ''), 'more at a pattern than it asks for is refused')
+check(/react at ops\//.test(within({ board: { 'ops/': ['react'] } }) ?? '') , 'react implies read, but read does not give react')
+check(/schedule/.test(grantsProblem({ schedule: true }, wantsOf({})) ?? ''), 'schedule only if asked for')
+check(/doesn't ask for ai/.test(grantsProblem({ ai: 'anthropic/claude-haiku-5-5' }, wantsOf({})) ?? ''), 'ai only if asked for')
+check(/no egress to evil.example/.test(within({ egress: ['evil.example'] }) ?? ''), 'egress only to the hosts asked for')
+const all: Grants = { board: { 'eng/': ['read'], 'ops/': ['read', 'post'] }, schedule: true, ai: 'anthropic/claude-haiku-5-5', egress: ['api.stripe.com', 'example.com'] }
+check(canonical(effective(all, wants)) === canonical(all), 'the app gets what is granted and wanted')
+const less = wantsOf({ board: { 'ops/': ['read'] }, egress: ['example.com'] })
+check(canonical(effective(all, less)) === canonical({ board: { 'ops/': ['read'] }, egress: ['example.com'] }), 'a manifest that asks for less takes the rest away', effective(all, less))
+check(canonical(effective({}, wants)) === '{}', 'and nothing granted is nothing')
+check(canonical({ b: [1, { d: 1, c: 2 }], a: undefined }) === canonical({ b: [1, { c: 2, d: 1 }] }), 'canonical: key order and undefined do not matter')
+check(appActor('tally') === 'worker:workbus-app+app-tally', 'the app writes as worker:workbus-app+app-<name>')
+
+// -- code -------------------------------------------------------------------------------------------
+const code = { mainModule: 'app.js', modules: { 'app.js': 'export class App {}' }, className: 'App' }
+check(codeProblem(code) === null, 'a module set installs')
+check(/isn't one of the modules/.test(codeProblem({ ...code, mainModule: 'main.js' }) ?? ''), 'its main module is one of its modules')
+check(/module path/.test(codeProblem({ ...code, modules: { ...code.modules, '../x.js': '' } }) ?? ''), 'module paths stay inside')
+check(/named \.js/.test(codeProblem({ ...code, modules: { ...code.modules, 'x.txt': '' } }) ?? ''), 'a string module is JavaScript')
+check(/over/.test(codeProblem({ ...code, modules: { ...code.modules, 'big.js': 'x'.repeat(1_000_001) } }) ?? ''), 'code is at most a megabyte')
+
+// -- the egress, mode app -----------------------------------------------------------------------------
+const app: EgressProps = { seat: 'app-tally', mode: 'app', hosts: ['example.com'] }
+const status = (d: ReturnType<typeof decide>) => (d.ok ? 200 : d.status)
+for (const method of ['GET', 'POST', 'PUT', 'DELETE']) {
+  const d = decide(method, 'https://example.com/v1/things', app)
+  check(d.ok && d.credential === null, 'an app ' + method + 's a granted host, with no credential added', d)
+}
+check(status(decide('GET', 'https://EXAMPLE.com/', app)) === 200, 'hosts match whatever their case')
+for (const url of ['https://example.org/', 'https://www.example.com/', 'https://example.com.evil.net/', 'https://api.github.com/', 'http://127.0.0.1/', 'http://localhost/'])
+  check(status(decide('GET', url, app)) === 403, 'an app is refused ' + url)
+check(status(decide('GET', 'http://example.com/', app)) === 403, 'an app reaches a granted host over https only')
+check(status(decide('GET', 'https://example.com:8443/', app)) === 403, 'on 443 only')
+check(status(decide('GET', 'https://example.com/', { seat: 'app-tally', mode: 'app' })) === 403, 'an app granted no hosts reaches none')
+
+// -- the schema, and the seats ------------------------------------------------------------------------
+check(ORG_SCHEMAS.includes(APP_SCHEMA), 'org-setup registers json#app@1 with the org’s schemas')
+check(schemaCheck(APP_SCHEMA.schema, good).length === 0, 'the design’s manifest fits json#app@1', schemaCheck(APP_SCHEMA.schema, good))
+check(schemaCheck(APP_SCHEMA.schema, { board: { 'eng/': ['manage'] } }).length > 0, 'json#app@1 refuses manage itself')
+check(schemaCheck(APP_SCHEMA.schema, { wants: {} }).length > 0, 'and fields it does not know')
+const seatDoc = { id: '9', channel: 'org/seats', slug: 'app-tally', title: 'Tally', revision: 9, text: '', blocks: [{ schema: 'seat', version: 1, data: { tools: ['board'], can: {}, wakes: [] } }] }
+check(plan([seatDoc], holds).problems.some((problem) => /can't start with app-/.test(problem.why)), 'no seat may be named app-<x>, an app’s profile', plan([seatDoc], holds).problems)
+check('apps/' in APP_CAN, 'the app Worker holds apps/, to read manifests and reply in their threads')
+
+console.log(failures ? failures + ' failed' : 'all passed')
+process.exit(failures ? 1 : 0)

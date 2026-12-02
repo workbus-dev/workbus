@@ -13,7 +13,10 @@ import { bus } from './bus.ts'
 import { sessionName, type SessionStub } from './harness/pi.ts'
 import { boot } from './org/boot.ts'
 import { reconcile } from './org/reconcile.ts'
-import { seatOf } from './seats/wake.ts'
+import { appHostOf, seatOf } from './seats/wake.ts'
+import { reconcileApps } from './apps/reconcile.ts'
+import type { AppStatus } from './apps/host.ts'
+import type { AppCode, Grants } from './apps/manifest.ts'
 import { OPERATOR } from './seats/watch.ts'
 
 export { Seat } from './seats/seat.ts'
@@ -22,6 +25,9 @@ export { SeatWorkspace } from './seats/workspace.ts'
 export { Wake } from './seats/wake.ts'
 export { Egress } from './egress/egress.ts'
 export { Watch } from './seats/watch.ts'
+export { AppHost } from './apps/host.ts'
+export { AppBoard } from './apps/board.ts'
+export { AppAI } from './apps/ai.ts'
 
 /** Once per isolate: the org seeded, the reconciler's wake set, and a first pass (org/boot.ts). */
 let booting: Promise<unknown> | null = null
@@ -47,6 +53,12 @@ export default {
     if (import.meta.env.DEV && new URL(request.url).pathname === '/dev/web') return devWeb(request, env, ctx)
     if (import.meta.env.DEV && new URL(request.url).pathname === '/dev/github') return Response.json(await installedRepositories(env as never))
     ctx.waitUntil(bootOnce(env))
+    // An app's own HTTP (design/workbus.md §7.1), to its AppHost and its Facet: the board's owner alone.
+    const served = /^\/apps\/([a-z][a-z0-9-]{0,27})\/api(\/.*)?$/.exec(new URL(request.url).pathname)
+    if (served) return serveApp(env, request, served[1]!, served[2] ?? '/')
+    // Apps: their versions, head, and grants (the owner sets grants here until the Powerbox, step 2).
+    const apps = /^\/api\/apps(?:\/([a-z][a-z0-9-]{0,27})(?:\/(versions|head|grants))?)?$/.exec(new URL(request.url).pathname)
+    if (apps) return appsApi(env, request, apps[1], apps[2])
     const seat = /^\/api\/seats\/([a-z][a-z0-9-]{0,31})$/.exec(new URL(request.url).pathname)?.[1]
     if (seat && request.method === 'GET') return seatStatus(env, seat, new URL(request.url).searchParams.get('file'))
     // Finishing a let-go (§5.7) for a seat whose doc is already gone: its sessions and workspace torn down. Behind Access.
@@ -61,6 +73,69 @@ export default {
     return handler.fetch(request)
   },
 } satisfies ExportedHandler<Env>
+
+/** Headers that never reach an app: the person's credentials, and the app's own routing. */
+const WITHHELD = ['cookie', 'authorization', 'cf-access-jwt-assertion', 'cf-access-token', 'cf-access-client-id', 'cf-access-client-secret', 'x-dev-token', 'x-workbus-app']
+
+/**
+ * /apps/<name>/api/<path>: the app's own HTTP, for the board's owner. The app sees /<path> on its
+ * own origin, without the person's credentials; its AppHost loads head and forwards to the Facet.
+ */
+async function serveApp(env: Env, request: Request, name: string, rest: string): Promise<Response> {
+  if ((await roleOf(env, request)) !== 'owner') return Response.json({ error: "only the board's owner uses an app, until apps are shared" }, { status: 403 })
+  const url = new URL(request.url)
+  const headers = new Headers(request.headers)
+  for (const header of WITHHELD) headers.delete(header)
+  headers.set('x-workbus-app', name)
+  headers.set('x-workbus-base', '/apps/' + name + '/api')
+  const body = request.method === 'GET' || request.method === 'HEAD' ? null : await request.arrayBuffer()
+  const forwarded = new Request(new URL(rest + url.search, 'https://' + name + '.app.workbus.internal'), { method: request.method, headers, body, redirect: 'manual' })
+  return env.APP_HOST.getByName(name).fetch(forwarded)
+}
+
+type HostStub = {
+  status(name: string): Promise<AppStatus>
+  install(name: string, code: AppCode): Promise<{ hash: string; created: boolean }>
+  setHead(name: string, hash: string): Promise<{ head: string; previous: string | null }>
+  setGrants(name: string, grants: Grants): Promise<{ grants: Grants; effective: Grants }>
+}
+
+/**
+ * The owner's API for apps (until the builder, step 5, and the Powerbox, step 2):
+ *   GET  /api/apps                  every spec doc in apps/, checked, with its AppHost's status
+ *   GET  /api/apps/<name>           one
+ *   POST /api/apps/<name>/versions  { mainModule, modules, className? }: installs a version (by hash)
+ *   PUT  /api/apps/<name>/head      { hash }: moves head, which restarts the app on that code
+ *   PUT  /api/apps/<name>/grants    { board?, schedule?, ai?, egress? }: within the manifest's wants
+ * Each reads the spec doc first, so the AppHost has its manifest as the board has it now.
+ */
+async function appsApi(env: Env, request: Request, name: string | undefined, what: string | undefined): Promise<Response> {
+  if ((await roleOf(env, request)) !== 'owner') return Response.json({ error: "only the board's owner manages apps" }, { status: 403 })
+  const hostOf = (app: string) => env.APP_HOST.getByName(app) as unknown as HostStub
+  const pass = await reconcileApps(bus(), appHostOf(env), name ? { only: name } : {})
+  const describe = async (check: (typeof pass.checked)[number]) => ({ name: check.name, doc: check.doc, revision: check.revision, problem: check.why, ...(check.why ? {} : await hostOf(check.name).status(check.name)) })
+  if (!name) {
+    if (request.method !== 'GET') return Response.json({ error: 'GET /api/apps' }, { status: 405 })
+    return Response.json({ apps: await Promise.all(pass.checked.map(describe)) })
+  }
+  const check = pass.checked[0]
+  if (!check) return Response.json({ error: 'no spec doc apps/' + name }, { status: 404 })
+  if (!what) return Response.json(await describe(check))
+  if (check.why) return Response.json({ error: 'apps/' + name + " can't apply: " + check.why }, { status: 409 })
+  const input = (await request.json().catch(() => null)) as Record<string, unknown> | null
+  if (!input || typeof input !== 'object') return Response.json({ error: 'a JSON body' }, { status: 400 })
+  const host = hostOf(name)
+  try {
+    if (what === 'versions' && request.method === 'POST') return Response.json(await host.install(name, { mainModule: input.mainModule, modules: input.modules, className: input.className ?? check.manifest!.className } as AppCode))
+    if (what === 'head' && request.method === 'PUT') return Response.json(await host.setHead(name, String(input.hash)))
+    if (what === 'grants' && request.method === 'PUT') return Response.json(await host.setGrants(name, input as Grants))
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    const code = /^([a-z_]+):/.exec(message)?.[1]
+    return Response.json({ error: message }, { status: code === 'no_version' ? 404 : code ? 409 : 500 })
+  }
+  return Response.json({ error: request.method + ' ' + what + ' is not a route' }, { status: 405 })
+}
 
 /** GET /api/briefs: the brief's body for the 24 hours to now, as the 07:00 schedule would write it, without writing it. */
 async function briefPreview(env: Env, request: Request): Promise<Response> {
