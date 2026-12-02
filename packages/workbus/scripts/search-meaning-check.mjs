@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Search by meaning against a running board with real embeddings (the bus's wrangler dev, with Workers
-// AI and the workbus-search-dev Vectorize index): a spec like apps/standup's is found first by a query
+// AI's EmbeddingGemma 2 and the workbus-search-dev Vectorize index): a spec like apps/standup's is found first by a query
 // that shares no words with it, by meaning and by both; a DM by its owner and not by a member; q's
 // filters hold; and an owner sees what embedding cost. With a count, it also times embedding that
 // many posts. It writes to the board (channels apps/check-<run>, checks/meaning-<run>, and dm/ada).
@@ -58,6 +58,8 @@ check(both.hits[0]?.snippet?.text?.length > 0, "a meaning hit's snippet is its t
 check(!meaning.hits.some((hit) => hit.id === others[2].id || hit.id === others[5].id), 'unrelated posts are no meaning hit (under the similarity floor)', meaning.hits.map((hit) => hit.id))
 const lunch = await search(owner, 'when do we eat together in:' + chat, '&mode=meaning')
 check(lunch.hits[0]?.id === others[2].id, '"when do we eat together" finds the lunch post first', lunch.hits.map((hit) => [hit.id, hit.snippet.text.slice(0, 40)]))
+const nothing = await search(owner, 'quantum chromodynamics lecture notes in:' + chat + ' in:' + apps, '&mode=meaning')
+check(nothing.hits.length === 0, 'a query about nothing on the board finds nothing by meaning', nothing.hits.map((hit) => hit.snippet.text.slice(0, 40)))
 const secretFound = await until(async () => ((await search(owner, 'renaming the striped animal project', '&mode=meaning')).hits.some((hit) => hit.id === secret.id) ? true : null))
 check(Boolean(secretFound), 'the owner finds the DM by meaning')
 const forMember = await search(member, 'renaming the striped animal project', '&mode=meaning&limit=50')

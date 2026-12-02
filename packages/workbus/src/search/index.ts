@@ -165,9 +165,12 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
     if (!mount || !this.meaningOf) return null
     const meaning = typeof this.meaningOf === 'function' ? this.meaningOf(mount.name) : this.meaningOf
     if (!meaning) return null
-    // Meaning just came on: everything indexed so far is to be embedded (its backfill).
-    if (this.meta('meaningStarted') === null) {
+    // Meaning just came on, or with another model: everything indexed so far is to be embedded (its
+    // backfill), each vector replaced in place by the new model's.
+    if (this.meta('meaningStarted') === null || this.meta('meaningModel') !== meaning.embedder.model) {
       this.setMeta('meaningStarted', String(Date.now()))
+      this.setMeta('meaningModel', meaning.embedder.model)
+      this.setMeta('cost.estimated', '0')
       this.sql.exec('insert into embed_queue (key, seq) select key, 0 from entries where true on conflict (key) do nothing')
     }
     return { board: mount.name, meaning }
@@ -341,7 +344,7 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
       }
       const texts = chunksOf(String(entry.body))
       const metadata = { channel: String(entry.channel), kind: String(entry.kind), thread: String(entry.thread), entry: key as string }
-      const hash = JSON.stringify([texts, metadata])
+      const hash = JSON.stringify([meaning.embedder.model, texts, metadata])
       const had = this.sql.exec<{ hash: string }>('select hash from embedded where key = ?', key).toArray()[0]
       if (had?.hash === hash) done.push({ key: key as string, seq: seq as number })
       else planned.push({ key: key as string, seq: seq as number, hash, texts, metadata })
@@ -545,9 +548,11 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
     const best = new Map<string, string>()
     const vids = found.matches.map((match) => match.id)
     const chunks = new Map(this.sql.exec<{ vid: string; key: string; text: string }>('select vid, key, text from chunks where vid in (select value from json_each(?))', JSON.stringify(vids)).toArray().map((row) => [row.vid as string, row]))
-    for (const match of [...found.matches].sort((a, b) => b.score - a.score)) {
-      // Only what's near enough to be about it: the nearest of the unrelated isn't a hit.
-      if (match.score < (meaning.minScore ?? 0)) break
+    const sorted = [...found.matches].sort((a, b) => b.score - a.score)
+    // Only what's near enough to be about it: at least the floor, and within the band below the best (the nearest of the unrelated isn't a hit).
+    const floor = Math.max(meaning.minScore ?? 0, (sorted[0]?.score ?? 0) - (meaning.band ?? Infinity))
+    for (const match of sorted) {
+      if (match.score < floor) break
       const chunk = chunks.get(match.id)
       if (!chunk || best.has(chunk.key as string)) continue
       best.set(chunk.key as string, chunk.text as string)

@@ -42,6 +42,8 @@ export const fake = {
   calls: [] as { op: 'upsert' | 'delete' | 'query' | 'embed'; ids?: string[]; namespace?: string; filter?: Record<string, unknown>; texts?: string[] }[],
   /** The next embed throws, as a model that's down would. */
   failNext: false,
+  /** The model the embedder says it is: a test changes it to see everything embedded again. */
+  model: 'fake-embedder',
 }
 
 const passes = (metadata: Record<string, string>, filter: Record<string, unknown> | undefined) => {
@@ -60,7 +62,9 @@ export const fakeMeaning: Meaning = {
   // Orthogonal (nothing in common) scores 0: anything with a concept in common is near enough.
   minScore: 0.1,
   embedder: {
-    model: 'fake-embedder',
+    get model() {
+      return fake.model
+    },
     async embed(texts, as) {
       fake.calls.push({ op: 'embed', texts })
       if (fake.failNext) {

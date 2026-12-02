@@ -4,10 +4,14 @@
 // the Workers AI one: chunking, vector IDs, the fusion of two rankings, and the doc boost.
 import type { Kind } from './query.ts'
 
-/** The embedding model, 768 dimensions, 512 input tokens. */
-export const EMBEDDING_MODEL = '@cf/google/embeddinggemma-300m'
-/** A chunk's size in characters: about 400 tokens at four characters a token, under the model's 512 with its prompt. */
-export const CHUNK_CHARS = 1600
+/** The embedding model: EmbeddingGemma 2, 768 dimensions, 8,192 input tokens, and it says what each call used. */
+export const EMBEDDING_MODEL = '@cf/google/embeddinggemma-2'
+/**
+ * A chunk's size in characters: about 750 tokens. The model takes 8,192, but a vector stands for all
+ * of its text, so a smaller chunk ranks for what it's about rather than being near everything a long
+ * section says. A doc is already one entry per section; this splits only a long section or message.
+ */
+export const CHUNK_CHARS = 3000
 /** Texts a Workers AI call embeds at once. */
 export const EMBED_BATCH = 50
 /** Reciprocal rank fusion's k. */
@@ -34,10 +38,17 @@ export type VectorStore = {
  * Search by meaning for a deployment: what embeds, where the vectors go, and the least similarity a
  * hit needs (below it, a vector is only the nearest of what's unrelated).
  */
-export type Meaning = { embedder: Embedder; vectors: VectorStore; minScore?: number }
+export type Meaning = { embedder: Embedder; vectors: VectorStore; minScore?: number; band?: number }
 
-/** EmbeddingGemma's cosine for what's related: measured on a dev board, related texts scored 0.42 to 0.61 and unrelated ones under 0.22. */
-export const MIN_SCORE = 0.3
+/**
+ * What a hit needs, for EmbeddingGemma 2, measured on a dev board (nine queries over 245 entries):
+ * its cosines run high and close together, the answer 0.70 to 0.85 and the unrelated 0.58 to 0.70,
+ * so no one number divides them. A hit needs at least MIN_SCORE (a query about nothing on the board
+ * topped out at 0.62), and to be within BAND of the best match: what's about the query stands out,
+ * and the rest sit together below it.
+ */
+export const MIN_SCORE = 0.65
+export const BAND = 0.06
 
 type Ai = { run(model: string, input: unknown): Promise<unknown> }
 
@@ -45,10 +56,11 @@ type Ai = { run(model: string, input: unknown): Promise<unknown> }
  * Search by meaning on Workers AI and Vectorize: the AI binding embeds (EmbeddingGemma's prompts: a
  * query as a search query, a document with its title), the Vectorize binding keeps the vectors.
  */
-export function workersAiMeaning(ai: Ai, vectors: VectorStore, model = EMBEDDING_MODEL, minScore = MIN_SCORE): Meaning {
+export function workersAiMeaning(ai: Ai, vectors: VectorStore, model = EMBEDDING_MODEL, minScore = MIN_SCORE, band = BAND): Meaning {
   return {
     vectors,
     minScore,
+    band,
     embedder: {
       model,
       async embed(texts, as) {

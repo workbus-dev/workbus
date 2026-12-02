@@ -75,7 +75,7 @@ describe('search by meaning', () => {
     expect(parts.map((part) => part.slice('Release\n'.length)).join(' ').replace(/\s+/g, ' ')).toBe(long)
     const name = freshBoard('searchm-chunks')
     const owner = await bearer(name, 'jared')
-    const body = '# Plan\n\nShort intro.\n\n## Rollout\n\n' + Array.from({ length: 120 }, (_, i) => 'Step ' + i + ' of the rollout moves one more region.').join(' ') + '\n'
+    const body = '# Plan\n\nShort intro.\n\n## Rollout\n\n' + Array.from({ length: 300 }, (_, i) => 'Step ' + i + ' of the rollout moves one more region.').join(' ') + '\n'
     const doc = (await api(name, 'POST', '/docs', { channel: 'docs/ops', slug: 'plan', body }, owner)).body.message as { id: string }
     await settled(name, owner)
     const key = 'd:' + doc.id + ':plan/rollout'
@@ -137,6 +137,25 @@ describe('search by meaning', () => {
     expect(ids(await search(name, member, 'sunny weather', '&mode=meaning'))).toContain(open.id)
   })
 
+  it("keeps a hit the index still has out once it's deleted, by words, meaning, and both: the read as the caller drops it", async () => {
+    const name = freshBoard('searchm-lagging')
+    const owner = await bearer(name, 'jared')
+    const kept = await post(name, owner, { channel: 'eng', text: 'the zebra plan, kept' })
+    const gone = await post(name, owner, { channel: 'eng', text: 'the zebra plan, deleted' })
+    await settled(name, owner)
+    // The index stops hearing the log (its cursor moved far past the head), so it never learns of the delete.
+    await runInDurableObject(env.LEDGER.getByName(name), (_instance, state) => state.storage.sql.exec("update outbox set seq = 1000000000 where destination = 'search'"))
+    expect((await api(name, 'POST', '/messages/' + gone.id + '/delete', {}, owner)).status).toBe(200)
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    expect(entryVectors(name, 'm:' + gone.id)).toHaveLength(1)
+    const seen = []
+    for (const mode of ['words', 'meaning', 'both']) {
+      const answer = await search(name, owner, mode === 'words' ? 'zebra plan' : 'striped animal plans', '&mode=' + mode)
+      seen.push({ mode, ids: ids(answer), leaked: JSON.stringify(answer).includes('deleted') })
+    }
+    expect(seen).toEqual(['words', 'meaning', 'both'].map((mode) => ({ mode, ids: [kept.id], leaked: false })))
+  })
+
   it("applies q's filters to meaning's hits", async () => {
     const name = freshBoard('searchm-filters')
     const owner = await bearer(name, 'jared')
@@ -185,6 +204,26 @@ describe('search by meaning', () => {
     const status = await (env.SEARCH.getByName(name) as unknown as { status(): Promise<{ meaning: { cost: { index: { calls: number } }; model: string } }> }).status()
     expect(status.meaning.model).toBe('fake-embedder')
     expect(status.meaning.cost.index.calls).toBeGreaterThan(0)
+  })
+
+  it("embeds everything again when the model changes, each vector replaced where it was", async () => {
+    const name = freshBoard('searchm-model')
+    const owner = await bearer(name, 'jared')
+    const message = await post(name, owner, { channel: 'eng', text: 'the weather is sunny' })
+    await settled(name, owner)
+    const [vid] = entryVectors(name, 'm:' + message.id)[0]!
+    const upserts = () => fake.calls.filter((call) => call.op === 'upsert' && call.ids?.includes(vid)).length
+    const before = upserts()
+    fake.model = 'fake-embedder-2'
+    try {
+      // The next thing the index does (a search here) sees the new model, and queues everything.
+      await until(async () => (await search(name, owner, 'weather'), upserts() > before ? true : null), 'the new model to embed it again', 5_000)
+      const done = await settled(name, owner)
+      expect(done.meaning.backfill.embedded).toBe(1)
+      expect(entryVectors(name, 'm:' + message.id).map(([id]) => id)).toEqual([vid])
+    } finally {
+      fake.model = 'fake-embedder'
+    }
   })
 
   it('embeds what was indexed before meaning came on (its backfill), and retries when the model fails', async () => {
