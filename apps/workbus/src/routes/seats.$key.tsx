@@ -1,7 +1,7 @@
 // A seat (design/workbus.md §5): who it is, its state, its charter (its seat doc's prose), what it's
 // on now (the threads its sessions run or are parked in, its tasks, the holds it waits on), its
 // spend this period against its budget, and its last runs. Live: useSeats polls its Seat.
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { Avatar, SeatState } from '@/components/system'
 import { Markdown } from '@/docs/markdown'
 import { ListPane } from '@/shell/list-pane'
@@ -150,6 +150,7 @@ function SeatDetail({ seat }: { seat: SeatView }) {
                   <th className="py-1.5 font-normal">Outcome</th>
                   <th className="py-1.5 text-right font-normal">Cost</th>
                   <th className="py-1.5 text-right font-normal">Time</th>
+                  <th className="py-1.5 text-right font-normal">Transcript</th>
                 </tr>
               </thead>
               <tbody>
@@ -164,6 +165,12 @@ function SeatDetail({ seat }: { seat: SeatView }) {
                     <td className="py-1.5 text-right font-mono text-mono-ui tabular-nums">{usd(run.cost)}</td>
                     <td className="py-1.5 text-right font-mono text-mono-ui text-muted-foreground tabular-nums">
                       <Clock at={run.ended} /> · {run.steps} steps · {seconds(run)}s
+                    </td>
+                    <td className="py-1.5 text-right font-mono text-mono-ui">
+                      {/* The run's transcript (runs.get), from K2 through the store: the owner's alone. */}
+                      <Link to="/runs/$id" params={{ id: run.id }} data-testid="run-transcript" className="underline decoration-line-strong underline-offset-2 hover:decoration-text" onClick={(event) => event.stopPropagation()}>
+                        open
+                      </Link>
                     </td>
                   </tr>
                 ))}

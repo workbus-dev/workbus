@@ -22,6 +22,7 @@ import { Route as DevSystemRouteImport } from './routes/dev.system'
 import { Route as DocsIdRouteImport } from './routes/docs.$id'
 import { Route as OrgIndexRouteImport } from './routes/org.index'
 import { Route as RequestsIdRouteImport } from './routes/requests.$id'
+import { Route as RunsIdRouteImport } from './routes/runs.$id'
 import { Route as SeatsKeyRouteImport } from './routes/seats.$key'
 import { Route as OrgTeamsSlugRouteImport } from './routes/org.teams.$slug'
 
@@ -90,6 +91,11 @@ const RequestsIdRoute = RequestsIdRouteImport.update({
   path: '/requests/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RunsIdRoute = RunsIdRouteImport.update({
+  id: '/runs/$id',
+  path: '/runs/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SeatsKeyRoute = SeatsKeyRouteImport.update({
   id: '/seats/$key',
   path: '/seats/$key',
@@ -113,6 +119,7 @@ export interface FileRoutesByFullPath {
   '/dev/system': typeof DevSystemRoute
   '/docs/$id': typeof DocsIdRoute
   '/requests/$id': typeof RequestsIdRoute
+  '/runs/$id': typeof RunsIdRoute
   '/seats/$key': typeof SeatsKeyRoute
   '/apps/': typeof AppsIndexRoute
   '/org/': typeof OrgIndexRoute
@@ -130,6 +137,7 @@ export interface FileRoutesByTo {
   '/dev/system': typeof DevSystemRoute
   '/docs/$id': typeof DocsIdRoute
   '/requests/$id': typeof RequestsIdRoute
+  '/runs/$id': typeof RunsIdRoute
   '/seats/$key': typeof SeatsKeyRoute
   '/apps': typeof AppsIndexRoute
   '/org': typeof OrgIndexRoute
@@ -148,6 +156,7 @@ export interface FileRoutesById {
   '/dev/system': typeof DevSystemRoute
   '/docs/$id': typeof DocsIdRoute
   '/requests/$id': typeof RequestsIdRoute
+  '/runs/$id': typeof RunsIdRoute
   '/seats/$key': typeof SeatsKeyRoute
   '/apps/': typeof AppsIndexRoute
   '/org/': typeof OrgIndexRoute
@@ -167,6 +176,7 @@ export interface FileRouteTypes {
     | '/dev/system'
     | '/docs/$id'
     | '/requests/$id'
+    | '/runs/$id'
     | '/seats/$key'
     | '/apps/'
     | '/org/'
@@ -184,6 +194,7 @@ export interface FileRouteTypes {
     | '/dev/system'
     | '/docs/$id'
     | '/requests/$id'
+    | '/runs/$id'
     | '/seats/$key'
     | '/apps'
     | '/org'
@@ -201,6 +212,7 @@ export interface FileRouteTypes {
     | '/dev/system'
     | '/docs/$id'
     | '/requests/$id'
+    | '/runs/$id'
     | '/seats/$key'
     | '/apps/'
     | '/org/'
@@ -218,6 +230,7 @@ export interface RootRouteChildren {
   CSplatRoute: typeof CSplatRoute
   DevSystemRoute: typeof DevSystemRoute
   RequestsIdRoute: typeof RequestsIdRoute
+  RunsIdRoute: typeof RunsIdRoute
   SeatsKeyRoute: typeof SeatsKeyRoute
   AppsIndexRoute: typeof AppsIndexRoute
   OrgIndexRoute: typeof OrgIndexRoute
@@ -317,6 +330,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RequestsIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/runs/$id': {
+      id: '/runs/$id'
+      path: '/runs/$id'
+      fullPath: '/runs/$id'
+      preLoaderRoute: typeof RunsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/seats/$key': {
       id: '/seats/$key'
       path: '/seats/$key'
@@ -355,6 +375,7 @@ const rootRouteChildren: RootRouteChildren = {
   CSplatRoute: CSplatRoute,
   DevSystemRoute: DevSystemRoute,
   RequestsIdRoute: RequestsIdRoute,
+  RunsIdRoute: RunsIdRoute,
   SeatsKeyRoute: SeatsKeyRoute,
   AppsIndexRoute: AppsIndexRoute,
   OrgIndexRoute: OrgIndexRoute,

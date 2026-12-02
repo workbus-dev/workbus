@@ -29,6 +29,7 @@ export { Wake } from './seats/wake.ts'
 export { Egress } from './egress/egress.ts'
 export { Watch } from './seats/watch.ts'
 export { AppHost } from './apps/host.ts'
+export { Transcripts } from './transcripts/store.ts'
 export { AppBoard } from './apps/board.ts'
 export { AppAI } from './apps/ai.ts'
 export { CodeBoard } from './harness/code-board.ts'
@@ -78,6 +79,11 @@ export default {
     if (new URL(request.url).pathname === '/api/outcomes' && request.method === 'GET') return readOutcomes(env, request)
     if (new URL(request.url).pathname === '/api/outcomes/resend' && request.method === 'POST') return resendOutcomes(env, request)
     if (new URL(request.url).pathname === '/api/outcomes/cards' && request.method === 'POST') return readCards(env, request)
+    // A run's transcript and a session's (transcripts/, §8.1): sessions can hold what private DMs said, so the board's owner alone.
+    const runPath = /^\/api\/runs\/([^/]{1,300})$/.exec(new URL(request.url).pathname)?.[1]
+    if (runPath && request.method === 'GET') return runTranscript(env, request, decodeURIComponent(runPath))
+    const replayPath = /^\/api\/sessions\/([^/]{1,300})\/replay$/.exec(new URL(request.url).pathname)?.[1]
+    if (replayPath && request.method === 'GET') return sessionReplay(env, request, decodeURIComponent(replayPath))
     const resend = /^\/api\/seats\/([a-z][a-z0-9-]{0,31})\/runs\/resend$/.exec(new URL(request.url).pathname)?.[1]
     if (resend && request.method === 'POST') return resendRuns(env, resend, new URL(request.url).searchParams.get('since'))
     // The shell's documents carry frame-src 'none' (apps/frame.ts SHELL_CSP): an app's frame can't navigate itself anywhere.
@@ -235,6 +241,31 @@ async function seatStatus(env: Env, key: string, path: string | null): Promise<R
   if (!status.runtime && status.retired) return Response.json({ ...status, workspace: { files: ((await (env.WORKSPACE.getByName(key) as unknown as { files(): Promise<unknown[]> }).files()) ?? []).length } })
   if (!status.runtime) return Response.json({ error: 'no seat ' + key }, { status: 404 })
   return Response.json(status)
+}
+
+type TranscriptStore = { run(id: string): Promise<unknown[]>; replay(session: string): Promise<unknown[]> }
+const transcriptsOf = (env: Env) => env.TRANSCRIPT_STORE.getByName('bus') as unknown as TranscriptStore
+const SEAT_KEY = /^[a-z][a-z0-9-]{0,31}$/
+
+/**
+ * GET /api/runs/<seat>:<operation> (runs.get), the board's owner alone: the run record from its
+ * Seat, and its transcript (the operation's records) from the store the K2 subscription fills.
+ */
+async function runTranscript(env: Env, request: Request, id: string): Promise<Response> {
+  if ((await roleOf(env, request)) !== 'owner') return Response.json({ error: "only the board's owner reads transcripts" }, { status: 403 })
+  const seat = id.slice(0, id.indexOf(':'))
+  if (!SEAT_KEY.test(seat) || id.length <= seat.length + 1) return Response.json({ error: 'a run is <seat>:<operation>' }, { status: 400 })
+  const [run, records] = await Promise.all([(env.SEAT.getByName(seat) as unknown as { runById(id: string): Promise<unknown> }).runById(id).catch(() => null), transcriptsOf(env).run(id)])
+  if (!run && !records.length) return Response.json({ error: 'no run ' + id }, { status: 404 })
+  return Response.json({ run, records })
+}
+
+/** GET /api/sessions/<seat>:<thread>/replay (session.replay), the board's owner alone: a session's whole transcript, in order. */
+async function sessionReplay(env: Env, request: Request, session: string): Promise<Response> {
+  if ((await roleOf(env, request)) !== 'owner') return Response.json({ error: "only the board's owner reads transcripts" }, { status: 403 })
+  const seat = session.slice(0, session.indexOf(':'))
+  if (!SEAT_KEY.test(seat) || session.length <= seat.length + 1) return Response.json({ error: 'a session is <seat>:<thread>' }, { status: 400 })
+  return Response.json({ session, records: await transcriptsOf(env).replay(session) })
 }
 
 type WatchOutcomes = {

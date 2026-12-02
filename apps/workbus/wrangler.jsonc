@@ -11,7 +11,10 @@
   "routes": [{ "pattern": "workbus.dev", "custom_domain": true }],
   "vars": {
     "ACCESS_TEAM": "dry-hat-4b71",
-    "ACCESS_AUD": "542ecc9a8a6c7697f75072ec34267695839de8ceb7e7a7d0d02e4126c94e97bb"
+    "ACCESS_AUD": "542ecc9a8a6c7697f75072ec34267695839de8ceb7e7a7d0d02e4126c94e97bb",
+    // Session transcripts' K2 stream (the TRANSCRIPTS binding's) and the subscription the store reads.
+    "K2_TRANSCRIPTS_STREAM": "K2_STREAM_ID",
+    "K2_TRANSCRIPTS_SUBSCRIPTION": "K2_SUBSCRIPTION_ID"
   },
   // The bus, as the Worker workbus-app: the binding is the credential.
   "services": [
@@ -34,13 +37,16 @@
       // The watchdog (src/seats/watch.ts): one for the org, fed by the app's own wake on the whole board.
       { "name": "WATCH", "class_name": "Watch" },
       // An app's grain (design/workbus.md §7.1): one per app, by name, running its code as a Facet.
-      { "name": "APP_HOST", "class_name": "AppHost" }
+      { "name": "APP_HOST", "class_name": "AppHost" },
+      // The transcripts store (src/transcripts/): one for the org, filled from the K2 subscription, read by the owner's routes.
+      { "name": "TRANSCRIPT_STORE", "class_name": "Transcripts" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["Seat", "Session", "SeatWorkspace"] },
     { "tag": "v2", "new_sqlite_classes": ["Watch"] },
-    { "tag": "v3", "new_sqlite_classes": ["AppHost"] }
+    { "tag": "v3", "new_sqlite_classes": ["AppHost"] },
+    { "tag": "v4", "new_sqlite_classes": ["Transcripts"] }
   ],
   // The sandbox tier (§5.4): a Session may start one Linux container, its own, basic size (1/4 vCPU,
   // 1 GiB, 4 GB), asleep after 5 idle minutes; no Internet of its own, only HTTP(S) through the egress.
@@ -67,6 +73,10 @@
     { "stream": "9f6075496bea44d488f44b0ee429d5f0", "binding": "RUNS" },
     { "stream": "a6fafd43b8a148599e105a87eacf3dfa", "binding": "OUTCOMES" }
   ],
+  // Session transcripts (src/transcripts/, design/workbus.md §8.1): each Session produces its records
+  // to the K2 stream session_transcripts_v1 (30 days). In vite dev it isn't bound (vite.config.ts): K2
+  // has no local emulation, so the store stands in.
+  "k2": [{ "binding": "TRANSCRIPTS", "stream": "K2_STREAM_ID" }],
   "observability": { "enabled": true },
   "upload_source_maps": true
 }

@@ -534,6 +534,12 @@ export class Seat extends DurableObject<Env> {
   }
 
   /** Its runs in some threads, oldest first: what a request cost (the app's request timeline). */
+  /** One run record by its id (<seat>:<operation>), or null: the head of its transcript's page. */
+  async runById(id: string): Promise<Run | null> {
+    const row = this.sql.exec<{ record: string }>('select record from telemetry_runs where id = ?', id).toArray()[0]
+    return row ? (JSON.parse(row.record) as Run) : null
+  }
+
   async runsIn(threads: string[]): Promise<Run[]> {
     const wanted = [...new Set(threads)].slice(0, 200)
     if (wanted.length === 0) return []
