@@ -77,7 +77,7 @@ export interface ApprovalCardProps {
   /** A mono label above the title, with the held mark: "Deployment approval". */
   eyebrow?: string
   title: string
-  reason?: string
+  reason?: ReactNode
   approveLabel?: string
   /** Run facts: "18 steps · 41s · $0.42". */
   run?: string

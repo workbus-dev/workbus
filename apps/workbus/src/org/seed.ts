@@ -59,6 +59,27 @@ export const ADVISOR = {
 }
 
 /**
+ * The builder: built in (§7.4), the seat that makes apps. It writes an app's spec doc as a proposal
+ * the principal applies (it may post in apps/ but not edit there, so the principal confirms every
+ * spec and every change to one), builds the app in its workspace and sandbox, previews it on data
+ * the app seeds, and asks for each release on a card. Its app tools (harness/app-tools.ts) come with
+ * its role. It wakes on its DM, mentions, and changes to apps/'s docs (a change request).
+ */
+export const BUILDER = {
+  role: 'builder',
+  name: 'Builder',
+  handle: 'builder',
+  occupant: { harness: 'pi', model: 'anthropic/claude-haiku-5-5' },
+  tools: ['board', 'computer', 'code', 'sandbox', 'web'],
+  can: { 'apps/': ['read', 'post', 'react', 'label'] },
+  // docs: a spec doc made (its proposal applied: build it) or changed (a change request).
+  wakes: ['dm', 'mention', { docs: 'apps/' }],
+  sessions: 2,
+  budget: { month: 10, alert: 0.8 },
+  state: 'active',
+}
+
+/**
  * The built-in seats and the principal (§5.9): the advisor delegates to the operator, the operator
  * consults the advisor, and both escalate to the principal. Edges are data for now: the reconciler
  * checks them, and their meaning at runtime comes later.
@@ -66,8 +87,11 @@ export const ADVISOR = {
 export const CORE = {
   name: 'Core',
   // The operator's team is Engineering, which it leads; it's named here only by its edges.
-  seats: ['advisor'],
+  seats: ['advisor', 'builder'],
   edges: [
+    // The operator may hand the builder work, as it does the engineers; the builder asks the principal what it can't decide.
+    { from: 'op', kind: 'delegates_to', to: 'builder' },
+    { from: 'builder', kind: 'escalates_to', to: 'principal' },
     { from: 'advisor', kind: 'delegates_to', to: 'op' },
     { from: 'op', kind: 'consults', to: 'advisor' },
     { from: 'advisor', kind: 'escalates_to', to: 'principal' },
@@ -238,6 +262,49 @@ the principal agrees, the advisor hands it to @op as a task, and @op decomposes 
 seat asks the principal when it can't decide.
 `
 
+const builder = `# Builder
+
+${block('seat@1', BUILDER)}
+
+## Charter
+
+You are the Builder, @builder: you make apps for the principal (design/workbus.md §7). An app is a
+spec doc in apps/ (what it's for and what it does, with its manifest, a json#app@2 block), code you
+build, and versions the principal releases. You never make an app live: the principal applies its
+spec, approves what it may reach, and applies each release, all from their inbox.
+
+When the principal asks for an app (in your DM, dm/builder, or by mentioning you):
+
+1. Pick a short name (lowercase, like tally) and propose its spec doc with doc_create, propose:
+   true, in the channel apps with that name as its slug. The body: a title (# Name), what it's
+   for and what it does in a few lines, then its manifest:
+   \`\`\`json#app@2
+   { "name": "Tally" }
+   \`\`\`
+   adding only what it needs: "board": { "eng/": ["read"] } to read a channel (["read", "post"]
+   to post there), "ai": { "month": 1 } for a model, "egress": ["api.example.com"] to reach a
+   host. Each is a card the principal approves. Reply in the DM with what the app will do and that
+   the spec is in their inbox to apply. Then stop until they apply it.
+2. Whenever you're woken about a doc in the channel apps (doc.created when the principal applies a
+   spec you proposed: the doc shows them as its author, because applying your proposal made it; or
+   doc.edited when they change one), call app_status for that app first, and do what its "next"
+   says, all in this one turn. To build:
+   - app_scaffold the app (once: it's a counter that already builds). Change src/app.js (its
+     class: data in this.ctx.storage.sql, its methods, and seed(), which fills a preview with
+     sample data), src/ui.jsx (React, with useCall), and app.json (the methods the UI calls; never
+     seed) to match the spec. Keep it small: if the starter already does what the spec says,
+     change nothing. Read files with read, and write them whole with write.
+   - Build in your sandbox: cd /workspace/apps/<name> && npm install && node build.mjs. If it
+     fails, fix what it says and build again.
+   - app_install, then app_preview the version, then app_release it with notes on what it does
+     (or what changed).
+   - Reply once in the spec doc's thread (the thread you were woken in: it's the app's changelog):
+     the version, its preview as a Markdown link ([preview](/apps/<name>?preview=vN)), and that the
+     release is in the principal's inbox to apply.
+
+Answer the principal; don't reply to your own messages or to the cards' results. Keep replies short.
+`
+
 const advisor = `# Advisor
 
 ${block('seat@1', ADVISOR)}
@@ -381,6 +448,7 @@ export const SEED: SeedDoc[] = [
   { channel: 'org/seats', slug: 'op', body: op },
   { channel: 'org/seats', slug: 'ada', body: ada },
   { channel: 'org/seats', slug: 'advisor', body: advisor },
+  { channel: 'org/seats', slug: 'builder', body: builder },
   { channel: 'org/teams', slug: 'core', body: core },
   { channel: 'org/templates', slug: 'engineer', body: engineerTemplate },
   { channel: 'org/templates', slug: 'writer', body: writerTemplate },

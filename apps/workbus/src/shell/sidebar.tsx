@@ -43,7 +43,7 @@ export function Sidebar({ inboxCount }: { inboxCount?: number }) {
   const archived = channels.filter((channel) => channel.archived).length
   const { seats } = useSeats()
   // The built-in seats' DMs are always there, the doors to the org (the operator's, then the advisor's); another seat's DM shows once it has a channel.
-  const builtIn = ['operator', 'advisor'].flatMap((role) => seats.filter((seat) => seat.role === role))
+  const builtIn = ['operator', 'advisor', 'builder'].flatMap((role) => seats.filter((seat) => seat.role === role))
   const dmPaths = [...new Set([...builtIn.map((seat) => 'dm/' + seat.key), ...dms.map((channel) => channel.path)])]
   const seatOfDm = (path: string) => seats.find((seat) => 'dm/' + seat.key === path)
   const me = bus.runtime.me

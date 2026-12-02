@@ -46,7 +46,7 @@ export type AppStatus = {
   /** What the app gets now: its grants, within what the manifest still wants. */
   effective: Grants
   head: string | null
-  versions: { hash: string; n: number | null; className: string; at: string; modules: string[]; ui: boolean; methods: string[] }[]
+  versions: { hash: string; n: number | null; className: string; at: string; modules: string[]; ui: boolean; methods: string[]; spec: number | null }[]
   /** The release card open for a version, if any, and the version being previewed. */
   release: ReleaseState | null
   preview: { hash: string; n: number | null; seeded: boolean } | null
@@ -308,6 +308,8 @@ export class AppHost extends DurableObject<Env> {
     const hash = await sha256(text)
     const there = this.ctx.storage.sql.exec('SELECT 1 FROM app_versions WHERE hash = ?', hash).toArray().length > 0
     if (!there) this.ctx.storage.sql.exec('INSERT INTO app_versions (hash, code, at, n) VALUES (?, ?, ?, (SELECT coalesce(max(n), 0) + 1 FROM app_versions))', hash, text, Date.now())
+    // The spec it was built from: what the builder's app_status compares the spec doc with.
+    if (!there) this.#set('spec:' + hash, this.#get<AppManifestState>('manifest')?.revision ?? null)
     return { hash, created: !there, n: this.#number(hash) }
   }
 
@@ -371,7 +373,7 @@ export class AppHost extends DurableObject<Env> {
     if (held !== null && held !== name) throw new Error('this AppHost is ' + held + "'s, not " + name + "'s")
     const versions = this.ctx.storage.sql.exec<{ hash: string; code: string; at: number; n: number | null }>('SELECT hash, code, at, n FROM app_versions ORDER BY n').toArray().map((row) => {
       const code = JSON.parse(row.code) as AppCode
-      return { hash: row.hash, n: row.n, className: code.className, at: new Date(row.at).toISOString(), modules: Object.keys(code.modules), ui: typeof code.ui === 'string', methods: code.methods ?? [] }
+      return { hash: row.hash, n: row.n, spec: this.#get<number>('spec:' + row.hash), className: code.className, at: new Date(row.at).toISOString(), modules: Object.keys(code.modules), ui: typeof code.ui === 'string', methods: code.methods ?? [] }
     })
     const head = this.#get<string>('head')
     const manifest = this.#get<AppManifestState>('manifest')
@@ -461,6 +463,16 @@ export class AppHost extends DurableObject<Env> {
       this.#set('preview', { hash, n: this.#number(hash), seeded })
     }
     return facet
+  }
+
+  /** A version's preview, made (and seeded by the app) now: what the builder shows the principal before it asks for a release. */
+  async preview(name: string, ref: string | number): Promise<{ hash: string; n: number | null; seeded: boolean; path: string }> {
+    this.#claim(name)
+    const hash = resolveVersion(ref, this.#versions())
+    if (!hash) throw new Error('no_version: no version ' + String(ref) + ' of ' + name)
+    await this.#previewFacet(name, hash)
+    const state = this.#get<{ hash: string; n: number | null; seeded: boolean }>('preview')!
+    return { hash, n: state.n, seeded: state.seeded, path: '/apps/' + name + '?preview=' + versionLabel(state.n) }
   }
 
   /** Which version a call or a UI is for: head, or a version previewed (its number or hash). */

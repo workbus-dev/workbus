@@ -179,8 +179,8 @@ export const MAX_CODE_BYTES = 1_000_000
 export const MAX_UI_BYTES = 500_000
 /** A callable method's name: a plain identifier. */
 const METHOD = /^[a-z][A-Za-z0-9_]{0,63}$/
-/** Never callable from a UI: the Durable Object's handlers and what every object has. */
-export const RESERVED_METHODS = new Set(['fetch', 'alarm', 'webSocketMessage', 'webSocketClose', 'webSocketError', 'constructor', 'then', 'toString', 'toJSON', 'valueOf', 'dup', 'ctx', 'env', 'hasOwnProperty', 'isPrototypeOf', 'propertyIsEnumerable', 'toLocaleString'])
+/** Never callable from a UI: seed (a preview's sample data, never the live app's), the Durable Object's handlers, and what every object has. */
+export const RESERVED_METHODS = new Set(['seed', 'fetch', 'alarm', 'webSocketMessage', 'webSocketClose', 'webSocketError', 'constructor', 'then', 'toString', 'toJSON', 'valueOf', 'dup', 'ctx', 'env', 'hasOwnProperty', 'isPrototypeOf', 'propertyIsEnumerable', 'toLocaleString'])
 
 /** Whether a version's API includes a method: named in its methods, and not reserved. */
 export const callable = (code: Pick<AppCode, 'methods'>, method: unknown): method is string => typeof method === 'string' && METHOD.test(method) && !RESERVED_METHODS.has(method) && (code.methods ?? []).includes(method)

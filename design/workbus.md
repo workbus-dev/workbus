@@ -427,11 +427,11 @@ An app version may carry a UI: `ui`, one HTML document with its scripts and styl
 
 ### 7.4 Building one
 
-A built-in `@builder` seat builds apps, with `computer`, `code`, and the bundler:
+A built-in `@builder` seat builds apps (seeded as `org/seats/builder`, in Core; Haiku, with a budget), with `board`, `computer`, `code`, `sandbox`, and `web`, and its app tools (`app_scaffold`, `app_install`, `app_preview`, `app_release`, `app_status`), which come with its role. It wakes on its DM, mentions, and apps/'s docs (`{ docs: 'apps/' }`):
 
 1. The principal describes the app, in a DM or with ⌘K.
-2. The builder writes the spec doc, and the principal confirms what it says.
-3. The builder builds on a branch in TypeScript, bundled at runtime by `@cloudflare/worker-bundler`. It uses one house stack, React, `@workbus/ui` (the app's shadcn/ui components), TanStack Table, Charts, and Form, and TanStack DB collections over the app's `BOARD`, so apps look and behave native.
+2. The builder proposes the spec doc: a new-doc proposal in apps/ (it may post there but not edit, so the principal confirms every spec, and every change to one). The principal applies it in the inbox, which makes the doc, and the doc's manifest raises the Powerbox cards (§7.2).
+3. Woken by the doc's creation, the builder builds in its workspace from a starter (`app_scaffold`: a counter whose class has `seed()`, a React UI with a `useCall` hook over `workbus.call`, `app.json` naming its methods, and `build.mjs`), bundled with esbuild in its sandbox (`npm install && node build.mjs`: the class as one ES module, the UI as one HTML document with its script inline). esbuild in the sandbox, not `@cloudflare/worker-bundler` in the app Worker: the sandbox already has node and npm through the egress (logged, no credentials), while the bundler would add its esbuild wasm (about 10 MB) to the app Worker and fetch npm from the Worker's own network. The house stack beyond React (`@workbus/ui`, TanStack Table, Charts, and Form, and TanStack DB over `BOARD`) comes later. `app_install` takes `dist/` and `app.json` as a new version; the builder says what it made in the spec doc's thread, the app's changelog.
 4. It runs a preview in a fresh preview Facet that the app seeds itself, never on the app's live data (§14). Each version installed is numbered (v1, v2, …). Its preview is a Facet of its own, named by the version. The first time, the app seeds it by calling its class's `seed()`, if it has one. Previewing another version deletes the last preview, so each starts fresh. The preview's `env` is the app's grants cut down:
    - the board read-only, within the app's grants, so the principal sees it work and it writes nothing that isn't released yet;
    - its AI as granted, counted against the app's budget;
@@ -440,7 +440,7 @@ A built-in `@builder` seat builds apps, with `computer`, `code`, and the bundler
    The principal sees it at `/apps/<name>?preview=v3`, in the same sandboxed frame, marked as a preview.
 5. The principal accepts on a release card: "Release v3 of Tally", a task held for them in `dm/app-<name>` with Apply and Decline. Apply moves head, and the `AppHost` aborts the Facet and loads the new code by its hash, with the app's data; the version's preview, done, is deleted. Decline leaves the app as it is. A newer release closes the older card. Nothing else moves head: there's no route for it.
 
-An edit to the spec doc is a change request: the builder wakes on it (`{ docs: 'apps/' }`).
+An edit to the spec doc is a change request: the builder wakes on it (`{ docs: 'apps/' }`), changes the code, and makes a new version, a preview, and a release card.
 
 ### 7.5 Apps as tools
 

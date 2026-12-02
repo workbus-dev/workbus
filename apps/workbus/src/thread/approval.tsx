@@ -3,7 +3,7 @@
 // app could do with the want, Approve (⌘↵) and Decline. Either answer gives the task back to
 // the seat that held it, with the decision on the task (design/cross-principal-tasks.md), which wakes
 // its parked session. In the inbox, ⌘↵ is the inbox's own (its selected item), so here it's off there.
-import { useLocation } from '@tanstack/react-router'
+import { Link, useLocation } from '@tanstack/react-router'
 import { useHotkey } from '@tanstack/react-hotkeys'
 import { ApprovalCard, toast } from '@/components/system'
 import { useBus, type Message } from '@/data'
@@ -63,7 +63,7 @@ export function Approval({ root }: { root: Message }) {
           eyebrow={holdLabel(hold.kind)}
           title={hold.reason}
           approveLabel="Apply"
-          reason={'Applying makes this version live: the app restarts on it, with its data. Declining leaves the app as it is. ' + (/\/apps\/[a-z0-9-]+\?preview=v\d+/.exec(root.text)?.[0] ? 'Its preview is at ' + /\/apps\/[a-z0-9-]+\?preview=v\d+/.exec(root.text)![0] + '.' : '')}
+          reason={<ReleaseReason text={root.text} />}
           onApprove={() => answer(root, 'approved')}
           onDecline={() => answer(root, 'declined')}
         />
@@ -95,6 +95,26 @@ export function Approval({ root }: { root: Message }) {
         onDecline={() => answer(root, 'declined')}
       />
     </div>
+  )
+}
+
+/** What applying a release does, and its preview as a link (the card's text names /apps/<name>?preview=vN). */
+function ReleaseReason({ text }: { text: string }) {
+  const found = /\/apps\/([a-z][a-z0-9-]{0,27})\?preview=(v\d+)/.exec(text)
+  return (
+    <>
+      Applying makes this version live: the app restarts on it, with its data. Declining leaves the app as it is.
+      {found ? (
+        <>
+          {' '}
+          Its preview:{' '}
+          <Link to="/apps/$name" params={{ name: found[1]! }} search={{ preview: found[2]! }} data-testid="release-preview" className="underline">
+            {found[0]}
+          </Link>
+          .
+        </>
+      ) : null}
+    </>
   )
 }
 
