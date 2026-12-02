@@ -5,7 +5,7 @@
 //   node scripts/brief-check.ts
 import { DatabaseSync } from 'node:sqlite'
 import { WAKES_DDL } from '../src/seats/queue.ts'
-import { requestRunsSql } from '../src/seats/request-runs.ts'
+import { requestRunsInput, requestRunsSql, runsOfRequest } from '../src/seats/request-runs.ts'
 import { Totals, runOf, type Run, type Sql } from '../src/telemetry/index.ts'
 
 let failures = 0
@@ -45,5 +45,12 @@ check(runs.map((run) => run.operation).join() === 'seat.builder:2167,seat.builde
 check(Math.abs(runs.reduce((sum, run) => sum + run.cost, 0) - 0.0092) < 1e-12, 'its cost, all told: $0.0092', runs.reduce((sum, run) => sum + run.cost, 0))
 check(read('3001', []).length === 1 && read('3003', []).length === 1 && read('9999', []).length === 0, "another request's runs are its own; a request with none has none")
 check(runOf({ operationId: 'x', status: 'done', usage: usage(0), request: '42' }, { seat: 's', team: null, thread: 't', task: null, charter: null, request: '42' })!.request === '42', 'a run record keeps its request')
+// The request page reads the same runs (seats/views.ts requestRuns): the request's, when it names one.
+check(JSON.stringify(requestRunsInput({ threads: ['2160', 'x', 7], request: '2160' })) === '{"threads":["2160"],"request":"2160"}' && requestRunsInput({ threads: [], request: '21; drop' }).request === null && requestRunsInput(null).threads.length === 0, "the request page's input: its threads, and the request when it's an ID")
+const calls: string[] = []
+const fake = { runsIn: async (threads: string[]) => (calls.push('in ' + threads.join(',')), []), runsForRequest: async (id: string, threads: string[]) => (calls.push('for ' + id + ' ' + threads.join(',')), []) }
+await runsOfRequest(fake, { threads: ['2160', '2162'], request: '2160' })
+await runsOfRequest(fake, { threads: ['5'], request: null })
+check(calls.join('|') === 'for 2160 2160,2162|in 5', 'the request page reads every run the request caused (runsForRequest), as the brief does; with no request, by threads', calls)
 console.log(failures ? failures + ' failed' : 'all ok')
 if (failures) process.exitCode = 1

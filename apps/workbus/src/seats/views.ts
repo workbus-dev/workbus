@@ -6,6 +6,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { BASIC_USD_PER_SECOND } from '../harness/sandbox-rate.ts'
 import { env } from 'cloudflare:workers'
+import { requestRunsInput, runsOfRequest } from './request-runs.ts'
 
 import { bus } from '../bus.ts'
 import { readOrg } from '../org/reconcile.ts'
@@ -114,13 +115,15 @@ export const seatViews = createServerFn().handler(async (): Promise<{ seats: Sea
  * own records, not its last 20, so a request's cost is whole.
  */
 export const requestRuns = createServerFn()
-  .validator((input: { threads: string[] }) => ({ threads: Array.isArray(input?.threads) ? input.threads.filter((one) => typeof one === 'string' && /^\d{1,16}$/.test(one)).slice(0, 200) : [] }))
+  .validator((input: { threads: string[]; request?: string }) => requestRunsInput(input))
   .handler(async ({ data }): Promise<{ runs: (SeatRun & { seat: string })[] }> => {
-    if (data.threads.length === 0) return { runs: [] }
+    if (data.threads.length === 0 && !data.request) return { runs: [] }
     const docs = await seatDocs()
     const each = await Promise.all(
       [...docs.keys()].map(async (key) => {
-        const runs = (await (env.SEAT.getByName(key) as unknown as { runsIn(threads: string[]): Promise<Run[]> }).runsIn(data.threads)) as Run[]
+        // A request's: every run it caused, whatever thread it ran in (seats/request-runs.ts), as the brief counts it.
+        const seat = env.SEAT.getByName(key) as unknown as { runsIn(threads: string[]): Promise<Run[]>; runsForRequest(id: string, threads: string[]): Promise<Run[]> }
+        const runs = await runsOfRequest(seat, data)
         // A run that ran nothing (model 'none': a start that failed, or a cleared wake) cost nothing and did nothing.
         return runs.filter((run) => run.model !== 'none').map((run) => ({ seat: key, id: run.id, operation: run.operation, outcome: run.outcome, cost: run.cost, started: run.started, ended: run.ended, thread: run.thread, task: run.task, steps: run.steps, error: run.error }))
       }),

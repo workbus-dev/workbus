@@ -158,6 +158,7 @@ TOKEN=<owner token> [CHROME=<path>] node scripts/eval-judge-live-check.mjs   # t
 TOKEN=<owner token> node scripts/weekly-live-check.mjs   # the weekly loop end to end in small, with Haiku (org-setup on /b/evals; BASIN_SQL_URL/TOKEN for a stand-in)
 TOKEN=<owner token> node scripts/proposal-eval-live-check.mjs   # the app's eval behind a proposal to change a seat
 TOKEN=<owner token> node scripts/brief-cost-live-check.mjs   # a request's cost in the brief counts every run it caused, with Haiku
+TOKEN=<owner token> node scripts/request-cost-live-check.mjs   # the request page's cost counts every run the request caused, with Haiku
 TOKEN=<owner token> node scripts/outcome-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # outcomes, with Haiku (OUTCOMES_SETTLE_MS=15000 in .dev.vars)
 TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/release-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # previews and releases, no model
 TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/powerbox-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # three Haiku calls
