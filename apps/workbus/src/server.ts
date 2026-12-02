@@ -243,11 +243,11 @@ async function devEgress(request: Request, ctx: ExecutionContext): Promise<Respo
   return Response.json({ status: response.status, location: response.headers.get('location'), refused: response.headers.get('x-workbus-egress') === 'refused', body: body.slice(0, 300), bytes: body.length })
 }
 
-/** vite dev only: the code tool's run, as a seat's session runs it, without a model. POST { seat: { key, name, handle, can }, code, timeoutMs?, lingerMs? }. */
+/** vite dev only: the code tool's run, as a seat's session runs it, without a model. POST { seat: { key, name, handle, can }, code, timeoutMs?, lingerMs?, request? }. */
 async function devCode(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-  const { seat, code, timeoutMs, lingerMs } = (await request.json()) as { seat: { key: string; name: string; handle: string; can: Record<string, string[]> }; code: string; timeoutMs?: number; lingerMs?: number }
+  const { seat, code, timeoutMs, lingerMs, request: asked } = (await request.json()) as { seat: { key: string; name: string; handle: string; can: Record<string, string[]> }; code: string; timeoutMs?: number; lingerMs?: number; request?: string }
   const started = Date.now()
-  const outcome = await runCode({ loader: env.LOADER as never, board: (deadline) => ctx.exports.CodeBoard({ props: { seat, deadline } }), ...(timeoutMs ? { timeoutMs } : {}) }, code)
+  const outcome = await runCode({ loader: env.LOADER as never, board: (deadline) => ctx.exports.CodeBoard({ props: { seat, deadline, request: asked ?? null } }), ...(timeoutMs ? { timeoutMs } : {}) }, code)
   // As a session does, the caller can live on after the script's time (a Session is a Durable Object): the script mustn't.
   if (lingerMs) await new Promise((resolve) => setTimeout(resolve, Math.min(lingerMs, 10_000)))
   return Response.json({ ms: Date.now() - started, ...outcome, answer: codeAnswer(outcome) })
