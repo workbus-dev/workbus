@@ -62,7 +62,21 @@ const CodeInput = z.object({ code: z.string().describe('An async arrow function,
 export const BOARD_METHODS = ['me', 'post', 'reply', 'read', 'messages', 'threads', 'edit', 'react', 'label', 'unread', 'tasksCreate', 'tasksList', 'docsAt', 'docsRead', 'docsCreate', 'docsEdit'] as const
 
 /** The script's module: board built over env.BOARD's methods, its console kept and cut, its answer JSON. */
-export function codeModule(code: string): string {
+/** An app a seat may call from its scripts (§7.5): its name, its methods, and their types (from its version's app.json). */
+export type GrantedApp = { name: string; methods: string[]; types?: Record<string, string> }
+
+/** What the model is told of its apps, typed: a method with no type is (...args: unknown[]) => Promise<unknown>. */
+export function appsTypes(apps: GrantedApp[]): string {
+  if (!apps.length) return ''
+  const method = (app: GrantedApp, name: string) => '    ' + name + ': ' + (app.types?.[name] ?? '(...args: unknown[]) => Promise<unknown>')
+  return (
+    "\nYour apps (app:<name> in your seat's tools): each call runs on the app's live version, as the app (with its grants, not yours), and takes and answers data.\ndeclare const apps: {\n" +
+    apps.map((app) => '  ' + JSON.stringify(app.name) + ': {\n' + (app.methods.length ? app.methods.map((name) => method(app, name)).join('\n') : '    // no methods: its live version names none, or it has no live version') + '\n  }').join('\n') +
+    '\n}\nExample: async () => await apps[' + JSON.stringify(apps[0]!.name) + ']' + (apps[0]!.methods[0] ? '.' + apps[0]!.methods[0] + '()' : '') + '\n'
+  )
+}
+
+export function codeModule(code: string, apps: string[] = []): string {
   const trimmed = code.trim()
   const fn = /^(async\b|function\b|\()/.test(trimmed) ? trimmed : 'async () => {\n' + code + '\n}'
   return [
@@ -72,6 +86,7 @@ export function codeModule(code: string): string {
     'const __log = (line) => { if (__logs.length >= ' + LOG_LINES_MAX + ' || __bytes >= ' + LOGS_MAX + ') return; const cut = line.slice(0, Math.max(0, ' + LOGS_MAX + ' - __bytes)); __bytes += cut.length; __logs.push(cut) }',
     'const console = Object.fromEntries(["log", "info", "warn", "error", "debug"].map((level) => [level, (...args) => __log(level === "log" ? __text(args) : level + ": " + __text(args))]))',
     'const __plain = async (promise) => { const value = await promise; return value === undefined ? undefined : JSON.parse(JSON.stringify(value)) }',
+    'const __called = new Set()',
     'export default {',
     '  async fetch(request, env) {',
     '    const call = (method) => (...args) => __plain(env.BOARD[method](...args))',
@@ -81,11 +96,13 @@ export function codeModule(code: string): string {
     '      tasks: Object.freeze({ create: call("tasksCreate"), list: call("tasksList") }),',
     '      docs: Object.freeze({ at: call("docsAt"), read: call("docsRead"), create: call("docsCreate"), edit: call("docsEdit") }),',
     '    })',
+    // Its apps (§7.5): apps.<name>.<method>(...args), each call to the app's live version through env.APPS, which holds the seat to its grants.
+    '    const apps = Object.freeze(Object.fromEntries(' + JSON.stringify(apps) + '.map((app) => [app, new Proxy({}, { get: (_, method) => (typeof method === "string" && method !== "then" ? (...args) => (__called.add(app), __plain(env.APPS.call(app, method, args))) : undefined) })])))',
     '    try {',
     '      const result = await (' + fn + '\n)()',
-    '      return Response.json({ result: result === undefined ? null : JSON.parse(JSON.stringify(result)), logs: __logs })',
+    '      return Response.json({ result: result === undefined ? null : JSON.parse(JSON.stringify(result)), logs: __logs, apps: [...__called] })',
     '    } catch (error) {',
-    '      return Response.json({ error: String(error && error.message ? error.message : error), logs: __logs })',
+    '      return Response.json({ error: String(error && error.message ? error.message : error), logs: __logs, apps: [...__called] })',
     '    }',
     '  },',
     '}',
@@ -106,14 +123,25 @@ type Loader = { load(code: { compatibilityDate: string; mainModule: string; modu
  * Runs one script. board(deadline) is the seat's CodeBoard, which refuses every call once the
  * deadline has passed, so a script still running after its time can write nothing more.
  */
-export async function runCode(deps: { loader: Loader; board: (deadline: number) => unknown; timeoutMs?: number }, code: unknown): Promise<{ result?: unknown; error?: string; logs?: string[] }> {
+export type CodeDeps = {
+  loader: Loader
+  board: (deadline: number) => unknown
+  timeoutMs?: number
+  /** The apps the seat may call (app:<name> tools), and their binding (code-apps.ts), made with the run's deadline. */
+  apps?: { names: string[]; binding: (deadline: number) => unknown }
+  /** The apps a script called, for the run record (app:<name>). */
+  record?: (apps: string[], ok: boolean) => Promise<void> | void
+}
+export type CodeOutcome = { result?: unknown; error?: string; logs?: string[]; apps?: string[] }
+
+export async function runCode(deps: CodeDeps, code: unknown): Promise<CodeOutcome> {
   if (typeof code !== 'string' || code.trim() === '') return { error: 'code: pass an async arrow function, like async () => { ... }' }
   if (code.length > CODE_MAX) return { error: 'code: at most ' + CODE_MAX + ' characters' }
   const timeoutMs = deps.timeoutMs ?? CODE_TIMEOUT_MS
   const deadline = Date.now() + timeoutMs
   let worker
   try {
-    worker = deps.loader.load({ compatibilityDate: COMPATIBILITY_DATE, mainModule: 'run.js', modules: { 'run.js': codeModule(code) }, env: { BOARD: deps.board(deadline) }, globalOutbound: null, limits: { cpuMs: CODE_CPU_MS } })
+    worker = deps.loader.load({ compatibilityDate: COMPATIBILITY_DATE, mainModule: 'run.js', modules: { 'run.js': codeModule(code, deps.apps?.names ?? []) }, env: { BOARD: deps.board(deadline), ...(deps.apps?.names.length ? { APPS: deps.apps.binding(deadline) } : {}) }, globalOutbound: null, limits: { cpuMs: CODE_CPU_MS } })
   } catch (error) {
     return { error: 'the code did not load: ' + ((error as Error)?.message ?? String(error)) }
   }
@@ -121,7 +149,7 @@ export async function runCode(deps: { loader: Loader; board: (deadline: number) 
   const timeout = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error('the code ran longer than ' + timeoutMs / 1000 + ' seconds, and was stopped')), timeoutMs)))
   try {
     const response = await Promise.race([worker.getEntrypoint().fetch('https://code/run'), timeout])
-    return (await response.json()) as { result?: unknown; error?: string; logs?: string[] }
+    return (await response.json()) as CodeOutcome
   } catch (error) {
     return { error: (error as Error)?.message ?? String(error) }
   } finally {
@@ -130,16 +158,18 @@ export async function runCode(deps: { loader: Loader; board: (deadline: number) 
 }
 
 /** The seat's code tool. */
-export function codeTool(deps: Parameters<typeof runCode>[0]): Tool<z.infer<typeof CodeInput>> {
+export function codeTool(deps: CodeDeps, apps: GrantedApp[] = []): Tool<z.infer<typeof CodeInput>> {
   return {
     name: 'code',
-    description: CODE_DESCRIPTION,
+    description: CODE_DESCRIPTION + appsTypes(apps),
     input: CodeInput,
     // A script may write: run again after an interruption, it would write twice.
     replay: 'unsafe',
     approval: 'never',
     async run(input) {
-      return codeAnswer(await runCode(deps, input.code))
+      const outcome = await runCode(deps, input.code)
+      if (outcome.apps?.length) await deps.record?.(outcome.apps, outcome.error === undefined)
+      return codeAnswer(outcome)
     },
   }
 }

@@ -2,7 +2,7 @@
 // wake (org/'s doc events, to the Wake sink), and a first pass. All of it is idempotent, so
 // each isolate runs it once, and two at once agree.
 import { codeOf, type Board } from '../bus.ts'
-import { ORG_WAKE, WATCHDOG_WAKE, SINK, reconcile, type Pass, type SeatStub } from './reconcile.ts'
+import { ORG_WAKE, WATCHDOG_WAKE, SINK, reconcile, type AppsLookup, type Pass, type SeatStub } from './reconcile.ts'
 import { SEED } from './seed.ts'
 import { APPS_WAKE } from '../apps/reconcile.ts'
 
@@ -18,7 +18,7 @@ async function there(app: Board, path: string): Promise<boolean> {
   }
 }
 
-export async function boot(app: Board, seatOf: (key: string) => SeatStub): Promise<Booted> {
+export async function boot(app: Board, seatOf: (key: string) => SeatStub, apps?: AppsLookup): Promise<Booted> {
   const seeded: string[] = []
   const found: string[] = []
   for (const doc of SEED) {
@@ -47,6 +47,6 @@ export async function boot(app: Board, seatOf: (key: string) => SeatStub): Promi
   // The apps' reconciler's: their spec docs in apps/ (apps/reconcile.ts). A board whose owner hasn't
   // rerun org-setup.ts since apps came (no apps/ in the app's grant) still boots the org.
   await app.setWake(APPS_WAKE, { sink: SINK, rules: { apps: { docs: 'apps/' } } }).catch((error: unknown) => console.warn("org: no apps' wake (has an owner run scripts/org-setup.ts since apps came?)", String(error)))
-  const pass = await reconcile(app, seatOf)
+  const pass = await reconcile(app, seatOf, undefined, apps)
   return { seeded, found, reconciler: set.created ? 'created' : set.changed ? 'changed' : 'same', pass }
 }

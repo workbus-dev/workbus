@@ -10,7 +10,7 @@ export const APP_DIR = (name: string) => '/workspace/apps/' + name
 export function starter(name: string, title: string): Record<string, string> {
   return {
     'package.json': JSON.stringify({ name, private: true, type: 'module', scripts: { build: 'node build.mjs' }, dependencies: { react: '^19.3.1', 'react-dom': '^19.3.1' }, devDependencies: { esbuild: '^0.28.2' } }, null, 2) + '\n',
-    'app.json': JSON.stringify({ title, className: 'App', methods: ['total', 'add'] }, null, 2) + '\n',
+    'app.json': JSON.stringify({ title, className: 'App', methods: ['total', 'add'], types: { total: '() => Promise<number>', add: '(by?: number) => Promise<number>' } }, null, 2) + '\n',
     'build.mjs': BUILD,
     'src/app.js': APP,
     'src/ui.jsx': UI,
@@ -108,6 +108,6 @@ createRoot(document.getElementById('root')).render(<App />)
 const README = (name: string) => `# ${name}
 
 An app on the board (design/workbus.md §7). Change src/app.js (its class and data), src/ui.jsx (its UI),
-and app.json (its title, class, and the methods the UI may call: list every method the UI calls, and
-never seed). Then, in the sandbox, in this directory: npm install && node build.mjs. Then app_install.
+and app.json (its title, class, the methods the UI may call: list every method the UI calls, and
+never seed, and each method's type, which is what seats that call the app are told). Then, in the sandbox, in this directory: npm install && node build.mjs. Then app_install.
 `

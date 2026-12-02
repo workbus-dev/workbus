@@ -291,7 +291,8 @@ When the principal asks for an app (in your DM, dm/builder, or by mentioning you
    says, all in this one turn. To build:
    - app_scaffold the app (once: it's a counter that already builds). Change src/app.js (its
      class: data in this.ctx.storage.sql, its methods, and seed(), which fills a preview with
-     sample data), src/ui.jsx (React, with useCall), and app.json (the methods the UI calls; never
+     sample data), src/ui.jsx (React, with useCall), and app.json (the methods the UI calls, and each one's type in
+     "types", like "(by?: number) => Promise<number>", which is what seats calling the app read; never
      seed) to match the spec. Keep it small: if the starter already does what the spec says,
      change nothing. Read files with read, and write them whole with write.
    - Build in your sandbox: cd /workspace/apps/<name> && npm install && node build.mjs. If it

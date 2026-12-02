@@ -51,13 +51,21 @@ export async function versionFrom(files: Files, name: string): Promise<AppCode |
   const [main, ui, meta] = await Promise.all([readText(files, dir + '/dist/app.js'), readText(files, dir + '/dist/ui.html'), readText(files, dir + '/app.json')])
   if (main === null || ui === null) return 'no build in ' + dir + '/dist: run npm install && node build.mjs there in your sandbox first'
   if (meta === null) return 'no ' + dir + '/app.json'
-  let app: { className?: unknown; methods?: unknown }
+  let app: { className?: unknown; methods?: unknown; types?: unknown; context?: unknown }
   try {
     app = JSON.parse(meta)
   } catch {
     return dir + "/app.json isn't JSON"
   }
-  return { mainModule: 'app.js', modules: { 'app.js': main }, className: typeof app.className === 'string' ? app.className : 'App', methods: Array.isArray(app.methods) ? (app.methods as string[]) : [], ui }
+  return {
+    mainModule: 'app.js',
+    modules: { 'app.js': main },
+    className: typeof app.className === 'string' ? app.className : 'App',
+    methods: Array.isArray(app.methods) ? (app.methods as string[]) : [],
+    ui,
+    ...(app.types && typeof app.types === 'object' ? { types: app.types as Record<string, string> } : {}),
+    ...(typeof app.context === 'boolean' ? { context: app.context } : {}),
+  }
 }
 
 /**

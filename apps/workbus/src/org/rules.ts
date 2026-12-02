@@ -79,6 +79,37 @@ export type Plan = { seats: SeatRuntime[]; problems: Problem[]; notices: Problem
 
 /** The tools a seat doc may name today (§5.4), and those the design names that aren't built yet. */
 export const TOOLS = ['board', 'computer', 'sandbox', 'web', 'code']
+/** An app as a seat's tool (§7.5): app:<name>, the name its spec doc apps/<name> has. */
+export const APP_TOOL = /^app:[a-z][a-z0-9-]{0,27}$/
+export const appsOf = (tools: readonly string[]) => tools.filter((tool) => APP_TOOL.test(tool)).map((tool) => tool.slice('app:'.length))
+
+/** What the reconciler knows of an app a seat names: whether its spec doc applies, and whether a version is live. */
+export type AppFacts = { exists: boolean; live: boolean }
+
+/**
+ * The seats that name an app as a tool, checked against the apps (§7.5): an app with no spec doc
+ * (or one that can't apply) is a problem, and the seat keeps what it had; an app with no live version
+ * applies, with a notice, since its calls fail until a release is applied.
+ */
+export function appToolProblems(seats: { key: string; doc: string; tools: readonly string[] }[], docs: { id: string; channel: string; slug: string; revision: number }[], apps: Map<string, AppFacts>): { refused: Set<string>; problems: Problem[]; notices: Problem[] } {
+  const refused = new Set<string>()
+  const problems: Problem[] = []
+  const notices: Problem[] = []
+  for (const seat of seats) {
+    const doc = docs.find((one) => one.id === seat.doc)
+    if (!doc) continue
+    const at = { doc: doc.id, path: pathOf(doc), revision: doc.revision }
+    const missing = appsOf(seat.tools).filter((name) => !apps.get(name)?.exists)
+    if (missing.length) {
+      refused.add(seat.key)
+      problems.push({ ...at, why: 'it names ' + list(missing.map((name) => 'app:' + name)) + ', but there is no app ' + list(missing) + ': no spec doc in apps/ that applies' })
+      continue
+    }
+    const idle = appsOf(seat.tools).filter((name) => !apps.get(name)?.live)
+    if (idle.length) notices.push({ ...at, why: list(idle.map((name) => 'app:' + name)) + (idle.length === 1 ? ' has' : ' have') + ' no live version yet, so calls to ' + (idle.length === 1 ? 'it' : 'them') + ' fail until the principal applies a release' })
+  }
+  return { refused, problems, notices }
+}
 const LATER = ['browser']
 const DEFAULT_MODEL = 'anthropic/claude-haiku-5-5'
 /** The principal, as an edge names it. No seat may take the key. */
@@ -336,8 +367,14 @@ function checkSeat(doc: OrgDoc, block: SeatBlock, holds: Record<string, Permissi
   if (doc.slug.startsWith('app-')) return "a seat's key can't start with app-: apps write as worker:workbus-app+app-<name>"
   if (!block.tools.includes('board')) return 'every seat has the board tool: add "board" to its tools'
   for (const tool of block.tools) {
-    if (LATER.includes(tool) || tool.startsWith('mcp:') || tool.startsWith('app:')) return 'the ' + tool + " tool isn't built yet: today a seat's tools are " + list(TOOLS)
-    if (!TOOLS.includes(tool)) return tool + " isn't a tool: a seat's tools are " + list(TOOLS)
+    // An app as a tool (§7.5): its methods, from the seat's scripts. Whether the app exists is the reconciler's to check (appToolProblems).
+    if (tool.startsWith('app:')) {
+      if (!APP_TOOL.test(tool)) return tool + " isn't an app's tool: app:<name>, the app's name as its spec doc apps/<name> has it"
+      if (!block.tools.includes('code')) return 'the ' + tool + " tool is called from the seat's scripts: add \"code\" to its tools too"
+      continue
+    }
+    if (LATER.includes(tool) || tool.startsWith('mcp:')) return 'the ' + tool + " tool isn't built yet: today a seat's tools are " + list(TOOLS) + ', and app:<name>'
+    if (!TOOLS.includes(tool)) return tool + " isn't a tool: a seat's tools are " + list(TOOLS) + ', and app:<name>'
   }
   if (block.role === 'operator' && block.tools.some((tool) => tool !== 'board')) return 'the operator only orchestrates: its only tool is board (§5.8)'
   if (block.role === 'advisor' && block.tools.some((tool) => tool !== 'board' && tool !== 'web')) return "the advisor thinks with the principal and doesn't do the work: its tools are board and web (§5.9)"

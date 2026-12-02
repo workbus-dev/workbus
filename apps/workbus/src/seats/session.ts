@@ -17,7 +17,8 @@ import type { PiTool } from '@cloudflare/computer/tools/pi-ai'
 import { computerTools, type WorkspaceStub } from '../harness/computer.ts'
 import { INSTANCE, SLEEP_MS, SessionSandbox, sandboxTools, type Listed, type WorkspaceSync } from '../harness/sandbox.ts'
 import { webTools } from '../harness/web.ts'
-import { codeTool } from '../harness/code.ts'
+import { codeTool, type GrantedApp } from '../harness/code.ts'
+import { appsOf } from '../org/rules.ts'
 import { appTools } from '../harness/app-tools.ts'
 import { Approval, compile, gate, gatewayLog, meter, systemPrompt, type Hold } from '../harness/pi.ts'
 import type { Outcome, Receipt, SeatRef, SessionEvent, SubmitOptions, Tool, ToolAnswer, TranscriptMessage, Turn, Usage } from '../harness/types.ts'
@@ -160,7 +161,24 @@ export class Session extends Agent<Env> {
     // Code Mode (§5.4): a script whose one global is the seat's own Board (harness/code-board.ts), with no network.
     if (seat.tools.includes('code')) {
       const { key, name, handle, avatar, can } = this.#seat()
-      tools.push(codeTool({ loader: this.env.LOADER as never, board: (deadline) => this.ctx.exports.CodeBoard({ props: { seat: { key, name, handle, ...(avatar ? { avatar } : {}), can }, deadline, request: this.#request } }) }))
+      // Its apps (§7.5): app:<name> in its tools, called from its scripts through CodeApps, each typed for the model from its live version.
+      const names = appsOf(this.#seat().tools)
+      tools.push(
+        codeTool(
+          {
+            loader: this.env.LOADER as never,
+            board: (deadline) => this.ctx.exports.CodeBoard({ props: { seat: { key, name, handle, ...(avatar ? { avatar } : {}), can }, deadline, request: this.#request } }),
+            ...(names.length ? { apps: { names, binding: (deadline: number) => this.ctx.exports.CodeApps({ props: { seat: { key }, apps: names, deadline } }) } } : {}),
+            // The run record's tools: app:<name>, once per app a script called.
+            record: async (called, ok) => {
+              const op = await this.#running()
+              const now = Date.now()
+              for (const app of called) this.sql`INSERT OR IGNORE INTO wb_tools (call, op, name, started, ended, ok) VALUES (${'app-' + crypto.randomUUID()}, ${op}, ${'app:' + app}, ${now}, ${now}, ${ok ? 1 : 0})`
+            },
+          },
+          this.#apps,
+        ),
+      )
     }
     // The builder's app tools (§7.4): its seat's role, with a workspace to build in.
     if (seat.role === 'builder' && seat.tools.includes('computer'))
@@ -228,8 +246,16 @@ export class Session extends Agent<Env> {
 
   /** The computer tools' declarations, read once from the seat's workspace. */
   #declared: PiTool[] | null = null
+  /** The apps the seat may call, with their live versions' methods and types: read when it's configured, for the code tool's description. */
+  #apps: GrantedApp[] = []
   async #prepare() {
     const seat = this.#configured()
+    this.#apps = await Promise.all(
+      appsOf(seat?.tools ?? []).map(async (name) => {
+        const ui = await (this.env.APP_HOST.getByName(name) as unknown as { ui(name: string): Promise<{ methods: string[]; types: Record<string, string> }> }).ui(name).catch(() => null)
+        return { name, methods: ui?.methods ?? [], types: ui?.types ?? {} }
+      }),
+    )
     if (!this.#declared && seat?.tools.includes('computer')) this.#declared = await this.#workspace(seat).declare()
   }
 

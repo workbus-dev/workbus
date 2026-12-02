@@ -7,7 +7,7 @@
 // its thread, once per revision, saying why; its seat keeps what it had.
 import type { Board } from '../bus.ts'
 import { codeOf } from '../bus.ts'
-import { pathOf, plan, type OrgDoc, type Permission, type Plan, type SeatRuntime } from './rules.ts'
+import { appsOf, appToolProblems, pathOf, plan, type AppFacts, type OrgDoc, type Permission, type Plan, type SeatRuntime } from './rules.ts'
 
 /** The reconciler's own wake, and each seat's: keys in the app's one namespace. */
 export const ORG_WAKE = 'org'
@@ -70,9 +70,21 @@ async function keepBrief(operator: Board, key: string): Promise<void> {
  * One pass. changed names the doc that brought it (from its event), so a problem with that doc is
  * answered in its thread; on boot there's none, and problems are only logged.
  */
-export async function reconcile(app: Board, seatOf: (key: string) => SeatStub, changed?: string): Promise<Pass> {
+/** What the reconciler reads of the apps seats name as tools (§7.5): whether each exists, and has a live version. */
+export type AppsLookup = (names: string[]) => Promise<Map<string, AppFacts>>
+
+export async function reconcile(app: Board, seatOf: (key: string) => SeatStub, changed?: string, apps?: AppsLookup): Promise<Pass> {
   const [docs, holds] = await Promise.all([readOrg(app), holdings(app)])
   const planned = plan(docs, holds)
+  // Seats that name apps (app:<name>): the apps checked, a seat naming one that doesn't exist refused (it keeps what it had).
+  const named = [...new Set(planned.seats.flatMap((seat) => appsOf(seat.tools)))]
+  if (named.length) {
+    const facts = apps ? await apps(named) : new Map<string, AppFacts>()
+    const checked = appToolProblems(planned.seats, docs, facts)
+    planned.seats = planned.seats.filter((seat) => !checked.refused.has(seat.key))
+    planned.problems.push(...checked.problems)
+    planned.notices.push(...checked.notices)
+  }
   const applied: Applied[] = []
   for (const seat of planned.seats) {
     let wake: Applied['wake']
