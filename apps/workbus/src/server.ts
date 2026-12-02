@@ -77,6 +77,7 @@ export default {
     // Outcomes (outcomes/, seats/watch.ts): what happened to the work, for the Ops views; the board's owner alone.
     if (new URL(request.url).pathname === '/api/outcomes' && request.method === 'GET') return readOutcomes(env, request)
     if (new URL(request.url).pathname === '/api/outcomes/resend' && request.method === 'POST') return resendOutcomes(env, request)
+    if (new URL(request.url).pathname === '/api/outcomes/cards' && request.method === 'POST') return readCards(env, request)
     const resend = /^\/api\/seats\/([a-z][a-z0-9-]{0,31})\/runs\/resend$/.exec(new URL(request.url).pathname)?.[1]
     if (resend && request.method === 'POST') return resendRuns(env, resend, new URL(request.url).searchParams.get('since'))
     // The shell's documents carry frame-src 'none' (apps/frame.ts SHELL_CSP): an app's frame can't navigate itself anywhere.
@@ -239,6 +240,7 @@ async function seatStatus(env: Env, key: string, path: string | null): Promise<R
 type WatchOutcomes = {
   readOutcomes(query: { seat?: string | null; since?: number; until?: number; limit?: number }): Promise<unknown>
   resendOutcomes(since?: string): Promise<{ marked: number; sent: number }>
+  readCards(fromStart?: boolean): Promise<unknown>
 }
 const watchOf = (env: Env) => env.WATCH.getByName('bus') as unknown as WatchOutcomes
 
@@ -263,6 +265,18 @@ async function readOutcomes(env: Env, request: Request): Promise<Response> {
   if (seat !== null && !/^[a-z][a-z0-9-]{0,31}$/.test(seat)) return Response.json({ error: 'seat is a seat key' }, { status: 400 })
   const limit = params.get('limit') === null ? undefined : Number(params.get('limit'))
   return Response.json(await watchOf(env).readOutcomes({ seat, since: since.value, until: until.value, limit }))
+}
+
+/**
+ * POST /api/outcomes/cards[?from=start], the board's owner alone: the apps' cards (their releases)
+ * read again as each app's profile, from where each app's last read ended, or from the start of the
+ * log. Answers what it read and kept, any error, and the cards' state (as GET /api/outcomes's cards).
+ */
+async function readCards(env: Env, request: Request): Promise<Response> {
+  if ((await roleOf(env, request)) !== 'owner') return Response.json({ error: "only the board's owner reads the apps' cards" }, { status: 403 })
+  const from = new URL(request.url).searchParams.get('from')
+  if (from !== null && from !== 'start') return Response.json({ error: 'from is start, or absent' }, { status: 400 })
+  return Response.json(await watchOf(env).readCards(from === 'start'))
 }
 
 /** POST /api/outcomes/resend[?since=<ISO>], the board's owner alone: outcomes sent to Basin again (it counts each id once). */
