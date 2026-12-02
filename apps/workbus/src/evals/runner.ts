@@ -12,6 +12,7 @@ import { seatRef } from '../seats/seat.ts'
 import type { SeatRuntime } from '../org/rules.ts'
 import type { TranscriptRecord } from '../transcripts/record.ts'
 import type { SeatRef } from '../harness/types.ts'
+import { judge } from './judge.ts'
 import { SABOTAGE, seederOf, calibrate, caseOf, grade, remapWake, summaryOf, verdictOf, type Case, type CaseResult, type Check, type Done, type ThreadMessage, type Variant } from './model.ts'
 
 /** The scratch board evals run on: on the same bus, never the org's. */
@@ -255,8 +256,17 @@ export class Evals extends DurableObject<Env> {
       calls: messages.filter((message) => message.role === 'tool' && message.tool && message.tool.ok === undefined).map((message) => ({ name: message.tool!.name, args: message.text })),
       said: messages.filter((message) => message.role === 'assistant').map((message) => message.text).join('\n'),
     }
-    const checks = grade(one.checks, done, root)
-    return { label, verdict: verdictOf(checks), checks, cost: ended.usage?.cost ?? 0, thread: root, ...(ended.status !== 'done' ? { error: 'its operation ended ' + ended.status + (ended.reason ? ': ' + ended.reason : '') } : {}) }
+    // A judge check: the model reads what the run did against its rubric (judge.ts); its cost is the variant's.
+    const judged = new Map<string, { ok: boolean; why: string }>()
+    let judging = 0
+    for (const check of one.checks) {
+      if (check.kind !== 'judge') continue
+      const judgement = await judge(this.env.AI, check.rubric, remapWake(one.wake, ids), done).catch((error: unknown) => ({ ok: false, why: 'the judge failed: ' + String(error).slice(0, 200), cost: 0 }))
+      judged.set(check.id, judgement)
+      judging += judgement.cost
+    }
+    const checks = grade(one.checks, done, root, judged)
+    return { label, verdict: verdictOf(checks), checks, cost: (ended.usage?.cost ?? 0) + judging, ...(judged.size ? { judging } : {}), thread: root, ...(ended.status !== 'done' ? { error: 'its operation ended ' + ended.status + (ended.reason ? ': ' + ended.reason : '') } : {}) }
   }
 
   /** A run's result, for its route and a proposal: each case's variants and checks, and the summary. */

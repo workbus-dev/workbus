@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ArchivedRouteImport } from './routes/archived'
 import { Route as DocsRouteImport } from './routes/docs'
+import { Route as EvalsRouteImport } from './routes/evals'
 import { Route as MyWorkRouteImport } from './routes/my-work'
 import { Route as OpsRouteImport } from './routes/ops'
 import { Route as SettingsRouteImport } from './routes/settings'
@@ -40,6 +41,11 @@ const ArchivedRoute = ArchivedRouteImport.update({
 const DocsRoute = DocsRouteImport.update({
   id: '/docs',
   path: '/docs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EvalsRoute = EvalsRouteImport.update({
+  id: '/evals',
+  path: '/evals',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MyWorkRoute = MyWorkRouteImport.update({
@@ -117,6 +123,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/archived': typeof ArchivedRoute
   '/docs': typeof DocsRouteWithChildren
+  '/evals': typeof EvalsRoute
   '/my-work': typeof MyWorkRoute
   '/ops': typeof OpsRoute
   '/settings': typeof SettingsRoute
@@ -136,6 +143,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/archived': typeof ArchivedRoute
   '/docs': typeof DocsRouteWithChildren
+  '/evals': typeof EvalsRoute
   '/my-work': typeof MyWorkRoute
   '/ops': typeof OpsRoute
   '/settings': typeof SettingsRoute
@@ -156,6 +164,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/archived': typeof ArchivedRoute
   '/docs': typeof DocsRouteWithChildren
+  '/evals': typeof EvalsRoute
   '/my-work': typeof MyWorkRoute
   '/ops': typeof OpsRoute
   '/settings': typeof SettingsRoute
@@ -177,6 +186,7 @@ export interface FileRouteTypes {
     | '/'
     | '/archived'
     | '/docs'
+    | '/evals'
     | '/my-work'
     | '/ops'
     | '/settings'
@@ -196,6 +206,7 @@ export interface FileRouteTypes {
     | '/'
     | '/archived'
     | '/docs'
+    | '/evals'
     | '/my-work'
     | '/ops'
     | '/settings'
@@ -215,6 +226,7 @@ export interface FileRouteTypes {
     | '/'
     | '/archived'
     | '/docs'
+    | '/evals'
     | '/my-work'
     | '/ops'
     | '/settings'
@@ -235,6 +247,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ArchivedRoute: typeof ArchivedRoute
   DocsRoute: typeof DocsRouteWithChildren
+  EvalsRoute: typeof EvalsRoute
   MyWorkRoute: typeof MyWorkRoute
   OpsRoute: typeof OpsRoute
   SettingsRoute: typeof SettingsRoute
@@ -271,6 +284,13 @@ declare module '@tanstack/react-router' {
       path: '/docs'
       fullPath: '/docs'
       preLoaderRoute: typeof DocsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/evals': {
+      id: '/evals'
+      path: '/evals'
+      fullPath: '/evals'
+      preLoaderRoute: typeof EvalsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/my-work': {
@@ -388,6 +408,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ArchivedRoute: ArchivedRoute,
   DocsRoute: DocsRouteWithChildren,
+  EvalsRoute: EvalsRoute,
   MyWorkRoute: MyWorkRoute,
   OpsRoute: OpsRoute,
   SettingsRoute: SettingsRoute,

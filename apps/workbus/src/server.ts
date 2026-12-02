@@ -367,7 +367,7 @@ type EvalsStub = {
  *   POST /api/evals/<seat>/cases/build { max?, since? }   the set from what went well (completed and never reopened; +1'd)
  *   POST /api/evals/<seat>/cases { run }           one of its runs added as a case
  *   POST /api/evals/<seat>/cases/<id>/drop          a case dropped
- *   POST /api/evals/<seat>/cases/<id>/checks { kind, tool?, text? }   a check added (counts once a seeded regression fails it)
+ *   POST /api/evals/<seat>/cases/<id>/checks { kind, tool?, text?, rubric? }   a check added (counts once a seeded regression fails it); judge: a model reads the run against the rubric
  *   POST /api/evals/<seat>/calibrate { charter?, cap? }   a seeded regression: each check it fails is trusted
  *   POST /api/evals/<seat>/run { charter?, model?, cap? }   the seat as it is against a candidate
  *   GET  /api/evals/<seat>/runs/<id>                a run's result: each case's variants and checks, and its summary
@@ -398,8 +398,8 @@ async function evalsApi(env: Env, request: Request, seat: string, rest: string):
   if (caseMatch) {
     if (caseMatch[2] === 'drop') return (await evals.drop(seat, caseMatch[1]!)) ? Response.json({ dropped: true }) : Response.json({ error: 'no case ' + caseMatch[1] }, { status: 404 })
     const kind = body.kind
-    const check = kind === 'task_completed' || kind === 'replied' ? { kind } : (kind === 'used_tool' || kind === 'not_used_tool') && text(body.tool, 80) ? { kind, tool: body.tool } : kind === 'contains' && text(body.text, 500) ? { kind, text: body.text } : null
-    if (!check) return Response.json({ error: 'a check is { kind: task_completed | replied | used_tool | not_used_tool | contains, tool?, text? }' }, { status: 400 })
+    const check = kind === 'task_completed' || kind === 'replied' ? { kind } : (kind === 'used_tool' || kind === 'not_used_tool') && text(body.tool, 80) ? { kind, tool: body.tool } : kind === 'contains' && text(body.text, 500) ? { kind, text: body.text } : kind === 'judge' && text(body.rubric, 2000) ? { kind, rubric: body.rubric } : null
+    if (!check) return Response.json({ error: 'a check is { kind: task_completed | replied | used_tool | not_used_tool | contains | judge, tool?, text?, rubric? }' }, { status: 400 })
     const changed = await evals.addCheck(seat, caseMatch[1]!, check)
     return changed ? Response.json(changed) : Response.json({ error: 'no case ' + caseMatch[1] }, { status: 404 })
   }

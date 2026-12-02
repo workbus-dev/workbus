@@ -5,7 +5,7 @@
 // system's SidebarItem.
 import { Link, useLocation } from '@tanstack/react-router'
 import { useLiveQuery } from '@tanstack/react-db'
-import { Activity, Archive, CircleDot, FileText, Hash, Inbox, LayoutGrid, MessageSquare, Network, Search, Settings, SquareCheck, Users, type LucideIcon } from 'lucide-react'
+import { Activity, FlaskConical, Archive, CircleDot, FileText, Hash, Inbox, LayoutGrid, MessageSquare, Network, Search, Settings, SquareCheck, Users, type LucideIcon } from 'lucide-react'
 import { useBus, type Channel } from '@/data'
 import { DocsTree } from '@/docs/DocsTree'
 import { useDisplayNames } from './display-name.ts'
@@ -80,7 +80,7 @@ export function Sidebar({ inboxCount }: { inboxCount?: number }) {
       </li>
     )
   }
-  const place = (to: '/' | '/my-work' | '/docs' | '/tasks' | '/settings' | '/org' | '/apps' | '/ops', label: string, Icon: LucideIcon, count?: number) => (
+  const place = (to: '/' | '/my-work' | '/docs' | '/tasks' | '/settings' | '/org' | '/apps' | '/ops' | '/evals', label: string, Icon: LucideIcon, count?: number) => (
     <SidebarItem asChild icon={Icon} active={to === '/' ? at('/') : pathname.startsWith(to)} {...(count ? { count } : {})}>
       <Link to={to}>{label}</Link>
     </SidebarItem>
@@ -157,6 +157,7 @@ export function Sidebar({ inboxCount }: { inboxCount?: number }) {
         {place('/tasks', 'Tasks', SquareCheck)}
         {place('/apps', 'Apps', LayoutGrid)}
         {place('/ops', 'Ops', Activity)}
+        {place('/evals', 'Evals', FlaskConical)}
       </div>
       <div className="border-t border-line px-2.5 py-2">{place('/settings', 'Settings', Settings)}</div>
       <div data-testid="profile" className="flex items-center gap-2 border-t border-line px-4 py-3">
