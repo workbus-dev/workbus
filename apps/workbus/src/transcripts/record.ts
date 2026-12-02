@@ -52,8 +52,9 @@ export function cutText(kind: Kind, text: string): { text: string; cut?: number 
 /**
  * The records one operation adds, numbered from next: the prompt first when it changed, then each
  * new message in order, then its end. Messages carry their own ids; the caller passes only those
- * not recorded before. Each message's record has its own time when it has one (the prompt, the first
- * message's); at is when they're recorded, the operation's end, and the time of the end.
+ * not recorded before. Each record's at is its message's own time when the harness gave one (the
+ * prompt's, the first message's); input.at (when they're recorded: the operation's end) is the time of
+ * a message with none, of the prompt when no message has one, and of the end.
  */
 export function recordsOf(input: {
   session: string
