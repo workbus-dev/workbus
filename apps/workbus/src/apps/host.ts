@@ -16,7 +16,8 @@ import { DurableObject } from 'cloudflare:workers'
 
 import { bus } from '../bus.ts'
 import { periodOf } from '../seats/budget.ts'
-import { appActor, appKey, canonical, codeProblem, effective, grantsProblem, type AppCode, type AppManifestState, type Grants } from './manifest.ts'
+import { isData, MAX_CALL_BYTES } from './frame.ts'
+import { appActor, appKey, callable, canonical, codeProblem, effective, grantsProblem, type AppCode, type AppManifestState, type Grants } from './manifest.ts'
 import { answer, answerNote, answeredBy, appOfChannel, card, cardChannel, closing, grantsOf, keyOf, plan, revoke, sentence, specsOf, type Spec, type Want } from './powerbox.ts'
 
 /** Who may answer a card: a person. Only owners can read dm/app-<name>; an answer by a Worker (the app's own profile, say) is ignored. */
@@ -42,7 +43,7 @@ export type AppStatus = {
   /** What the app gets now: its grants, within what the manifest still wants. */
   effective: Grants
   head: string | null
-  versions: { hash: string; className: string; at: string; modules: string[] }[]
+  versions: { hash: string; className: string; at: string; modules: string[]; ui: boolean; methods: string[] }[]
   /** The Dynamic Worker's id for head: changes with the code and with what the app gets. */
   loaded: string | null
 }
@@ -273,7 +274,8 @@ export class AppHost extends DurableObject<Env> {
     this.#claim(name)
     const problem = codeProblem(code)
     if (problem) throw new Error('invalid_code: ' + problem)
-    const text = canonical({ mainModule: code.mainModule, modules: code.modules, className: code.className })
+    // A version's UI and API are part of it, hashed with its modules (a version without them hashes as before).
+    const text = canonical({ mainModule: code.mainModule, modules: code.modules, className: code.className, ...(code.ui !== undefined ? { ui: code.ui } : {}), ...(code.methods !== undefined ? { methods: code.methods } : {}) })
     const hash = await sha256(text)
     const there = this.ctx.storage.sql.exec('SELECT 1 FROM app_versions WHERE hash = ?', hash).toArray().length > 0
     if (!there) this.ctx.storage.sql.exec('INSERT INTO app_versions (hash, code, at) VALUES (?, ?, ?)', hash, text, Date.now())
@@ -295,7 +297,7 @@ export class AppHost extends DurableObject<Env> {
     if (held !== null && held !== name) throw new Error('this AppHost is ' + held + "'s, not " + name + "'s")
     const versions = this.ctx.storage.sql.exec<{ hash: string; code: string; at: number }>('SELECT hash, code, at FROM app_versions ORDER BY at').toArray().map((row) => {
       const code = JSON.parse(row.code) as AppCode
-      return { hash: row.hash, className: code.className, at: new Date(row.at).toISOString(), modules: Object.keys(code.modules) }
+      return { hash: row.hash, className: code.className, at: new Date(row.at).toISOString(), modules: Object.keys(code.modules), ui: typeof code.ui === 'string', methods: code.methods ?? [] }
     })
     const head = this.#get<string>('head')
     const manifest = this.#get<AppManifestState>('manifest')
@@ -323,19 +325,18 @@ export class AppHost extends DurableObject<Env> {
     return env
   }
 
-  /** The app's own HTTP: the server forwards /apps/<name>/api/* here (its owner only), with x-workbus-app naming the app. */
-  async fetch(request: Request): Promise<Response> {
-    const name = request.headers.get('x-workbus-app')
-    const held = this.#get<string>('name')
-    if (!name || name !== held) return Response.json({ error: 'no app ' + name }, { status: 404 })
-    const head = this.#get<string>('head')
-    if (!head) return Response.json({ error: name + ' has no version at head: install one and move head to it' }, { status: 404 })
+  #code(head: string): AppCode {
+    const row = this.ctx.storage.sql.exec<{ code: string }>('SELECT code FROM app_versions WHERE hash = ?', head).toArray()[0]!
+    return JSON.parse(row.code) as AppCode
+  }
+
+  /** Head's Facet: loaded from a Dynamic Worker with the env its grants give, or the one running. */
+  async #facet(name: string, head: string) {
     const manifest = this.#get<AppManifestState>('manifest')
     const gets = this.#effective()
     const id = await this.#loaderId(name, head)
-    const facet = this.ctx.facets.get(FACET, async () => {
-      const row = this.ctx.storage.sql.exec<{ code: string }>('SELECT code FROM app_versions WHERE hash = ?', head).toArray()[0]!
-      const code = JSON.parse(row.code) as AppCode
+    return this.ctx.facets.get(FACET, async () => {
+      const code = this.#code(head)
       const worker = this.env.LOADER.get(id, () => ({
         compatibilityDate: COMPATIBILITY_DATE,
         compatibilityFlags: COMPATIBILITY_FLAGS,
@@ -347,6 +348,49 @@ export class AppHost extends DurableObject<Env> {
       }))
       return { class: worker.getDurableObjectClass(code.className) }
     })
+  }
+
+  /** Head's UI (design/workbus.md §7.3): its document and its API's methods, or null when head has none. It changes only when head moves. */
+  async ui(name: string): Promise<{ head: string | null; ui: string | null; methods: string[] }> {
+    this.#claim(name)
+    const head = this.#get<string>('head')
+    if (!head) return { head: null, ui: null, methods: [] }
+    const code = this.#code(head)
+    return { head, ui: code.ui ?? null, methods: code.methods ?? [] }
+  }
+
+  /**
+   * One call from the app's UI, forwarded by the shell and the server (the owner's, same-site): a
+   * method head's version names in its methods, on the Facet, with the app's grants as its HTTP has
+   * them. Arguments and the answer are data, never stubs: anything else is refused.
+   */
+  async call(name: string, method: string, args: unknown[]): Promise<{ ok: true; value: unknown } | { ok: false; status: number; error: string }> {
+    this.#claim(name)
+    const head = this.#get<string>('head')
+    if (!head) return { ok: false, status: 404, error: name + ' has no version at head' }
+    const code = this.#code(head)
+    if (!callable(code, method)) return { ok: false, status: 403, error: String(method) + " isn't one of " + name + "'s methods" + (code.methods?.length ? ' (' + code.methods.join(', ') + ')' : ': its version names none') }
+    if (!Array.isArray(args) || !isData(args) || JSON.stringify(args).length > MAX_CALL_BYTES) return { ok: false, status: 400, error: 'arguments are a list of data (JSON), under ' + MAX_CALL_BYTES + ' bytes' }
+    const facet = (await this.#facet(name, head)) as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>
+    let value: unknown
+    try {
+      value = await facet[method]!(...args)
+    } catch (error) {
+      return { ok: false, status: 500, error: 'the app failed: ' + (error instanceof Error ? error.message : String(error)) }
+    }
+    if (value === undefined) value = null
+    if (!isData(value) || JSON.stringify(value).length > MAX_CALL_BYTES) return { ok: false, status: 502, error: "the app's answer to " + method + " isn't data (JSON)" }
+    return { ok: true, value }
+  }
+
+  /** The app's own HTTP: the server forwards /apps/<name>/api/* here (its owner only), with x-workbus-app naming the app. */
+  async fetch(request: Request): Promise<Response> {
+    const name = request.headers.get('x-workbus-app')
+    const held = this.#get<string>('name')
+    if (!name || name !== held) return Response.json({ error: 'no app ' + name }, { status: 404 })
+    const head = this.#get<string>('head')
+    if (!head) return Response.json({ error: name + ' has no version at head: install one and move head to it' }, { status: 404 })
+    const facet = await this.#facet(name, head)
     const forwarded = new Request(request)
     forwarded.headers.delete('x-workbus-app')
     try {
