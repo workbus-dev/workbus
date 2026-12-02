@@ -24,10 +24,15 @@
       { "name": "LEDGER", "class_name": "Ledger" },
       { "name": "RELAY", "class_name": "Relay" },
       { "name": "MAILBOX", "class_name": "Mailbox" },
-      { "name": "INBOX", "class_name": "Inbox" }
+      { "name": "INBOX", "class_name": "Inbox" },
+      // GET /search: one SearchIndex per board searched (worker.ts names them).
+      { "name": "SEARCH", "class_name": "SearchIndex" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Ledger", "Relay", "Mailbox", "Inbox"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Ledger", "Relay", "Mailbox", "Inbox"] },
+    { "tag": "v2", "new_sqlite_classes": ["SearchIndex"] }
+  ],
   // The "wake" sink (worker.ts): wakes the app sets for its seats and its reconciler are
   // delivered to the app's Wake entrypoint.
   "services": [{ "binding": "WAKE", "service": "workbus-app", "entrypoint": "Wake" }],

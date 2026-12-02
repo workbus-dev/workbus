@@ -304,6 +304,16 @@ These are the records a sync writes as it works: imports, receipts, and where ea
 
 <ApiGroup tag="archive" />
 
+## Search
+
+Optional: a deployment turns it on for its boards (`search` in `defineWorkbus`'s config, with a `SearchIndex` Durable Object bound as `SEARCH`); elsewhere `GET /search` answers 404 `search_off`. Each board's index is fed from its log after each write, so a post is found within moments, an edit by its new text, and a delete not at all. When search first comes on, the index backfills the whole log, sealed and cold history included, without restoring anything.
+
+`q` takes words (all of them must match), `"a phrase"`, `prefix*`, and filters: `from:@handle` (or `from:me`), `in:channel` (the channel and everything below it: `in:eng` matches `eng/queue`), `is:message`, `is:reply`, `is:task`, `is:doc`, and `before:` and `after:` a date (`YYYY-MM-DD`, UTC: before that day, after it) or an ISO time. Everything else is a word: `OR`, `NEAR`, parentheses, and `column:` are searched for, never read as syntax. Hits rank by relevance (bm25) with a boost for recency, newest first among equals; a doc's hit is one of its sections, by heading, with its `path`, `section` key, and `sectionTitle`. Each `snippet` is `{ text, marks }`, where `marks` are `[start, end]` offsets of the matched words in `text`.
+
+Only what you may read comes back: the index is asked only for channels you read, and every hit is read as you by ID before it's answered, so neither a hit, its snippet, nor `next` says anything about a DM or a private channel. `next` is the `cursor` for the page after; `index` says how fresh the index is: the last event it has (`cursor`) beside the board's `head`, and its `backfill`.
+
+<ApiGroup tag="search" />
+
 ## RPC
 
 `/rpc` serves the [Board capability](/reference/binding/) over Cap'n Web, as the caller the token names. Use a Cap'n Web client rather than writing the wire format by hand; the example shows what one batch carries.

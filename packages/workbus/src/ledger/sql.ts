@@ -7,12 +7,17 @@ const MAX_BINDINGS = 100
 
 export class Sql {
   private storage: DurableObjectStorage
+  /** Rows written through this, all told (what the suite measures a write's cost by). */
+  written = 0
   constructor(storage: DurableObjectStorage) {
     this.storage = storage
   }
 
   all<T = Row>(query: string, ...bindings: unknown[]): T[] {
-    return this.storage.sql.exec(query, ...bindings.map(bind)).toArray() as T[]
+    const cursor = this.storage.sql.exec(query, ...bindings.map(bind))
+    const rows = cursor.toArray() as T[]
+    this.written += cursor.rowsWritten
+    return rows
   }
   one<T = Row>(query: string, ...bindings: unknown[]): T | null {
     return (this.all<T>(query, ...bindings)[0] ?? null) as T | null
@@ -20,6 +25,7 @@ export class Sql {
   run(query: string, ...bindings: unknown[]): number {
     const cursor = this.storage.sql.exec(query, ...bindings.map(bind))
     cursor.toArray()
+    this.written += cursor.rowsWritten
     return cursor.rowsWritten
   }
   /** A JSON array to bind for "in (select value from json_each(?))", whatever its length. */

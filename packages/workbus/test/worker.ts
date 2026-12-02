@@ -10,12 +10,15 @@ import { testProvider } from './sync-provider.ts'
 import { wakePrincipals } from './wake.ts'
 export { TestWake } from './wake.ts'
 
+/** Boards a test turns search on for after they're in use (search.test.ts's backfill). */
+export const searchLater = new Set<string>()
+
 /** Watchers deployed after a board was already in use: a test adds one, then restarts the Ledger. */
 export const lateWatchers: Record<string, WatchConfig> = {}
 
 const provider = testProvider()
 
-export const { Ledger, Relay, Mailbox, Inbox, BoardSession, gateway } = defineWorkbus(() => ({
+export const { Ledger, Relay, Mailbox, Inbox, SearchIndex, BoardSession, gateway } = defineWorkbus(() => ({
   // An owner named in code by Access sub; ACCESS_OWNERS (vitest.config.ts) names one by email.
   owners: ['owner-sub-in-code'],
   // dm/<seat>: the owners and worker:workbus-app+<seat> alone (design/private-channels.md, private.test.ts).
@@ -30,6 +33,8 @@ export const { Ledger, Relay, Mailbox, Inbox, BoardSession, gateway } = defineWo
     ...lateWatchers,
   },
   sync: { test: provider },
+  // Search (search.test.ts): the boards whose names start with search, so the rest of the suite runs as it did.
+  search: (board) => board.startsWith('search') || searchLater.has(board),
   // Wakes' sinks (wakes.test.ts): wake lets the app's principal target it, elsewhere no one but a Worker that isn't here.
   sinks: {
     wake: { binding: 'WAKE', method: 'wake', principals: wakePrincipals },

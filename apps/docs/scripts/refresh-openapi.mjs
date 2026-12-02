@@ -71,6 +71,7 @@ const DOMAINS = [
   ['sync', 'Sync', 'What a sync imports and records, and where a thread syncs.'],
   ['inbox', 'Inbox', 'The platform events a sync holds, pulled one platform thread at a time.'],
   ['archive', 'Archive', "Where a board's history stands, and its archival settings."],
+  ['search', 'Search', 'Words, phrases, prefixes, and filters over messages, tasks, and doc sections. Optional: a deployment opts in.'],
   ['rpc', 'RPC', "The Board capability over Cap'n Web."],
   ['mcp', 'MCP', 'The board as MCP tools.'],
 ]
@@ -93,6 +94,7 @@ const DOMAIN = {
   syncImport: 'sync', syncReceipt: 'sync', syncThread: 'sync', syncFind: 'sync', syncCopies: 'sync', synced: 'sync', sync: 'sync', linked: 'sync', webhook: 'sync',
   inbox: 'inbox', inboxPush: 'inbox', inboxReplay: 'inbox', inboxNext: 'inbox', inboxAck: 'inbox',
   archive: 'archive', configureArchive: 'archive', fillArchive: 'archive',
+  search: 'search',
   rpc: 'rpc', rpcBatch: 'rpc',
   mcp: 'mcp', mcpStream: 'mcp',
 }
@@ -189,6 +191,7 @@ const SUMMARY = {
   inboxNext: 'Pulls the next event of each platform thread, each under a lease.',
   inboxAck: 'Acks an inbox event by its lease: done, or failed with an error to retry.',
   archive: "Where the board's history stands: hot, sealed, and cold. Needs manage everywhere.",
+  search: 'Ranked hits for q (words, "phrases", prefix*, from:, in:, is:, before:, after:), each one the caller may read, with a marked snippet. Optional: 404 search_off where the deployment indexes no board.',
   configureArchive: "Changes the board's archival settings, or runs a pass now. Needs manage everywhere.",
   fillArchive: 'Writes a bench history fast. Only where ARCHIVE_BENCH is 1.',
   rpc: "The Board capability over a Cap'n Web WebSocket (send Upgrade: websocket).",
@@ -474,6 +477,9 @@ await call('inboxReplay', { params: { key: 'tracker' }, body: {}, expect: 404 })
 
 // Archive.
 await call('archive')
+// Search: the board's index catches up after each write, within a moment.
+await new Promise((resolve) => setTimeout(resolve, 1500))
+await call('search', { query: { q: 'smoke tests in:deploys', limit: 3 } })
 await call('configureArchive', { body: {} })
 await call('fillArchive', { body: { channel: 'bench', threads: 10, replies: 2 }, expect: 501 })
 
