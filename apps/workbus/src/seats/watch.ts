@@ -15,10 +15,11 @@ import { REQUEST } from './request.ts'
 import { askedOf } from './asker.ts'
 import { endOf, hireEnded, type HireEnd } from './hire-ended.ts'
 import type { Delivered } from './seat.ts'
-import { briefText, doneWhat, windowOf, type Fact, type RequestBrief } from './brief.ts'
+import { appWorkByRequest, briefText, countBy, doneWhat, windowOf, type AppBrief, type Fact, type RequestBrief } from './brief.ts'
 import { Outcomes } from '../outcomes/store.ts'
-import { appNamesOf, outcomeOf, seatOf as seatKeyOf, type RunLike } from '../outcomes/outcome.ts'
-import { appKey } from '../apps/manifest.ts'
+import { appNamesOf, outcomeOf, seatOf as seatKeyOf, type Draft, type RunLike } from '../outcomes/outcome.ts'
+import { appActor, appKey } from '../apps/manifest.ts'
+import type { AppStatus } from '../apps/host.ts'
 import { cardChannel } from '../apps/powerbox.ts'
 import { READY_DDL, UNCLAIMED_MS, WAITING_MS, cut, dueRows, hireOf, mark, nextDue, queuesOf, reconcileReady, reopenHeld, seatOfActor, sinceOf, stallOf, stallText, track, untracked, waitingLines, type SeatView, type TaskMessage } from './stalls.ts'
 
@@ -34,6 +35,8 @@ export const OPERATOR = 'op'
 export type Raised = { kind: 'expired' | 'failed' | 'sync_failed' | 'stalled' | 'budget' | 'declined' | 'withdrawn' | 'unclaimed'; ref: string; thread: string; text: string; then?: string }
 
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000
+/** The pages of the board's log (200 events each) the brief reads for one app's posts: a day's worth, and more. */
+const POSTS_PAGES = 40
 /** How long after an outcome its runs are read (the run that completed a task ends just after it); OUTCOMES_SETTLE_MS overrides it. */
 const SETTLE_MS = 5 * 60 * 1000
 /** The backfill of outcomes from the board's log (GET /events), its pages per alarm. */
@@ -587,10 +590,69 @@ export class Watch extends DurableObject<Env> {
     const waiting = await this.#waiting(seats.map((seat) => seat.view), older, names).catch((error: unknown) => (console.warn("watch: the brief's waiting tasks", error), null))
     // Facts kept before the Watch kept their request: read their task's, as the app or as a seat (a DM's task is its seat's).
     await this.#requestsOf(facts, seats.map((seat) => seat.key)).catch((error: unknown) => console.warn("watch: the brief's older facts' requests", error))
-    // The day by request: the requests its facts were for, then those with a task held for the principal.
-    const ids = [...new Set([...facts.flatMap((fact) => (fact.request ? [fact.request] : [])), ...heldFor])].slice(0, 10)
-    const requests = (await Promise.all(ids.map((id) => this.#request(id, facts, seats).catch((error: unknown) => (console.warn('watch: the brief\'s request #' + id, error), null))))).filter((one): one is RequestBrief => one !== null)
-    return briefText({ date, until, facts, raised, seats, held, waiting, older, requests, names })
+    // What the apps did: releases, posts, AI; null when the apps couldn't be read.
+    const apps = await this.#apps(since, until).catch((error: unknown) => (console.warn("watch: the brief's apps", error), null))
+    const appWork = appWorkByRequest(apps ?? [])
+    // The day by request: the requests its facts were for, then those with a task held for the principal, then those apps worked for.
+    const ids = [...new Set([...facts.flatMap((fact) => (fact.request ? [fact.request] : [])), ...heldFor, ...appWork.keys()])].slice(0, 10)
+    const requests = (await Promise.all(ids.map((id) => this.#request(id, facts, seats).then((one): RequestBrief => ({ ...one, apps: appWork.get(id) ?? [] })).catch((error: unknown) => (console.warn('watch: the brief\'s request #' + id, error), null))))).filter((one): one is RequestBrief => one !== null)
+    return briefText({ date, until, facts, raised, seats, held, waiting, older, requests, names, apps: apps?.map((app) => app.brief) ?? null })
+  }
+
+  /**
+   * Each app (a doc in apps/), what it did from since to until: its releases applied or declined (the
+   * outcomes the Watch keeps), its posts (read from the board's log as the app, by its actor, from the
+   * newest event the Watch kept before since; the tail never brings them, as they're the app's own writes), and its AI (its AppHost: the window's calls, the month's
+   * spend and budget, as Ops reads them).
+   */
+  async #apps(since: number, until: number): Promise<{ brief: AppBrief; ai: { request: string; cost: number; calls: number }[] }[]> {
+    const app = bus()
+    const { threads } = (await app.threads({ channel: 'apps/', limit: 200 })) as { threads: { message: { doc?: { path?: string }; deleted?: boolean } }[] }
+    const names = appNamesOf(threads.map(({ message }) => message))
+    const releases = this.sql.exec<{ draft: string }>("select draft from outcomes where kind = 'release' and at >= ? and at < ? order by at", since, until).toArray().map((row) => JSON.parse(row.draft) as Draft)
+    // Where the board's log was before since: the newest event the Watch kept (a fact, an outcome) from before it.
+    const [start] = this.sql.exec<{ cursor: number | null }>("select max(cursor) as cursor from (select cast(cursor as integer) as cursor from facts where at < ? union all select cast(id as integer) from outcomes where at < ?)", since, since).toArray()
+    return Promise.all(
+      names.map(async (name) => {
+        const host = this.env.APP_HOST.getByName(name) as unknown as { status(name: string): Promise<AppStatus>; aiSince(name: string, since: number, until: number): Promise<{ cost: number; calls: number; requests: { request: string; cost: number; calls: number }[] }> }
+        const [status, day, posts] = await Promise.all([host.status(name).catch(() => null), host.aiSince(name, since, until).catch(() => null), this.#posts(appActor(name), since, until, start?.cursor ? String(start.cursor) : null).catch((error: unknown) => (console.warn("watch: the brief's posts of " + name, error), null))])
+        const brief: AppBrief = {
+          name,
+          releases: releases.filter((one) => one.app === name && (one.result === 'applied' || one.result === 'declined')).map((one) => ({ version: one.subject ?? '?', result: one.result, by: one.actor })),
+          posts: posts?.length ?? null,
+          forRequests: countBy((posts ?? []).flatMap((post) => (post.request ? [post.request] : []))).map(([request, count]) => ({ request, posts: count })),
+          ai: status && day ? { cost: day.cost, calls: day.calls, month: status.ai.spent, budget: status.ai.month } : null,
+        }
+        return { brief, ai: day?.requests ?? [] }
+      }),
+    )
+  }
+
+  /**
+   * What one actor posted from since to until, with the request each carries now (org.request, stamped
+   * when made or after). Read forward from after (where the log was before since), or, when the Watch
+   * kept nothing that old, from the newest events back (as far as one read goes).
+   */
+  async #posts(actor: string, since: number, until: number, after: string | null): Promise<{ id: string; request: string | null }[]> {
+    const app = bus()
+    const out = new Map<string, string | null>()
+    const keep = (events: { type: string; createdAt?: string; message?: { id: string; deleted?: boolean; labels?: Record<string, string> } }[]) => {
+      for (const event of events) {
+        const at = Date.parse(event.createdAt ?? '')
+        if (event.type === 'message.posted' && event.message && !event.message.deleted && at >= since && at < until) out.set(String(event.message.id), event.message.labels?.[REQUEST] ?? null)
+      }
+    }
+    if (after === null) {
+      keep(((await app.events({ by: actor, all: true, last: 100 })) as { events: Parameters<typeof keep>[0] }).events)
+    } else {
+      for (let page = 0, cursor = after; page < POSTS_PAGES; page++) {
+        const answer = (await app.events({ by: actor, all: true, after: cursor })) as { events: Parameters<typeof keep>[0]; cursor: string }
+        keep(answer.events)
+        if (answer.cursor === cursor || answer.events.some((event) => Date.parse(event.createdAt ?? '') >= until)) break
+        cursor = answer.cursor
+      }
+    }
+    return [...out].map(([id, request]) => ({ id, request }))
   }
 
   /** Each seat's state and spend: the day's from its runs, the month's from its totals. */

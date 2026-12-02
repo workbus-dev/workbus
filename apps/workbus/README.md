@@ -157,6 +157,7 @@ TOKEN=… EVALS_TOKEN=… MEMBER_TOKEN=<ROLE=member token for /b/evals> node scr
 TOKEN=<owner token> [CHROME=<path>] node scripts/eval-judge-live-check.mjs   # the judge check and the evals page, with Haiku
 TOKEN=<owner token> node scripts/weekly-live-check.mjs   # the weekly loop end to end in small, with Haiku (org-setup on /b/evals; BASIN_SQL_URL/TOKEN for a stand-in)
 TOKEN=<owner token> node scripts/proposal-eval-live-check.mjs   # the app's eval behind a proposal to change a seat
+TOKEN=<owner token> node scripts/brief-apps-live-check.mjs   # the brief's Apps: releases, posts (and the requests they served), AI, with one Haiku call
 TOKEN=<owner token> node scripts/brief-cost-live-check.mjs   # a request's cost in the brief counts every run it caused, with Haiku
 TOKEN=<owner token> node scripts/request-cost-live-check.mjs   # the request page's cost counts every run the request caused, with Haiku
 TOKEN=<owner token> node scripts/brief-done-live-check.mjs   # the brief names what each done item was, and says why an ask can't be shown, with Haiku

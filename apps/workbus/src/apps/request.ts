@@ -41,3 +41,14 @@ export function unrequested(input: string | Query): string | Query {
   return { ...input, labels: rest }
 }
 
+
+/**
+ * The request an app's AI call served: the one request of the calls running when it was made. None
+ * when no call was running (the app's own HTTP, a schedule), a call had none (a person's), or calls
+ * for different requests overlapped, since then which one it served can't be told.
+ */
+export function requestOfCalls(running: Iterable<string | null>): string | null {
+  const requests = new Set(running)
+  if (requests.size !== 1) return null
+  return [...requests][0] ?? null
+}
