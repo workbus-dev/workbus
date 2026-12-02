@@ -1,7 +1,7 @@
 // A request's record, read from the board and the seats: the message that started it, the threads
 // that carry its label (GET /threads?label=org.request=<id>), the events that carry it in time order
 // (GET /events, all of them, after the request), and the runs the seats made in those threads, with
-// their cost (requestRuns). Read again every few seconds while shown, so it follows the work.
+// their cost (requestRuns: every run the request caused, whatever thread it ran in). Read again every few seconds while shown, so it follows the work.
 import { useEffect, useState } from 'react'
 import { useBus, type Message } from '@/data'
 import { requestRuns, type SeatRun } from '@/seats/views'
@@ -36,7 +36,7 @@ export function useRequest(id: string | null): { record: RequestRecord | null; e
           after = answer.cursor
         }
         const ids = [...new Set([id, ...(root?.re ? [root.re] : []), ...threads.map((one) => one.id)])]
-        const { runs } = await requestRuns({ data: { threads: ids } })
+        const { runs } = await requestRuns({ data: { threads: ids, request: id } })
         lastEmpty = threads.length === 0 && events.length === 0
         if (live) setRecord({ root, threads, events, runs, at: Date.now() }), setError(null)
       } catch (failed) {
