@@ -22,6 +22,8 @@ export function wordsOf(one: InboxItem, name: (actor: string) => string, seatNam
         return { what: ask ? 'An approval for a command: ' + (seatName(ask.handle) ?? '@' + ask.handle) + ' wants to run ' + ask.tool : 'An approval: ' + reason.reason, who, request }
       }
       // The Powerbox's card (apps/host.ts): its reason is the want in plain words, "Lets the app hello …".
+      // A release card (apps/host.ts): "Release v3 of Tally"; applying it moves the app's head.
+      if (reason.hold === 'release') return { what: 'A release to apply: ' + (reason.reason || firstLine(task?.text ?? '')), who, request }
       if (reason.hold === 'capability') return { what: 'App access: ' + (reason.reason || firstLine(task?.text ?? '')), who, request }
       if (reason.hold === 'budget') return { what: 'A budget hold: ' + firstLine(task?.text ?? reason.reason), who, request }
       if (reason.hold === 'decision') return { what: 'A decision for you: ' + (reason.reason || firstLine(task?.text ?? '')), who, request }

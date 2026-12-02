@@ -105,7 +105,10 @@ check((inbox.json?.tasks ?? []).length === 3, 'the owner sees the three held tas
 
 // -- nothing until approved -------------------------------------------------------------------------------
 const v1 = await api('POST', '/api/apps/' + name + '/versions', code)
-await api('PUT', '/api/apps/' + name + '/head', { hash: v1.json.hash })
+// Head moves only by an applied release card.
+const released = await api('POST', '/api/apps/' + name + '/releases', { version: v1.json.hash })
+await board('POST', '/tasks/' + released.json?.task + '/unblock', { decision: 'approved' })
+await until(async () => (await status())?.head === v1.json.hash)
 check(JSON.stringify(await keysOf()) === JSON.stringify(['APP']), 'with no card approved, its env is APP alone: no BOARD, no AI', await keysOf())
 const before = await api('GET', base + '/fetch?url=' + encodeURIComponent('https://example.com/'))
 check(before.json?.ok === false, 'and no network', before.json)

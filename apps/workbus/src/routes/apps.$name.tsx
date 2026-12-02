@@ -14,21 +14,23 @@ import { FRAME_SANDBOX, isData, MAX_CALL_BYTES, srcdoc } from '@/apps/frame'
 import tokens from '../../../../design/system/tokens.css?raw'
 import library from '../../node_modules/capnweb/dist/index.js?raw'
 
-export const Route = createFileRoute('/apps/$name')({ component: AppPage })
+export const Route = createFileRoute('/apps/$name')({ component: AppPage, validateSearch: (search: Record<string, unknown>): { preview?: string } => (typeof search.preview === 'string' || typeof search.preview === 'number' ? { preview: String(search.preview) } : {}) })
 
-type Ui = { head: string | null; ui: string | null; methods: string[] }
+type Ui = { head: string | null; ui: string | null; methods: string[]; version: { hash: string; n: number | null; preview: boolean } | null }
 
 /** The shell's end of the frame's channel: data in, a same-origin POST, data out. Nothing of the shell or the bus crosses. */
 class AppPort extends RpcTarget {
   readonly #name: string
-  constructor(name: string) {
+  readonly #preview: string | null
+  constructor(name: string, preview: string | null) {
     super()
     this.#name = name
+    this.#preview = preview
   }
   async call(method: unknown, args: unknown): Promise<unknown> {
     if (typeof method !== 'string') throw new Error('a method is named by a string')
     if (!Array.isArray(args) || !isData(args) || JSON.stringify(args).length > MAX_CALL_BYTES) throw new Error('arguments are data (JSON)')
-    const response = await fetch('/api/apps/' + this.#name + '/call', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ method, args }) })
+    const response = await fetch('/api/apps/' + this.#name + '/call', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ method, args, ...(this.#preview ? { preview: this.#preview } : {}) }) })
     const body = (await response.json().catch(() => null)) as { value?: unknown; error?: string } | null
     if (!response.ok) throw new Error(body?.error ?? 'the call answered ' + response.status)
     return body?.value ?? null
@@ -37,20 +39,23 @@ class AppPort extends RpcTarget {
 
 function AppPage() {
   const { name } = Route.useParams()
+  // ?preview=v3: a candidate version, in its own Facet on data it seeded itself (design/workbus.md §7.4).
+  const preview = (Route.useSearch() as { preview?: string | number }).preview
+  const previewing = preview === undefined || preview === '' ? null : String(preview)
   const [ui, setUi] = useState<Ui | null>(null)
   const [error, setError] = useState<string | null>(null)
   const frame = useRef<HTMLIFrameElement>(null)
   const theme = typeof document === 'undefined' ? 'light' : document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
   useEffect(() => {
     let live = true
-    void fetch('/api/apps/' + name + '/ui').then(async (response) => {
+    void fetch('/api/apps/' + name + '/ui' + (previewing ? '?preview=' + encodeURIComponent(previewing) : '')).then(async (response) => {
       const body = (await response.json().catch(() => null)) as (Ui & { error?: string }) | null
       if (!live) return
       if (!response.ok || !body) setError(body?.error ?? 'GET /api/apps/' + name + '/ui answered ' + response.status)
       else setUi(body)
     })
     return () => void (live = false)
-  }, [name])
+  }, [name, previewing])
   const doc = useMemo(() => (ui?.ui ? srcdoc(ui.ui, { tokens, theme, library }) : null), [ui, theme])
   // One channel per document: handed over on its first load, and closed with it.
   useEffect(() => {
@@ -63,7 +68,7 @@ function AppPage() {
       if (given || !element.contentWindow) return
       given = true
       channel = new MessageChannel()
-      session = newMessagePortRpcSession(channel.port1, new AppPort(name)) as unknown as typeof session
+      session = newMessagePortRpcSession(channel.port1, new AppPort(name, previewing)) as unknown as typeof session
       // An opaque origin can only be addressed as '*'; the port goes to this frame's window alone.
       element.contentWindow.postMessage('workbus:port', '*', [channel.port2])
     }
@@ -73,16 +78,24 @@ function AppPage() {
       session?.[Symbol.dispose]?.()
       channel?.port1.close()
     }
-  }, [doc, name])
+  }, [doc, name, previewing])
   return (
     <ListPane title={name} foot={false}>
       <div className="flex min-h-0 flex-1 flex-col gap-2 px-4 py-3" data-testid="app-page" data-app={name} data-head={ui?.head ?? ''}>
         <p className="font-mono text-mono-label text-muted-foreground">
-          <Link to="/apps">Apps</Link> / {name} {ui?.head ? '· head ' + ui.head.slice(0, 12) : ''}
+          <Link to="/apps">Apps</Link> / {name} {ui?.version ? '· ' + (ui.version.n ? 'v' + ui.version.n : ui.version.hash.slice(0, 12)) + (ui.version.preview ? '' : ' (live)') : ''}
         </p>
+        {ui?.version?.preview ? (
+          <p data-testid="app-preview" className="rounded border border-line bg-raised px-3 py-2 text-body">
+            Preview of {ui.version.n ? 'v' + ui.version.n : 'this version'}: on data the app seeded itself, never its live data. It reads the board but writes nothing, and reaches nothing outside.{' '}
+            <Link to="/apps/$name" params={{ name }}>
+              Back to the live app
+            </Link>
+          </p>
+        ) : null}
         {error ? <p className="text-danger">{error}</p> : null}
-        {ui && !ui.ui ? <p className="text-muted-foreground">{ui.head ? 'Head has no UI.' : 'No version at head.'}</p> : null}
-        {doc ? <iframe ref={frame} key={ui!.head} data-testid="app-frame" title={name} sandbox={FRAME_SANDBOX} srcDoc={doc} className="min-h-[480px] w-full flex-1 rounded border border-line bg-bg" /> : null}
+        {ui && !ui.ui ? <p className="text-muted-foreground">{ui.version ? 'This version has no UI.' : ui.head ? 'Head has no UI.' : previewing ? 'No such version to preview.' : 'No version at head.'}</p> : null}
+        {doc ? <iframe ref={frame} key={(ui!.version?.hash ?? '') + (ui!.version?.preview ? ':preview' : '')} data-testid="app-frame" title={name} sandbox={FRAME_SANDBOX} srcDoc={doc} className="min-h-[480px] w-full flex-1 rounded border border-line bg-bg" /> : null}
       </div>
     </ListPane>
   )

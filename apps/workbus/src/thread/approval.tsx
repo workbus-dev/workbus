@@ -53,9 +53,22 @@ export function Approval({ root }: { root: Message }) {
   const answer = useAnswer()
   const name = useActorNames()
   const hold = isTask(root) ? holdOf(root) : null
-  const held = !!hold && (hold.kind === 'approval' || hold.kind === 'capability')
+  const held = !!hold && (hold.kind === 'approval' || hold.kind === 'capability' || hold.kind === 'release')
   useHotkey('Mod+Enter', () => answer(root, 'approved'), { enabled: held && pathname !== '/', meta: { name: 'Approve', group: 'Thread' } })
   if (!held) return null
+  if (hold.kind === 'release')
+    return (
+      <div data-testid="approval" data-kind="release" data-task={root.id} className="px-6 pb-3">
+        <ApprovalCard
+          eyebrow={holdLabel(hold.kind)}
+          title={hold.reason}
+          approveLabel="Apply"
+          reason={'Applying makes this version live: the app restarts on it, with its data. Declining leaves the app as it is. ' + (/\/apps\/[a-z0-9-]+\?preview=v\d+/.exec(root.text)?.[0] ? 'Its preview is at ' + /\/apps\/[a-z0-9-]+\?preview=v\d+/.exec(root.text)![0] + '.' : '')}
+          onApprove={() => answer(root, 'approved')}
+          onDecline={() => answer(root, 'declined')}
+        />
+      </div>
+    )
   if (hold.kind === 'capability')
     return (
       <div data-testid="approval" data-kind="capability" data-task={root.id} className="px-6 pb-3">

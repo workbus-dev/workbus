@@ -432,8 +432,13 @@ A built-in `@builder` seat builds apps, with `computer`, `code`, and the bundler
 1. The principal describes the app, in a DM or with ⌘K.
 2. The builder writes the spec doc, and the principal confirms what it says.
 3. The builder builds on a branch in TypeScript, bundled at runtime by `@cloudflare/worker-bundler`. It uses one house stack, React, `@workbus/ui` (the app's shadcn/ui components), TanStack Table, Charts, and Form, and TanStack DB collections over the app's `BOARD`, so apps look and behave native.
-4. It runs a preview in a fresh preview Facet that the app seeds itself, never on the app's live data (§14).
-5. The principal accepts. The head moves, and the `AppHost` aborts the Facet and loads the new code by its hash.
+4. It runs a preview in a fresh preview Facet that the app seeds itself, never on the app's live data (§14). Each version installed is numbered (v1, v2, …). Its preview is a Facet of its own, named by the version. The first time, the app seeds it by calling its class's `seed()`, if it has one. Previewing another version deletes the last preview, so each starts fresh. The preview's `env` is the app's grants cut down:
+   - the board read-only, within the app's grants, so the principal sees it work and it writes nothing that isn't released yet;
+   - its AI as granted, counted against the app's budget;
+   - no egress and no schedule: a candidate reaches nothing outside and leaves nothing behind.
+
+   The principal sees it at `/apps/<name>?preview=v3`, in the same sandboxed frame, marked as a preview.
+5. The principal accepts on a release card: "Release v3 of Tally", a task held for them in `dm/app-<name>` with Apply and Decline. Apply moves head, and the `AppHost` aborts the Facet and loads the new code by its hash, with the app's data; the version's preview, done, is deleted. Decline leaves the app as it is. A newer release closes the older card. Nothing else moves head: there's no route for it.
 
 An edit to the spec doc is a change request: the builder wakes on it (`{ docs: 'apps/' }`).
 

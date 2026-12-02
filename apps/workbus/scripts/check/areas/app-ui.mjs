@@ -67,7 +67,13 @@ export async function run({ page, base, owner, run: id, step, must }) {
   const card = await poll(async () => (await api('GET', '/api/apps/' + name)).json?.wants?.[0]?.card, 15_000)
   await owner.post('/tasks/' + card + '/unblock', { decision: 'approved' })
   const v1 = await api('POST', '/api/apps/' + name + '/versions', version('v1'))
-  await api('PUT', '/api/apps/' + name + '/head', { hash: v1.json.hash })
+  // Head moves only by an applied release card (design/workbus.md §7.4).
+  const release = async (hash) => {
+    const asked = await api('POST', '/api/apps/' + name + '/releases', { version: hash })
+    await owner.post('/tasks/' + asked.json.task + '/unblock', { decision: 'approved' })
+    return poll(async () => (await api('GET', '/api/apps/' + name)).json?.head === hash, 15_000)
+  }
+  await release(v1.json.hash)
   await must('a version with a UI installs and is head', v1.status === 200 && (await api('GET', '/api/apps/' + name + '/ui')).json?.ui?.includes('Counter v1'))
 
   // Anything that reaches a host other than the page's own is a leak: watched for the whole area. Chromium
@@ -120,11 +126,29 @@ export async function run({ page, base, owner, run: id, step, must }) {
 
   // A new head: a new UI.
   const v2 = await api('POST', '/api/apps/' + name + '/versions', version('v2'))
-  await api('PUT', '/api/apps/' + name + '/head', { hash: v2.json.hash })
-  await page.reload()
+  // Its preview first: the same frame, on a Facet of its own (nothing seeded, so it starts from nothing), never the live data.
+  await page.goto(base + '/apps/' + name + '?preview=v2')
+  await hydrated(page)
+  await step('a candidate previews at ?preview=v2, marked as a preview', await poll(async () => (await page.getByTestId('app-preview').isVisible()) && (await frame.locator('#title').textContent()) === 'Counter v2', 15_000))
+  await step('on its own data, not the live app’s', (await poll(() => mark('rpc'))) === 'v2:1', await mark('rpc'))
+  await step('the live app is still v1', (await api('GET', '/api/apps/' + name)).json?.head === v1.json.hash)
+  // Its release: a card in the inbox, applied there.
+  const asked = await api('POST', '/api/apps/' + name + '/releases', { version: 'v2', notes: 'Counts on.' })
+  await page.goto(base + '/')
+  await hydrated(page)
+  const item = page.locator('[data-testid=inbox] [data-item="' + asked.json?.task + '"]')
+  await step('the release is a card in the inbox: "A release to apply: Release v2 of …"', await poll(async () => (await item.count()) === 1 && (await item.innerText()).includes('A release to apply: Release v2 of UI ' + id), 10_000), await item.innerText().catch(() => ''))
+  await item.click()
+  const releaseCard = page.locator('[data-testid=approval][data-kind=release]')
+  await step('it opens as a card with Apply', await poll(() => releaseCard.getByRole('button', { name: /Apply/ }).isVisible(), 5_000))
+  await releaseCard.getByRole('button', { name: /Apply/ }).click()
+  await step('Apply makes v2 live', Boolean(await poll(async () => (await api('GET', '/api/apps/' + name)).json?.head === v2.json.hash, 15_000)))
+  await page.goto(base + '/apps/' + name)
+  await hydrated(page)
   await hydrated(page)
   await step('moving head changes the UI', await until(async () => (await frame.locator('#title').textContent().catch(() => null)) === 'Counter v2', 15_000))
-  await step('and the new code answers, its data kept', await until(async () => (await mark('rpc')) === 'v2:2', 10_000), await mark('rpc'))
+  // Its data kept: the live count goes on (past the preview's, which started from nothing), on v2's code.
+  await step('and the new code answers, its data kept', await until(async () => /^v2:([2-9]|\d{2,})$/.test((await mark('rpc')) ?? ''), 10_000), await mark('rpc'))
   page.off('requestfinished', finished)
   page.off('requestfailed', failed)
 }
