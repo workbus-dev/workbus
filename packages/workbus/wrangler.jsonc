@@ -23,6 +23,10 @@
       {
         "name": "INBOX",
         "class_name": "Inbox"
+      },
+      {
+        "name": "SEARCH",
+        "class_name": "SearchIndex"
       }
     ]
   },
@@ -39,6 +43,12 @@
       "tag": "v2",
       "new_sqlite_classes": [
         "Inbox"
+      ]
+    },
+    {
+      "tag": "v3",
+      "new_sqlite_classes": [
+        "SearchIndex"
       ]
     }
   ],

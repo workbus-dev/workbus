@@ -17,12 +17,17 @@ import { courierMatch } from './sync.ts'
 import { matchWake, sinkAllows, wakerOf, wakeId, wakeOf, wakesOf, type SinkConfig } from './wakes.ts'
 import './messages.ts'
 import './feed.ts'
+import './search.ts'
 import './domains.ts'
 import { ROUTES } from '../protocol/routes.ts'
 import '../protocol/core.ts'
 import type { Namespace } from '../gateway/gateway.ts'
 
 export type Answer = { ok: true; value: unknown } | { ok: false; failure: Failure }
+
+/** The timer that feeds the search index again after a page failed, and how long it waits. */
+const SEARCH_TIMER = 'search'
+const SEARCH_RETRY_MS = 30_000
 
 /** Timers by kind: what the alarm runs when one is due. Each part registers its own. */
 export { TIMERS }
@@ -47,7 +52,17 @@ export type WorkbusConfig = {
    * it. A wake names one; it never gives one.
    */
   sinks?: Record<string, SinkConfig>
+  /**
+   * Search (design/workbus.md §11): the boards whose SearchIndex this Ledger feeds, after each write,
+   * from its log. true for every board, a list of board names, or a test of one. Off unless given,
+   * and off without a SEARCH binding (the SearchIndex class) in env.
+   */
+  search?: boolean | readonly string[] | ((board: string) => boolean)
 }
+
+/** Whether a deployment's config indexes this board. */
+export const searches = (config: WorkbusConfig, board: string) =>
+  typeof config.search === 'function' ? config.search(board) : Array.isArray(config.search) ? config.search.includes(board) : config.search === true
 
 export { courierId }
 
@@ -205,6 +220,11 @@ export function ledgerClass<E extends { RELAY: Namespace; MAILBOX?: Namespace }>
         const due = this.sql.all<{ kind: string; ref: string; due: number }>('select kind, ref, due from timers where due <= ? order by due limit 25', Date.now())
         if (due.length === 0 || Date.now() - started > 10 * 60 * 1000) break
         for (const timer of due) {
+          if (timer.kind === SEARCH_TIMER) {
+            this.sql.run('delete from timers where kind = ? and ref = ? and due = ?', timer.kind, timer.ref, timer.due)
+            await this.dispatch()
+            continue
+          }
           const slow = ASYNC_TIMERS[timer.kind]
           if (slow) {
             this.sql.run('delete from timers where kind = ? and ref = ? and due = ?', timer.kind, timer.ref, timer.due)
@@ -299,9 +319,14 @@ export function ledgerClass<E extends { RELAY: Namespace; MAILBOX?: Namespace }>
         await null
         try {
           const mount = this.ctx.storage.kv.get<Mount>('mount')
-          if (!mount || !this.env.MAILBOX) return
+          if (!mount) return
+          const searching = this.searching(mount)
+          if (!this.env.MAILBOX) {
+            if (searching) while (await this.feedSearch(mount));
+            return
+          }
           const waking = this.sql.one<{ n: number }>('select count(*) as n from wakes')?.n ?? 0
-          if (!this.config.watch && !this.config.sync && !waking) return
+          if (!this.config.watch && !this.config.sync && !waking && !searching) return
           for (;;) {
             const ctx = contextFor(this.board, selfCaller(), mount, Date.now(), [], this.timers())
             // A watcher that didn't ask for private channels sees the board as an outsider to them.
@@ -367,6 +392,8 @@ export function ledgerClass<E extends { RELAY: Namespace; MAILBOX?: Namespace }>
               this.sql.run('update outbox set seq = ? where destination = ?', rows.at(-1).seq, destination)
               moved = true
             }
+            // The search index: the next page of the log, after it's taken.
+            if (searching && (await this.feedSearch(mount))) moved = true
             if (!moved) return
           }
         } finally {
@@ -374,6 +401,51 @@ export function ledgerClass<E extends { RELAY: Namespace; MAILBOX?: Namespace }>
         }
       })()
       return this.dispatching
+    }
+
+    /** Whether this board feeds a search index: the deployment indexes it, and binds SEARCH. */
+    private searching(mount: Mount): boolean {
+      return Boolean((this.env as { SEARCH?: unknown }).SEARCH) && searches(this.config, mount.name)
+    }
+
+    /**
+     * One page of the log to the search index, after its outbox cursor ('search'), read through the
+     * feed's own path (ledger/search.ts) outside any write; the cursor moves once the index has it. The
+     * first time, the cursor starts at the head and the index backfills everything before it. A page
+     * that fails is tried again by a timer, so the index catches up without waiting for a write.
+     * Whether it moved.
+     */
+    private async feedSearch(mount: Mount): Promise<boolean> {
+      const index = ((this.env as { SEARCH?: unknown }).SEARCH as Namespace).getByName(mount.name) as unknown as { start(mount: Mount, until: string): Promise<void>; apply(page: unknown): Promise<unknown> }
+      try {
+        const from = this.sql.one<{ seq: number }>("select seq from outbox where destination = 'search'")?.seq
+        if (from === undefined) {
+          const head = this.board.head
+          await index.start(mount, String(head))
+          this.sql.run("insert into outbox (destination, seq) values ('search', ?) on conflict (destination) do nothing", head)
+          return true
+        }
+        const answer = await this.call(selfCaller('workbus:search', 'search'), 'searchFeed', { after: String(from) }, mount)
+        if (!answer.ok) throw new WorkbusError(answer.failure.status, answer.failure.code, answer.failure.message)
+        const page = answer.value as { events: unknown[]; cursor: string }
+        if (Number(page.cursor) <= from) return false
+        await index.apply(page)
+        this.sql.run("update outbox set seq = ? where destination = 'search' and seq = ?", Number(page.cursor), from)
+        return true
+      } catch (error) {
+        console.error('[workbus] search feed (tried again in 30 s):', error)
+        this.timers().set(SEARCH_TIMER, 'feed', Date.now() + SEARCH_RETRY_MS)
+        await this.arm()
+        return false
+      }
+    }
+
+    /** Whether the board is indexed, and so answers GET /search; its first ask starts the index, if no write has. */
+    async searchOn(): Promise<boolean> {
+      const mount = this.ctx.storage.kv.get<Mount>('mount')
+      if (!mount || !this.searching(mount)) return false
+      if (!this.sql.one("select 1 from outbox where destination = 'search'")) await this.dispatch()
+      return true
     }
 
     /** A watcher starts at the head when it's first deployed: it sees what comes after. */

@@ -28,6 +28,9 @@ agent on a board that takes GitHub issues to pull requests. `apps/workbus` is th
   with retries.
 - `sync/`: GitHub, Slack, and Linear providers (webhook verification, mapping, inbox, drain,
   outbound copies with receipts) and `secrets.ts` (a Worker secret or a Secrets Store binding).
+- `search/`: the `SearchIndex` Durable Object (FTS5 over messages, tasks, and doc sections, fed by
+  the Ledger's dispatch from `ledger/search.ts`'s feed), q's parser (`query.ts`), and what an entry
+  is (`entries.ts`); `protocol/search.ts` serves `GET /search`, reading each hit as the caller.
 - `index.ts`: `defineWorkbus(configure)` returns the classes a Worker exports.
 
 People are `workbus:user:<sub>` (the board's issuer) or `access:user:<sub>`; Workers are
@@ -45,6 +48,7 @@ node scripts/issuer.mjs token jared http://127.0.0.1:8787/b/dev     # a person's
 WORKBUS_TEST_ORIGIN=http://127.0.0.1:8787 node --test cli/test/        # the CLI, end to end
 node --test test/sync/providers.node-test.ts                          # webhook verification
 node scripts/archive-check.mjs http://127.0.0.1:8787                  # archived reads answer the same
+node scripts/search-check.mjs http://127.0.0.1:8787/b/dev <owner token> <member token>   # GET /search
 ```
 
 The protocol's conformance kit is a black-box check: run its `conformance --json` with

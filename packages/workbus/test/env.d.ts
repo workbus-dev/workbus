@@ -6,6 +6,7 @@ declare namespace Cloudflare {
     RELAY: DurableObjectNamespace
     MAILBOX: DurableObjectNamespace
     INBOX: DurableObjectNamespace
+    SEARCH: DurableObjectNamespace
     FILES: R2Bucket
     BOARD_ISSUER_KEY: string
   }

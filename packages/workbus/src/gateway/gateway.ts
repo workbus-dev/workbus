@@ -24,6 +24,8 @@ export type GatewayEnv = {
   RELAY: Namespace
   INBOX?: Namespace
   MAILBOX?: Namespace
+  /** The SearchIndex Durable Objects, for a deployment that searches (GET /search). */
+  SEARCH?: Namespace
   BOARD_ISSUER_KEY: string
   BOARD_ORIGIN?: string
   ACCESS_TEAM?: string

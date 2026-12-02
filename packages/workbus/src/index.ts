@@ -14,14 +14,15 @@ import { createGateway } from './gateway/gateway.ts'
 import { Workbus, BoardSession } from './binding.ts'
 import { Inbox, inboxClass } from './sync/inbox.ts'
 import type { Namespace } from './gateway/gateway.ts'
+import { SearchIndex } from './search/index.ts'
 
 export function defineWorkbus<E extends { RELAY: Namespace; MAILBOX?: Namespace }>(configure: (env: E) => WorkbusConfig = () => ({})) {
-  return { Ledger: ledgerClass<E>(configure), Relay, Mailbox: mailboxClass<E>(configure), Inbox: inboxClass<E>(configure), Workbus, BoardSession, gateway: createGateway(configure) }
+  return { Ledger: ledgerClass<E>(configure), Relay, Mailbox: mailboxClass<E>(configure), Inbox: inboxClass<E>(configure), SearchIndex, Workbus, BoardSession, gateway: createGateway(configure) }
 }
 
 /** The Gateway of a deployment with no syncs of its own. */
 export const gateway = createGateway()
-export { Relay, Mailbox, Inbox, createGateway, Workbus, BoardSession }
+export { Relay, Mailbox, Inbox, SearchIndex, createGateway, Workbus, BoardSession }
 export { Board, Tasks, Claim, Docs, type WorkbusProps } from './binding.ts'
 export type { WorkbusConfig }
 export { dms, type Privacy } from './ledger/core.ts'
