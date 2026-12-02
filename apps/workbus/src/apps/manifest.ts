@@ -1,7 +1,7 @@
 // An app's manifest and grants (design/workbus.md §7.1, §7.2), as pure functions: the json#app@1
-// block in its spec doc apps/<name> says what it wants; an owner grants some of that (step 2's
-// Powerbox will ask on cards instead); and the AppHost builds the app's env from what's both
-// granted and still wanted. Nothing here touches the board, so scripts/app-check.ts runs it in node.
+// (or @2) block in its spec doc apps/<name> says what it wants; the principal approves each want on
+// a card (powerbox.ts); and the AppHost builds the app's env from what's both approved and still
+// wanted. Nothing here touches the board, so scripts/app-check.ts runs it in node.
 import { isPrivateOrLocalHost } from 'agents/webfetch'
 
 import { atPattern, expand, validPattern, type Permission } from '../org/rules.ts'
@@ -11,6 +11,24 @@ export const APP_PERMISSIONS: Permission[] = ['read', 'post', 'react', 'label', 
 /** The models an app's AI may call, through the gateway "workbus". */
 export const APP_MODELS = ['anthropic/claude-haiku-5-5']
 export const DEFAULT_MODEL = APP_MODELS[0]!
+/** An ai want with no budget of its own gets this one, in USD a month; the card says so. */
+export const DEFAULT_AI_MONTH = 1
+/** The most a manifest may ask an app's AI to spend in a month. */
+export const MAX_AI_MONTH = 100
+/** Each model's price in USD per million tokens, from pi-ai's catalog (scripts/app-check.ts checks they agree). */
+type Price = { input: number; output: number; cacheRead: number; cacheWrite: number }
+export const APP_PRICES: Record<string, Price & { tiers?: (Price & { inputTokensAbove: number })[] }> = {
+  'anthropic/claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, tiers: [{ inputTokensAbove: 100000, input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite: 0.625 }] },
+}
+/** What one response cost, from its usage (Anthropic's field names). */
+export function costOf(model: string, usage: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } | null | undefined): number {
+  const listed = APP_PRICES[model]
+  if (!listed || !usage) return 0
+  // A long prompt is priced at its tier, as pi-ai prices the seats' (the prompt's input counts all of it).
+  const prompt = (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0)
+  const price = [...(listed.tiers ?? [])].sort((a, b) => b.inputTokensAbove - a.inputTokensAbove).find((tier) => prompt > tier.inputTokensAbove) ?? listed
+  return ((usage.input_tokens ?? 0) * price.input + (usage.output_tokens ?? 0) * price.output + (usage.cache_read_input_tokens ?? 0) * price.cacheRead + (usage.cache_creation_input_tokens ?? 0) * price.cacheWrite) / 1_000_000
+}
 /** Where an app may not be given anything: the org's config, the apps' specs, and the seats' DMs. */
 const CLOSED = ['org', 'apps', 'dm']
 
@@ -22,22 +40,33 @@ export const appActor = (name: string) => 'worker:workbus-app+' + appKey(name)
 /** A seat key an app's profile would take: no seat may be named app-<anything>. */
 export const isAppKey = (key: string) => key.startsWith('app-')
 
-/** The block, as json#app@1 holds it. */
+/** The block, as json#app@1 holds it; @2's ai may also be { model?, month }, a budget a month. */
 export type Manifest = {
   name?: string
   class?: string
   board?: Record<string, Permission[]>
   schedule?: boolean
-  ai?: boolean | string
+  ai?: boolean | string | { model?: string; month?: number }
   egress?: string[]
 }
 
-/** What the app holds: the same shape, each want decided. ai is the model, or absent. */
+/** An ai want or grant: the model, and the most it may spend in a month (USD). */
+export type AiGrant = { model: string; month: number }
+
+/** What the app holds: the same shape, each want decided. */
 export type Grants = {
   board?: Record<string, Permission[]>
   schedule?: boolean
-  ai?: string
+  ai?: AiGrant
   egress?: string[]
+}
+
+/** A manifest's ai, normalized: true is the default model, and no month is the default budget. */
+export function aiOf(ai: Manifest['ai']): AiGrant | null {
+  if (!ai) return null
+  if (ai === true) return { model: DEFAULT_MODEL, month: DEFAULT_AI_MONTH }
+  if (typeof ai === 'string') return { model: ai, month: DEFAULT_AI_MONTH }
+  return { model: ai.model ?? DEFAULT_MODEL, month: ai.month ?? DEFAULT_AI_MONTH }
 }
 
 /** The wants, normalized: ai true is the default model. */
@@ -45,7 +74,8 @@ export function wantsOf(manifest: Manifest): Grants {
   const out: Grants = {}
   if (manifest.board && Object.keys(manifest.board).length) out.board = Object.fromEntries(Object.entries(manifest.board).map(([pattern, permissions]) => [pattern, expand(permissions)]))
   if (manifest.schedule) out.schedule = true
-  if (manifest.ai) out.ai = manifest.ai === true ? DEFAULT_MODEL : manifest.ai
+  const ai = aiOf(manifest.ai)
+  if (ai) out.ai = ai
   if (manifest.egress?.length) out.egress = [...new Set(manifest.egress.map((host) => host.toLowerCase()))].sort()
   return out
 }
@@ -79,7 +109,9 @@ export function manifestProblem(name: string, manifest: Manifest, holds: Record<
     const more = asked.filter((permission) => !has.includes(permission))
     if (more.length) return 'its board asks for ' + more.join(', ') + ' at ' + pattern + ', more than the app holds there (' + (has.length ? has.join(', ') : 'nothing') + '): an app may have no more than the app Worker'
   }
-  if (typeof manifest.ai === 'string' && !APP_MODELS.includes(manifest.ai)) return 'its ai names ' + manifest.ai + ': an app calls ' + APP_MODELS.join(' or ') + ' (or says true)'
+  const ai = aiOf(manifest.ai)
+  if (ai && !APP_MODELS.includes(ai.model)) return 'its ai names ' + ai.model + ': an app calls ' + APP_MODELS.join(' or ') + ' (or says true)'
+  if (ai && (!(ai.month >= 0) || ai.month > MAX_AI_MONTH)) return 'its ai budget is ' + ai.month + ' a month: between 0 and ' + MAX_AI_MONTH + ' (USD)'
   for (const host of manifest.egress ?? []) {
     const problem = hostProblem(host.toLowerCase())
     if (problem) return 'its egress names ' + problem
@@ -97,7 +129,11 @@ export function grantsProblem(grants: Grants, wants: Grants): string | null {
     if (more.length) return more.join(', ') + ' at ' + pattern + ' is more than the manifest asks for there (' + wanted.join(', ') + ')'
   }
   if (grants.schedule && !wants.schedule) return "the manifest doesn't ask for schedule"
-  if (grants.ai !== undefined && grants.ai !== wants.ai) return wants.ai ? 'the manifest asks for ai ' + wants.ai + ', not ' + grants.ai : "the manifest doesn't ask for ai"
+  if (grants.ai !== undefined) {
+    if (!wants.ai) return "the manifest doesn't ask for ai"
+    if (grants.ai.model !== wants.ai.model) return 'the manifest asks for ai ' + wants.ai.model + ', not ' + grants.ai.model
+    if (grants.ai.month > wants.ai.month) return 'an ai budget of ' + grants.ai.month + ' a month is more than the manifest asks for (' + wants.ai.month + ')'
+  }
   for (const host of grants.egress ?? []) if (!wants.egress?.includes(host.toLowerCase())) return 'the manifest asks for no egress to ' + host
   return null
 }
@@ -116,7 +152,7 @@ export function effective(grants: Grants, wants: Grants): Grants {
   }
   if (Object.keys(board).length) out.board = board
   if (grants.schedule && wants.schedule) out.schedule = true
-  if (grants.ai && grants.ai === wants.ai) out.ai = grants.ai
+  if (grants.ai && wants.ai && grants.ai.model === wants.ai.model) out.ai = { model: grants.ai.model, month: Math.min(grants.ai.month, wants.ai.month) }
   const egress = (grants.egress ?? []).map((host) => host.toLowerCase()).filter((host) => wants.egress?.includes(host))
   if (egress.length) out.egress = [...new Set(egress)].sort()
   return out
@@ -152,9 +188,9 @@ export function codeProblem(code: AppCode): string | null {
 /** An app's spec doc, as a docs view gives it: its name and its manifest block, or why there's none. */
 export function manifestOf(doc: { blocks?: { schema: string; version: number; data: unknown }[] }): { manifest: Manifest | null; why?: string } {
   const blocks = (doc.blocks ?? []).filter((block) => block.schema === 'app')
-  if (blocks.length === 0) return { manifest: null, why: 'it has no json#app@1 block, the manifest' }
+  if (blocks.length === 0) return { manifest: null, why: 'it has no json#app@2 (or @1) block, the manifest' }
   if (blocks.length > 1) return { manifest: null, why: 'it has ' + blocks.length + ' json#app blocks: an app has one manifest' }
-  if (blocks[0]!.version !== 1) return { manifest: null, why: 'its manifest is json#app@' + blocks[0]!.version + ', and the app reads @1' }
+  if (blocks[0]!.version !== 1 && blocks[0]!.version !== 2) return { manifest: null, why: 'its manifest is json#app@' + blocks[0]!.version + ', and the app reads @1 and @2' }
   return { manifest: blocks[0]!.data as Manifest }
 }
 

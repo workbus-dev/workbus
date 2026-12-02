@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AppsRouteImport } from './routes/apps'
 import { Route as ArchivedRouteImport } from './routes/archived'
 import { Route as DocsRouteImport } from './routes/docs'
 import { Route as MyWorkRouteImport } from './routes/my-work'
@@ -26,6 +27,11 @@ import { Route as OrgTeamsSlugRouteImport } from './routes/org.teams.$slug'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppsRoute = AppsRouteImport.update({
+  id: '/apps',
+  path: '/apps',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ArchivedRoute = ArchivedRouteImport.update({
@@ -91,6 +97,7 @@ const OrgTeamsSlugRoute = OrgTeamsSlugRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/apps': typeof AppsRoute
   '/archived': typeof ArchivedRoute
   '/docs': typeof DocsRouteWithChildren
   '/my-work': typeof MyWorkRoute
@@ -106,6 +113,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/apps': typeof AppsRoute
   '/archived': typeof ArchivedRoute
   '/docs': typeof DocsRouteWithChildren
   '/my-work': typeof MyWorkRoute
@@ -122,6 +130,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/apps': typeof AppsRoute
   '/archived': typeof ArchivedRoute
   '/docs': typeof DocsRouteWithChildren
   '/my-work': typeof MyWorkRoute
@@ -139,6 +148,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/apps'
     | '/archived'
     | '/docs'
     | '/my-work'
@@ -154,6 +164,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/apps'
     | '/archived'
     | '/docs'
     | '/my-work'
@@ -169,6 +180,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/apps'
     | '/archived'
     | '/docs'
     | '/my-work'
@@ -185,6 +197,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AppsRoute: typeof AppsRoute
   ArchivedRoute: typeof ArchivedRoute
   DocsRoute: typeof DocsRouteWithChildren
   MyWorkRoute: typeof MyWorkRoute
@@ -205,6 +218,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/apps': {
+      id: '/apps'
+      path: '/apps'
+      fullPath: '/apps'
+      preLoaderRoute: typeof AppsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/archived': {
@@ -306,6 +326,7 @@ const DocsRouteWithChildren = DocsRoute._addFileChildren(DocsRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AppsRoute: AppsRoute,
   ArchivedRoute: ArchivedRoute,
   DocsRoute: DocsRouteWithChildren,
   MyWorkRoute: MyWorkRoute,

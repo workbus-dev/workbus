@@ -8,7 +8,9 @@ import { WorkerEntrypoint } from 'cloudflare:workers'
 import { bus } from '../bus.ts'
 import { reconcile, ORG_WAKE, SEAT_PREFIX, WATCHDOG_WAKE, SCHEDULES_PREFIX, type SeatStub } from '../org/reconcile.ts'
 import type { Delivered, DeliveredContext } from './seat.ts'
-import { APPS_WAKE, reconcileApps, type AppHostStub } from '../apps/reconcile.ts'
+import { APPS_WAKE, appOfChannel, cardAnswerOf, reconcileApps, type AppHostStub } from '../apps/reconcile.ts'
+import { POWERBOX_PREFIX } from '../apps/host.ts'
+import { appActor } from '../apps/manifest.ts'
 
 export const appHostOf = (env: Env) => (name: string) => env.APP_HOST.getByName(name) as unknown as AppHostStub
 
@@ -32,6 +34,18 @@ export class Wake extends WorkerEntrypoint<Env> {
       const pass = await reconcileApps(bus(), appHostOf(this.env), { changed: doc === undefined ? undefined : String(doc) })
       console.log('wake: apps ' + event.type + ' at ' + event.cursor + ': ' + pass.checked.map((app) => app.name + (app.why ? ' refused' : ' applied')).join(', ') + (pass.replies.length ? '; replied in ' + pass.replies.join(', ') : ''))
       return { checked: pass.checked.length, replies: pass.replies }
+    }
+    if (context.wake.startsWith(POWERBOX_PREFIX)) {
+      // An app's cards (apps/host.ts): its profile's own wake, on the tasks that profile made.
+      const app = context.wake.slice(POWERBOX_PREFIX.length)
+      if (context.actor !== appActor(app)) throw new Error('wake: ' + context.wake + ' is delivered as ' + context.actor + ', not the app ' + app)
+      const found = cardAnswerOf(event)
+      if (!found) return { ignored: true }
+      const name = found.channel === null ? app : appOfChannel(found.channel)
+      if (name !== app) return { ignored: true }
+      const done = await appHostOf(this.env)(name).answer(name, found.task, found.decision, found.by)
+      console.log('wake: card #' + found.task + ' for ' + name + ' ' + found.decision + ' by ' + found.by + (done.answered ? '' : ' (no open card)'))
+      return done
     }
     if (context.wake === WATCHDOG_WAKE) {
       if (context.actor !== APP) throw new Error("wake: the watchdog's wake is the app's own, not " + context.actor + "'s")

@@ -6,22 +6,39 @@
 // what the app gets, aborts the running Facet, so the next request loads the new code with the new
 // env; the Facet's data is never deleted.
 //
-// The app's env is built from its effective grants alone (manifest.ts effective()): BOARD (its
-// narrowed Board, as app-<name>), AI (only with an ai grant), and its globalOutbound, the Egress in
-// mode app with the hosts granted (null when none). Nothing else, and no secret, reaches it.
+// The app's grants are the Powerbox's (powerbox.ts): each want in the manifest is a card held for
+// the principal in dm/app-<name> (private to the owners and the app's profile, which writes it), and
+// an approved card is a grant until it's revoked. The app's env is built from its approved wants alone, cut to what the manifest still
+// asks for (manifest.ts effective()): BOARD (its narrowed Board, as app-<name>), AI (only with an
+// ai grant, held to its budget), and its globalOutbound, the Egress in mode app with the hosts
+// granted (null when none). Nothing else, and no secret, reaches it.
 import { DurableObject } from 'cloudflare:workers'
 
+import { bus } from '../bus.ts'
+import { periodOf } from '../seats/budget.ts'
 import { appActor, appKey, canonical, codeProblem, effective, grantsProblem, type AppCode, type AppManifestState, type Grants } from './manifest.ts'
+import { answer, card, cardChannel, closing, grantsOf, keyOf, plan, revoke, sentence, specsOf, type Spec, type Want } from './powerbox.ts'
+
+/** Who may answer a card: a person. Only owners can read dm/app-<name>; an answer by a Worker (the app's own profile, say) is ignored. */
+const answeredByPerson = (actor: string) => !actor.startsWith('worker:')
+/** The wake each app's cards come back by: the tasks its profile made, changing state (seats/wake.ts). */
+export const POWERBOX_PREFIX = 'powerbox.'
 
 const FACET = 'app'
 /** The Dynamic Worker's runtime: the app Worker's own date and flags. */
 const COMPATIBILITY_DATE = '2026-11-17'
 const COMPATIBILITY_FLAGS = ['nodejs_compat']
 
+/** One want as the /apps page shows it: its words, and where it stands. */
+export type WantStatus = { key: string; words: string; state: 'granted' | 'asked' | 'declined' | 'not asked'; spec: Spec | null; granted: Spec | null; card: string | null; refused: Spec | null }
+export type AiSpend = { period: string; spent: number; calls: number; month: number | null }
+
 export type AppStatus = {
   name: string | null
   manifest: AppManifestState | null
   grants: Grants
+  wants: WantStatus[]
+  ai: AiSpend
   /** What the app gets now: its grants, within what the manifest still wants. */
   effective: Grants
   head: string | null
@@ -40,6 +57,27 @@ export class AppHost extends DurableObject<Env> {
     super(ctx, env)
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS app_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)')
     ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS app_versions (hash TEXT PRIMARY KEY, code TEXT NOT NULL, at INTEGER NOT NULL)')
+    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS app_wants (key TEXT PRIMARY KEY, want TEXT NOT NULL)')
+    ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS app_ai (period TEXT PRIMARY KEY, cost REAL NOT NULL, calls INTEGER NOT NULL)')
+  }
+
+  /** Card work, one pass at a time: its bus calls await, and two passes mustn't ask twice. */
+  #queue: Promise<unknown> = Promise.resolve()
+  #serial<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.#queue.then(fn, fn)
+    this.#queue = next.catch(() => undefined)
+    return next
+  }
+
+  #wants(): Want[] {
+    return this.ctx.storage.sql.exec<{ want: string }>('SELECT want FROM app_wants ORDER BY key').toArray().map((row) => JSON.parse(row.want) as Want)
+  }
+  #saveWants(wants: Want[]): void {
+    this.ctx.storage.sql.exec('DELETE FROM app_wants')
+    for (const want of wants) this.ctx.storage.sql.exec('INSERT INTO app_wants (key, want) VALUES (?, ?)', want.key, JSON.stringify(want))
+  }
+  #saveWant(want: Want): void {
+    this.ctx.storage.sql.exec('INSERT INTO app_wants (key, want) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET want = excluded.want', want.key, JSON.stringify(want))
   }
 
   #get<T>(key: string): T | null {
@@ -57,8 +95,25 @@ export class AppHost extends DurableObject<Env> {
     else if (held !== name) throw new Error('this AppHost is ' + held + "'s, not " + name + "'s")
   }
 
+  /** What the app gets: its approved wants, cut to what the manifest asks for now. */
   #effective(): Grants {
-    return effective(this.#get<Grants>('grants') ?? {}, this.#get<AppManifestState>('manifest')?.wants ?? {})
+    const wants = this.#get<AppManifestState>('manifest')?.wants ?? {}
+    const grants = grantsOf(this.#wants())
+    // The records are kept within the wants by plan(); this holds if they ever weren't.
+    if (grantsProblem(grants, wants)) console.warn('apphost: grants beyond the wants, cut:', grantsProblem(grants, wants))
+    return effective(grants, wants)
+  }
+
+  /** The app's profile on the bus, unnarrowed: what makes, closes, and reads its cards in dm/app-<name>. Never handed to the app. */
+  #profile(name: string) {
+    return bus().as({ key: appKey(name), name: this.#get<AppManifestState>('manifest')?.title ?? name })
+  }
+
+  /** After a change: if what the app gets changed, its Facet restarts on the next request. */
+  #changed(was: string, why: string): boolean {
+    if (canonical(this.#effective()) === was) return false
+    this.#restart(why)
+    return true
   }
 
   /** Stops the running Facet, if any, so the next request loads head with the env as it is now. Its data stays. */
@@ -66,33 +121,143 @@ export class AppHost extends DurableObject<Env> {
     this.ctx.facets.abort(FACET, new Error('the app restarted: ' + why))
   }
 
-  /** The manifest, as the apps reconciler read it from apps/<name> (a valid revision; an older one is ignored). */
-  async setManifest(name: string, manifest: AppManifestState): Promise<{ applied: boolean; effective: Grants }> {
+  /**
+   * The manifest, as the apps reconciler read it from apps/<name> (a valid revision; an older one is
+   * ignored), and the cards it calls for (powerbox.ts plan()): made, or closed.
+   */
+  async setManifest(name: string, manifest: AppManifestState): Promise<{ applied: boolean; effective: Grants; opened: string[]; closed: string[] }> {
     this.#claim(name)
     const before = this.#get<AppManifestState>('manifest')
-    if (before && before.revision > manifest.revision) return { applied: false, effective: this.#effective() }
+    if (before && before.revision > manifest.revision) return { applied: false, effective: this.#effective(), opened: [], closed: [] }
+    // What the app got before the manifest changed: a manifest that asks for less cuts it at once.
     const was = canonical(this.#effective())
     this.#set('manifest', manifest)
-    const now = this.#effective()
-    if (canonical(now) !== was) this.#restart('its manifest changed what it gets')
-    return { applied: true, effective: now }
+    this.#changed(was, 'its manifest changed what it gets')
+    return { applied: true, ...(await this.#sync(name)), effective: this.#effective() }
+  }
+
+  /** The records brought to the manifest: the cards plan() says to make are made, those it closes are closed. */
+  #sync(name: string): Promise<{ opened: string[]; closed: string[] }> {
+    return this.#serial(async () => {
+      const manifest = this.#get<AppManifestState>('manifest')
+      if (!manifest) return { opened: [], closed: [] }
+      const was = canonical(this.#effective())
+      const next = plan(manifest.wants, this.#wants())
+      this.#saveWants(next.wants)
+      this.#changed(was, 'its manifest changed what it gets')
+      const profile = this.#profile(name)
+      // Once: the wake the cards' answers come back by, set as the profile that makes them.
+      if (!this.#get<boolean>('wake')) {
+        await profile.setWake(POWERBOX_PREFIX + name, { sink: 'wake', rules: { owned: 'owned' } })
+        this.#set('wake', true)
+      }
+      const tasks = profile.tasks
+      const closed: string[] = []
+      for (const close of next.close) {
+        await tasks.cancel(close.task, closing(name, close.why)).then(() => closed.push(close.task), (error: unknown) => console.warn('apphost ' + name + ': closing card #' + close.task, String(error)))
+      }
+      const opened: string[] = []
+      for (const open of next.open) {
+        const words = card(name, manifest.title, open.spec, open.n, await sha256(open.key + ' ' + canonical(open.spec)))
+        try {
+          // By its client ID: a second pass, or a retry, finds the first's task.
+          const made = await tasks.create({ channel: cardChannel(name), text: words.text, id: words.id })
+          const task = String(made.task?.id ?? made.message?.id)
+          await tasks.block(task, words.reason, 'capability').catch((error: unknown) => {
+            if (!/already|blocked/.test(String(error))) throw error
+          })
+          const want = this.#wants().find((one) => one.key === open.key)
+          if (want?.card && want.card.n === open.n) this.#saveWant({ ...want, card: { ...want.card, task } })
+          opened.push(task)
+        } catch (error) {
+          // Left with no task: the next pass makes it, by the same client ID.
+          console.error('apphost ' + name + ': the card for ' + open.key, String(error))
+        }
+      }
+      return { opened, closed }
+    })
   }
 
   /**
-   * The app's grants, set whole. Each must be something the manifest asks for. Step 1's owner API
-   * calls this; the Powerbox (step 2) will call it as each card is approved or a grant revoked.
+   * The principal answered a card (task.unblocked with a decision, by its wake, or read back by
+   * syncCards()): approved, the want is granted and the app restarts with it; declined, it isn't
+   * asked again until the manifest changes it. Either way the card's task ends, saying so.
    */
-  async setGrants(name: string, grants: Grants): Promise<{ grants: Grants; effective: Grants }> {
+  async answer(name: string, task: string, decision: 'approved' | 'declined', by: string): Promise<{ answered: boolean; key?: string; effective: Grants }> {
     this.#claim(name)
-    const manifest = this.#get<AppManifestState>('manifest')
-    if (!manifest) throw new Error('no_manifest: apps/' + name + ' has no manifest the app has read yet')
-    const problem = grantsProblem(grants, manifest.wants)
-    if (problem) throw new Error('beyond_wants: ' + problem)
-    const was = canonical(this.#effective())
-    this.#set('grants', grants)
-    const now = this.#effective()
-    if (canonical(now) !== was) this.#restart('its grants changed')
-    return { grants, effective: now }
+    return this.#serial(async () => {
+      const want = this.#wants().find((one) => one.card?.task === task)
+      if (!want) return { answered: false, effective: this.#effective() }
+      if (!answeredByPerson(by)) {
+        console.warn('apphost ' + name + ': card #' + task + ' answered by ' + by + ', not a person: ignored')
+        return { answered: false, effective: this.#effective() }
+      }
+      const was = canonical(this.#effective())
+      const next = answer(want, task, decision === 'approved')!
+      this.#saveWant(next)
+      this.#changed(was, 'a card was ' + decision)
+      const spec = want.card!.spec
+      const note = decision === 'approved' ? 'Approved by ' + by + ': ' + sentence(name, spec).replace(/^Lets/, 'it lets') : 'Declined by ' + by + ": it isn't asked again until the manifest of " + name + ' changes this want.'
+      await this.#profile(name).tasks.complete(task, note).catch((error: unknown) => console.warn('apphost ' + name + ': ending card #' + task, String(error)))
+      return { answered: true, key: want.key, effective: this.#effective() }
+    })
+  }
+
+  /** Answers the wake missed: each open card's task read back, and any answer it carries applied. */
+  async syncCards(name: string): Promise<{ answered: string[] }> {
+    this.#claim(name)
+    const answered: string[] = []
+    for (const want of this.#wants()) {
+      const task = want.card?.task
+      if (!task) continue
+      const read = await this.#profile(name).message(task).catch(() => null)
+      const view = read?.message?.task as { state?: string; answer?: { decision?: string; by?: string } | null } | undefined
+      const decision = view?.answer?.decision
+      if (view?.state !== 'blocked' && (decision === 'approved' || decision === 'declined')) {
+        const done = await this.answer(name, task, decision, String(view!.answer!.by ?? ''))
+        if (done.answered) answered.push(task)
+      }
+    }
+    return { answered }
+  }
+
+  /** An owner's revoke (/apps): the grant goes and the app restarts without it; the same want isn't asked again until it changes, or the owner asks again. */
+  async revoke(name: string, key: string): Promise<{ revoked: boolean; effective: Grants }> {
+    this.#claim(name)
+    return this.#serial(async () => {
+      const want = this.#wants().find((one) => one.key === key)
+      if (!want?.granted) return { revoked: false, effective: this.#effective() }
+      const current = specsOf(this.#get<AppManifestState>('manifest')?.wants ?? {}).find((spec) => keyOf(spec) === key) ?? null
+      const was = canonical(this.#effective())
+      this.#saveWant(revoke(want, current))
+      this.#changed(was, key + ' was revoked')
+      return { revoked: true, effective: this.#effective() }
+    })
+  }
+
+  /** An owner asks again for a want that was declined or revoked: a new card. */
+  async askAgain(name: string, key: string): Promise<{ opened: string[] }> {
+    this.#claim(name)
+    const want = this.#wants().find((one) => one.key === key)
+    if (!want || want.granted || want.card || !want.refused) return { opened: [] }
+    await this.#serial(async () => this.#saveWant({ ...want, refused: null }))
+    return { opened: (await this.#sync(name)).opened }
+  }
+
+  /** The app's AI this month: what it spent, in how many calls, and its budget (null with no ai grant). */
+  async aiSpend(name: string): Promise<AiSpend> {
+    this.#claim(name)
+    const period = periodOf(Date.now())
+    const row = this.ctx.storage.sql.exec<{ cost: number; calls: number }>('SELECT cost, calls FROM app_ai WHERE period = ?', period).toArray()[0]
+    return { period, spent: row?.cost ?? 0, calls: row?.calls ?? 0, month: this.#effective().ai?.month ?? null }
+  }
+
+  /** One AI call's cost, recorded against this month. */
+  async aiRecord(name: string, cost: number): Promise<AiSpend> {
+    this.#claim(name)
+    const period = periodOf(Date.now())
+    this.ctx.storage.sql.exec('INSERT INTO app_ai (period, cost, calls) VALUES (?, ?, 1) ON CONFLICT (period) DO UPDATE SET cost = cost + excluded.cost, calls = calls + 1', period, Math.max(0, cost))
+    return this.aiSpend(name)
   }
 
   /** Stores a version (idempotent by content): its hash. It doesn't run until head moves to it. */
@@ -125,7 +290,17 @@ export class AppHost extends DurableObject<Env> {
       return { hash: row.hash, className: code.className, at: new Date(row.at).toISOString(), modules: Object.keys(code.modules) }
     })
     const head = this.#get<string>('head')
-    return { name: held, manifest: this.#get<AppManifestState>('manifest'), grants: this.#get<Grants>('grants') ?? {}, effective: this.#effective(), head, versions, loaded: head ? await this.#loaderId(held!, head) : null }
+    const manifest = this.#get<AppManifestState>('manifest')
+    const specs = specsOf(manifest?.wants ?? {})
+    const wants: WantStatus[] = this.#wants().map((want) => {
+      const spec = specs.find((one) => keyOf(one) === want.key) ?? null
+      const state = want.card ? 'asked' : want.granted ? 'granted' : want.refused ? 'declined' : 'not asked'
+      return { key: want.key, words: sentence(held ?? name, spec ?? want.granted ?? want.refused!), state, spec, granted: want.granted, card: want.card?.task ?? null, refused: want.refused }
+    })
+    const period = periodOf(Date.now())
+    const row = this.ctx.storage.sql.exec<{ cost: number; calls: number }>('SELECT cost, calls FROM app_ai WHERE period = ?', period).toArray()[0]
+    const gets = this.#effective()
+    return { name: held, manifest, grants: grantsOf(this.#wants()), wants, ai: { period, spent: row?.cost ?? 0, calls: row?.calls ?? 0, month: gets.ai?.month ?? null }, effective: gets, head, versions, loaded: head && held ? await this.#loaderId(held, head) : null }
   }
 
   async #loaderId(name: string, head: string): Promise<string> {
@@ -136,7 +311,7 @@ export class AppHost extends DurableObject<Env> {
   #env(name: string, gets: Grants, title: string) {
     const env: Record<string, unknown> = { APP: { name, actor: appActor(name) } }
     if (gets.board || gets.schedule) env.BOARD = this.ctx.exports.AppBoard({ props: { app: name, name: title, can: gets.board ?? {}, schedule: gets.schedule === true } })
-    if (gets.ai) env.AI = this.ctx.exports.AppAI({ props: { app: name, model: gets.ai } })
+    if (gets.ai) env.AI = this.ctx.exports.AppAI({ props: { app: name, model: gets.ai.model, month: gets.ai.month } })
     return env
   }
 

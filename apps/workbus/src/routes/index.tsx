@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 import { useOpenThread } from '@/shell/open-thread'
 import { useActorNames } from '@/task/actors'
 import { holdSelected } from '@/task/hold'
+import { holdLabel } from '@/task/model'
 import type { InboxItem, Reason } from '@/inbox/items'
 import { useInbox } from '@/inbox/use-inbox'
 import { DateBar, ListPane } from '@/shell/list-pane'
@@ -69,7 +70,7 @@ function Inbox() {
   const approve = (one: InboxItem) => {
     const task = one.task
     if (!task) return
-    if (one.reasons.some((reason) => reason.kind === 'held')) bus.actions.task.unblock({ id: task.id, ...(one.reasons.some((reason) => reason.kind === 'held' && reason.hold === 'approval') ? { decision: 'approved' as const } : {}) })
+    if (one.reasons.some((reason) => reason.kind === 'held')) bus.actions.task.unblock({ id: task.id, ...(one.reasons.some((reason) => reason.kind === 'held' && (reason.hold === 'approval' || reason.hold === 'capability')) ? { decision: 'approved' as const } : {}) })
     else if (one.reasons.some((reason) => reason.kind === 'proposal')) bus.actions.task.apply({ id: task.id })
   }
   useHotkey('J', () => move(1), { meta: { name: 'Next item', group: 'Inbox' } })
@@ -183,7 +184,7 @@ function dayOf(iso: string) {
 /** The kind of an item, as the prototype's inbox row draws it: the system's Kind, plain (its icon and word). A plain reply has no system kind. */
 function ItemKind({ reason }: { reason: Reason }) {
   const mention = reason.kind === 'reply' && reason.mentions > 0
-  if (reason.kind === 'held') return reason.hold && HELD_KINDS.includes(reason.hold) ? <Kind plain kind={reason.hold as KindName} /> : <Kind plain kind="approval">{reason.hold ?? 'held'}</Kind>
+  if (reason.kind === 'held') return reason.hold && HELD_KINDS.includes(reason.hold) ? <Kind plain kind={reason.hold as KindName} /> : <Kind plain kind="approval">{holdLabel(reason.hold)}</Kind>
   if (reason.kind === 'proposal') return <Kind plain kind="proposal" />
   if (mention) return <Kind plain kind="mention" />
   return (

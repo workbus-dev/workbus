@@ -390,15 +390,24 @@ Some tools have an `approval` that names a kind: send an email, spend money, dep
 The manifest says what the app wants:
 
 ```json
-{ "board": { "eng/": ["read"], "ops/": ["read", "post"] }, "schedule": true, "ai": true, "egress": ["api.stripe.com"] }
+{ "board": { "eng/": ["read"], "ops/": ["read", "post"] }, "schedule": true, "ai": { "month": 5 }, "egress": ["api.stripe.com"] }
 ```
 
-It may also name its `class` (`App` when absent) and its display `name`. `board` permissions are `read`, `post`, `react`, `label`, and `edit`, never in `org/`, `apps/`, or `dm/`, and never more than `worker:workbus-app` holds; `ai` is `true` or a model the app may call (today `anthropic/claude-haiku-5-5`); `egress` names hosts exactly. The apps' reconciler checks each revision of a spec doc and replies once in its thread when it can't apply; the app keeps what it had.
+It may also name its `class` (`App` when absent) and its display `name`. `board` permissions are `read`, `post`, `react`, `label`, and `edit`, never in `org/`, `apps/`, or `dm/`, and never more than `worker:workbus-app` holds; `ai` is `true`, a model the app may call (today `anthropic/claude-haiku-5-5`), or (`json#app@2`) `{ model?, month }` with the most it may spend a month in USD ($1 when absent); `egress` names hosts exactly. The apps' reconciler checks each revision of a spec doc and replies once in its thread when it can't apply; the app keeps what it had.
 
-The principal approves each want on a card, the way Sandstorm's Powerbox asks (until step 2, an owner sets the grants through `PUT /api/apps/<name>/grants`, each within the wants). The `AppHost` builds the app's `env` from what was approved, cut to what the manifest still asks for, and nothing else:
+The principal approves each want on a card, the way Sandstorm's Powerbox asks. Each board pattern with its permissions, `schedule`, `ai` with its budget, and each host is a want, and each has its own card. A card is a task held for the principal (kind `capability`) in `dm/app-<name>`, made by the app's profile. That channel is private to the owners and that profile, so only an owner sees a card or answers it. In `apps/`, any member could. The card says in plain words what the want lets the app do: "Lets the app hello reach api.example.com: any request, with whatever it sends."
+
+- **Approving** grants the want, from the app's next request.
+- **Declining** records it, and the same want isn't asked again until a revision changes it.
+- **A revision that changes a want** beyond what was granted gets a new card. Until that card is answered, the app keeps what it had.
+- **A revision that narrows a want** narrows its grant, with no card.
+- **A revision that drops a want** closes its open card and takes its grant away.
+- **`/apps`** lists each app with its head, its wants and their cards, and its AI spend. It has Revoke on each grant and Ask again on each declined or revoked want. A revoked want isn't asked again on its own.
+
+No route grants anything else. The `AppHost` builds the app's `env` from what was approved, cut to what the manifest still asks for, and nothing else:
 
 - `BOARD` is a loopback stub (`ctx.exports.AppBoard({ props: { app, name, can, schedule } })`) that holds the app's narrowed `Board` [I]; `schedule` lets it schedule messages where it may post;
-- `AI` (only when granted) goes through the gateway on the provider's path, with `{ app, seat: 'app-<name>' }` in its metadata, so the per-seat backstop holds each app too;
+- `AI` (only when granted) goes through the gateway on the provider's path, with `{ app, seat: 'app-<name>' }` in its metadata, so the per-seat backstop holds each app too. Each call's cost (its usage at pi-ai's price for the model) is recorded in the `AppHost`, and once the month's spend reaches the budget the card granted, calls are refused, saying so;
 - outbound requests go through the egress entrypoint in mode `app`, its `globalOutbound`: any method, over https, to the granted hosts and no others, with no credentials added; with no host granted, `globalOutbound` is `null`.
 
 The app writes as its own actor, `worker:workbus-app+app-<name>`; no seat may take a key starting `app-`. A change in what the app gets, like a head move, aborts its Facet, and the next request loads it with the new `env`.

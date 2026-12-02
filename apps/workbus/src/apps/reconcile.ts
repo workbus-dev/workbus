@@ -8,11 +8,17 @@ import type { Board } from '../bus.ts'
 import { codeOf } from '../bus.ts'
 import { holdings } from '../org/reconcile.ts'
 import { checkApp, type AppCheck, type AppDoc, type AppManifestState } from './manifest.ts'
+export { appOfChannel, cardAnswerOf } from './powerbox.ts'
 
 export const APPS_WAKE = 'apps'
 export const APPS_CHANNEL = 'apps'
 
-export type AppHostStub = { setManifest(name: string, manifest: AppManifestState): Promise<{ applied: boolean }> }
+export type AppHostStub = {
+  setManifest(name: string, manifest: AppManifestState): Promise<{ applied: boolean }>
+  answer(name: string, task: string, decision: 'approved' | 'declined', by: string): Promise<{ answered: boolean }>
+  syncCards(name: string): Promise<{ answered: string[] }>
+}
+
 const viewOf = (message: any): AppDoc => {
   const path: string = message.doc.path
   return { id: String(message.id), slug: path.slice(path.lastIndexOf('/') + 1), title: message.doc.title, revision: Number(message.revision), blocks: message.blocks ?? [] }
@@ -55,6 +61,8 @@ export async function reconcileApps(app: Board, hostOf: (name: string) => AppHos
   for (const check of checked) {
     if (check.manifest) {
       await hostOf(check.name).setManifest(check.name, check.manifest)
+      // Answers its wake may have missed (a redeploy, a failed delivery): read back from the cards.
+      if (opts.only) await hostOf(check.name).syncCards(check.name)
       continue
     }
     console.warn('apps: apps/' + check.name + ' (revision ' + check.revision + '): ' + check.why)

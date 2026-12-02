@@ -133,4 +133,25 @@ export const APP_SCHEMA = {
   },
 }
 
-export const ORG_SCHEMAS = [SEAT_SCHEMA, SEAT_SCHEMA_2, TEAM_SCHEMA, ORG_SCHEMA, APP_SCHEMA]
+/** app@1 is frozen once registered: app@2 is the same, and its ai may also be { model?, month }, the most the app's AI may spend a month (USD). The reconciler reads either. */
+export const APP_SCHEMA_2 = {
+  ...APP_SCHEMA,
+  version: 2,
+  description: APP_SCHEMA.description + ' Version 2 lets ai be { model, month }: the model, and the most it may spend a month in USD.',
+  schema: {
+    ...APP_SCHEMA.schema,
+    properties: {
+      ...APP_SCHEMA.schema.properties,
+      ai: {
+        anyOf: [
+          { type: 'boolean' },
+          { type: 'string', minLength: 1, maxLength: 200 },
+          { type: 'object', additionalProperties: false, properties: { model: { type: 'string', minLength: 1, maxLength: 200 }, month: { type: 'number', minimum: 0, maximum: 100 } } },
+        ],
+        description: 'true, a model, or { model?, month }: the model it calls through the gateway, and the most it may spend a month (USD; $1 when absent)',
+      },
+    },
+  },
+}
+
+export const ORG_SCHEMAS = [SEAT_SCHEMA, SEAT_SCHEMA_2, TEAM_SCHEMA, ORG_SCHEMA, APP_SCHEMA, APP_SCHEMA_2]
