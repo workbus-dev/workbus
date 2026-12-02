@@ -7,6 +7,7 @@
 import { env, runInDurableObject } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
 import { chunksOf, fuse, usageOf, vectorFilter, vectorId } from '../src/search/meaning.ts'
+import { excerpt } from '../src/search/index.ts'
 import { fake, meaningLater, vectorsOf } from './worker.ts'
 import { api, freshBoard, tokenFor, until } from './helpers.ts'
 
@@ -184,6 +185,32 @@ describe('search by meaning', () => {
     expect(ids(await search(name, owner, 'striped animals', '&mode=meaning'))).toEqual([full.id])
     expect(ids(await search(name, owner, 'zebra', '&mode=words')).sort()).toEqual([short.id, full.id].sort())
     expect(ids(await search(name, owner, 'zebra')).sort()).toEqual([short.id, full.id].sort())
+  })
+
+  it('finds a doc that has only some of the words, in both mode: "ledgerbot spec" finds the ledgerbot spec', async () => {
+    // Shaped like the live case ("standup spec"): the spec doesn't say "spec", words need every term,
+    // and meaning doesn't place it (a long spec is near little in particular: under the floor here).
+    const name = freshBoard('searchm-recall')
+    const owner = await bearer(name, 'jared')
+    const body = '# Ledgerbot\n\nShows the five newest messages in eng/apps-check, with a note box and a Post button that posts as the app, for scripts, people, and seats, reading the channel live and keeping nothing of its own beyond a small cache of handles, names, avatars, colours, times, and the last cursor it saw, refreshed every minute or on demand.\n'
+    const spec = (await api(name, 'POST', '/docs', { channel: 'apps', slug: 'ledgerbot', body }, owner)).body.message as { id: string }
+    for (let i = 0; i < 4; i++) await post(name, owner, { channel: 'eng', text: 'ledgerbot moved to 10:' + (30 + i) + ' tomorrow' })
+    await post(name, owner, { channel: 'eng', text: 'the parser spec is done, review welcome' })
+    await settled(name, owner)
+    expect(ids(await search(name, owner, 'ledgerbot spec', '&mode=meaning'))).not.toContain(spec.id)
+    // Every word: nothing has both. Words alone still ask for every word.
+    expect(ids(await search(name, owner, 'ledgerbot spec', '&mode=words'))).toEqual([])
+    // Both: those with any word follow, and the spec, named by its path, comes first.
+    const both = await search(name, owner, 'ledgerbot spec')
+    expect(both.mode).toBe('both')
+    expect(ids(both)[0]).toBe(spec.id)
+    expect(ids(both).length).toBeGreaterThan(4)
+  })
+
+  it('marks whole words in a meaning hit\'s snippet, at word starts', () => {
+    const marked = (text: string, words: string[]) => { const one = excerpt(text, words); return one.marks.map(([from, to]) => one.text.slice(from, to)) }
+    expect(marked('see eng/apps-check, the app', ['app'])).toEqual(['apps', 'app'])
+    expect(marked('it will happen soon', ['app'])).toEqual([])
   })
 
   it('lifts a doc whose path or section title says what was asked, above messages that mention it', async () => {

@@ -79,6 +79,8 @@ const EMBED_RETRY_MS = 30_000
 /** How many words hits are fused with meaning's, and how many vectors a query reads (Vectorize's topK). */
 const FUSED_WORDS = 200
 const TOP_K = 100
+/** Fewer hits than this with every word, and both mode adds those with any of them, below. */
+const FEW_WORDS = 10
 /** The fewest words a text needs to be a hit by meaning alone. */
 const MEANING_MIN_WORDS = 3
 const wordsIn = (text: string) => text.split(/[^\p{L}\p{N}]+/u).filter(Boolean).length
@@ -512,9 +514,15 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
     const lists = [near.keys]
     let snippets = new Map<string, Candidate['snippet']>()
     if (mode === 'both') {
-      const ranked = this.byWords(input, 0, FUSED_WORDS)
-      lists.unshift(ranked.candidates.map((one) => one.key))
-      snippets = new Map(ranked.candidates.map((one) => [one.key, one.candidate.snippet]))
+      const ranked = this.byWords(input, 0, FUSED_WORDS).candidates
+      // Few with every word: those with any of them follow, ranked below ("standup spec" finds the
+      // standup spec, which doesn't say "spec"). Words alone (mode=words) still asks for every word.
+      if (ranked.length < FEW_WORDS && input.parsed.terms.length > 1) {
+        const have = new Set(ranked.map((one) => one.key))
+        ranked.push(...this.byWords(input, 0, FUSED_WORDS, true).candidates.filter((one) => !have.has(one.key)))
+      }
+      lists.unshift(ranked.map((one) => one.key))
+      snippets = new Map(ranked.map((one) => [one.key, one.candidate.snippet]))
     }
     const rows = new Map(this.rowsOf([...new Set(lists.flat())], input).map((row) => [row.key as string, row]))
     const fused = fuse(lists)
@@ -537,9 +545,9 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
   }
 
   /** The words ranking: candidates from offset, limit of them (one more is read, to know whether more follow). */
-  private byWords(input: SearchInput, offset: number, limit: number): { candidates: { key: string; candidate: Candidate }[]; more: boolean } {
+  private byWords(input: SearchInput, offset: number, limit: number, any = false): { candidates: { key: string; candidate: Candidate }[]; more: boolean } {
     const where = this.whereOf(input)
-    const match = matchOf(input.parsed.terms)
+    const match = matchOf(input.parsed.terms, any)
     const words = SearchIndexBase.words(input.parsed)
     // A doc whose path or section title has one of the words: lifted over what only mentions it.
     const named = words.length ? '(case when e.kind = \'doc\' and (' + words.map(() => "instr(lower(coalesce(e.path, '') || ' ' || coalesce(e.section_title, '')), ?) > 0").join(' or ') + ') then ' + NAMED_BOOST + '.0 else 1.0 end)' : '1.0'
@@ -641,7 +649,15 @@ export function excerpt(text: string, words: string[], size = 200): Candidate['s
   const out = (start > 0 ? '…' : '') + body + (start + size < flat.length ? '…' : '')
   const marks: [number, number][] = []
   const lower = out.toLowerCase()
-  for (const word of words) for (let at = lower.indexOf(word); at >= 0; at = lower.indexOf(word, at + word.length)) marks.push([at, at + word.length])
+  // Each word where a word starts, marked to that word's end: "app" marks "apps", never the "app" inside "happen".
+  const wordy = (char: string | undefined) => char !== undefined && /[\p{L}\p{N}_']/u.test(char)
+  for (const word of words)
+    for (let at = lower.indexOf(word); at >= 0; at = lower.indexOf(word, at + word.length)) {
+      if (wordy(lower[at - 1])) continue
+      let end = at + word.length
+      while (wordy(lower[end])) end++
+      marks.push([at, end])
+    }
   marks.sort((a, b) => a[0] - b[0])
   return { text: out, marks: marks.filter((mark, i) => i === 0 || mark[0] >= marks[i - 1]![1]) }
 }
