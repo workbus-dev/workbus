@@ -17,6 +17,7 @@ import type { PiTool } from '@cloudflare/computer/tools/pi-ai'
 import { computerTools, type WorkspaceStub } from '../harness/computer.ts'
 import { INSTANCE, SLEEP_MS, SessionSandbox, sandboxTools, type Listed, type WorkspaceSync } from '../harness/sandbox.ts'
 import { webTools } from '../harness/web.ts'
+import { telemetryTools } from '../harness/telemetry.ts'
 import { codeTool, type GrantedApp } from '../harness/code.ts'
 import { appsOf } from '../org/rules.ts'
 import { appTools } from '../harness/app-tools.ts'
@@ -188,6 +189,11 @@ export class Session extends Agent<Env> {
     // The builder's app tools (§7.4): its seat's role, with a workspace to build in.
     if (seat.role === 'builder' && seat.tools.includes('computer'))
       tools.push(...appTools({ host: (name) => this.env.APP_HOST.getByName(name) as never, files: () => this.env.WORKSPACE.getByName(this.#seat().key) as never }))
+    if (seat.tools.includes('telemetry')) {
+      const env = this.env as unknown as { BASIN_SQL_TOKEN?: string; BASIN_ACCOUNT?: string; BASIN_SQL_URL?: string }
+      // BASIN_SQL_URL is vite dev's stand-in for Basin SQL; deployed, the account's own endpoint.
+      tools.push(...telemetryTools({ seat: seat.key, token: env.BASIN_SQL_TOKEN ?? null, account: env.BASIN_ACCOUNT && /^[0-9a-f]{32}$/.test(env.BASIN_ACCOUNT) ? env.BASIN_ACCOUNT : null, bucket: 'workbus-telemetry', endpoint: import.meta.env.DEV ? (env.BASIN_SQL_URL ?? null) : null, transcripts: this.env.TRANSCRIPT_STORE.getByName('bus') as never }))
+    }
     if (seat.tools.includes('web')) tools.push(...webTools({ seat: seat.key, egress: this.ctx.exports.Egress({ props: { seat: seat.key, mode: 'web' } }), ai: this.env.AI, browser: this.env.BROWSER as never, gateway: GATEWAY }))
     return tools
   }

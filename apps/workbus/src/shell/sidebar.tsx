@@ -80,14 +80,9 @@ export function Sidebar({ inboxCount }: { inboxCount?: number }) {
       </li>
     )
   }
-  const place = (to: '/' | '/my-work' | '/docs' | '/tasks' | '/settings' | '/org' | '/apps', label: string, Icon: LucideIcon, count?: number) => (
+  const place = (to: '/' | '/my-work' | '/docs' | '/tasks' | '/settings' | '/org' | '/apps' | '/ops', label: string, Icon: LucideIcon, count?: number) => (
     <SidebarItem asChild icon={Icon} active={to === '/' ? at('/') : pathname.startsWith(to)} {...(count ? { count } : {})}>
       <Link to={to}>{label}</Link>
-    </SidebarItem>
-  )
-  const inert = (label: string, Icon: LucideIcon) => (
-    <SidebarItem icon={Icon} className="cursor-default opacity-50 hover:bg-transparent" aria-disabled>
-      {label}
     </SidebarItem>
   )
   return (
@@ -161,7 +156,7 @@ export function Sidebar({ inboxCount }: { inboxCount?: number }) {
         </div>
         {place('/tasks', 'Tasks', SquareCheck)}
         {place('/apps', 'Apps', LayoutGrid)}
-        {inert('Ops', Activity)}
+        {place('/ops', 'Ops', Activity)}
       </div>
       <div className="border-t border-line px-2.5 py-2">{place('/settings', 'Settings', Settings)}</div>
       <div data-testid="profile" className="flex items-center gap-2 border-t border-line px-4 py-3">

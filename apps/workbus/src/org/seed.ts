@@ -13,7 +13,8 @@ export const OPERATOR = {
   name: 'Operator',
   handle: 'op',
   occupant: { harness: 'pi', model: 'anthropic/claude-haiku-5-5' },
-  tools: ['board'],
+  // telemetry: the weekly loop reads runs and outcomes (§8.5).
+  tools: ['board', 'telemetry'],
   // docs/plans/: it reads the plans the advisor hands it (§5.9).
   can: { 'eng/': ['read', 'post', 'react', 'label'], 'ops/': ['read', 'post', 'react', 'label', 'edit'], 'org/': ['read', 'post'], 'docs/plans/': ['read'] },
   // owned: the tasks it makes, as they change state (not every reply in them, #20).

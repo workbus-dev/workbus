@@ -17,10 +17,13 @@ export function costPerSeatSql(period: string) {
 export type BasinResult = { rows: Record<string, unknown>[]; ms: number; raw: unknown }
 
 /** Run one Basin SQL query over REST. */
-export async function basinQuery(options: { account: string; bucket: string; token: string; sql: string }): Promise<BasinResult> {
+export async function basinQuery(options: { account: string; bucket: string; token: string; sql: string; endpoint?: string; signal?: AbortSignal; fetch?: typeof fetch }): Promise<BasinResult> {
   const started = Date.now()
-  const response = await fetch(`https://api.sql.cloudflarestorage.com/api/v1/accounts/${options.account}/basin-sql/query/${options.bucket}`, {
+  // endpoint: vite dev's stand-in for Basin SQL (BASIN_SQL_URL), so a check sees what a seat's query sends.
+  const url = options.endpoint ?? `https://api.sql.cloudflarestorage.com/api/v1/accounts/${options.account}/basin-sql/query/${options.bucket}`
+  const response = await (options.fetch ?? fetch)(url, {
     method: 'POST',
+    ...(options.signal ? { signal: options.signal } : {}),
     headers: { authorization: 'Bearer ' + options.token, 'content-type': 'application/json' },
     body: JSON.stringify({ query: options.sql }),
   })

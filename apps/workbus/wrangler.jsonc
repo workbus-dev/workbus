@@ -12,6 +12,8 @@
   "vars": {
     "ACCESS_TEAM": "dry-hat-4b71",
     "ACCESS_AUD": "542ecc9a8a6c7697f75072ec34267695839de8ceb7e7a7d0d02e4126c94e97bb",
+    // The account the telemetry tool's Basin SQL reads (harness/telemetry.ts); its token is the secret BASIN_SQL_TOKEN.
+    "BASIN_ACCOUNT": "95172b58dda92702d7e2a6cad25b3e26",
     // Session transcripts' K2 stream (the TRANSCRIPTS binding's) and the subscription the store reads.
     // Until the subscription exists, K2_SUBSCRIPTION_ID (not a 32-hex ID) reads as unset: the store reads nothing, and records wait in K2.
     "K2_TRANSCRIPTS_STREAM": "8a04e1283fa54e5998f703cb600ea901",

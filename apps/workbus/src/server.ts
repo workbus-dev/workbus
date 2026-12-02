@@ -21,6 +21,9 @@ import type { AppCode, Grants } from './apps/manifest.ts'
 import { SHELL_CSP } from './apps/frame.ts'
 import { confine, crossSite, hostFailed, toApp, CROSS_SITE } from './apps/serve.ts'
 import { OPERATOR } from './seats/watch.ts'
+import { opsOf, type Lapse, type OutcomeRow, type RunDay } from './ops/model.ts'
+import { appNamesOf } from './outcomes/outcome.ts'
+import { readOrg } from './org/reconcile.ts'
 
 export { Seat } from './seats/seat.ts'
 export { Session } from './seats/session.ts'
@@ -77,6 +80,8 @@ export default {
     if (new URL(request.url).pathname === '/api/briefs' && request.method === 'GET') return briefPreview(env, request)
     // Outcomes (outcomes/, seats/watch.ts): what happened to the work, for the Ops views; the board's owner alone.
     if (new URL(request.url).pathname === '/api/outcomes' && request.method === 'GET') return readOutcomes(env, request)
+    // The Ops views (ops/model.ts): runs, spend, and outcomes per seat over time, failures and lapses, apps' AI spend.
+    if (new URL(request.url).pathname === '/api/ops' && request.method === 'GET') return readOps(env, request)
     if (new URL(request.url).pathname === '/api/outcomes/resend' && request.method === 'POST') return resendOutcomes(env, request)
     if (new URL(request.url).pathname === '/api/outcomes/cards' && request.method === 'POST') return readCards(env, request)
     // A run's transcript and a session's (transcripts/, §8.1): sessions can hold what private DMs said, so the board's owner alone.
@@ -308,6 +313,38 @@ async function readCards(env: Env, request: Request): Promise<Response> {
   const from = new URL(request.url).searchParams.get('from')
   if (from !== null && from !== 'start') return Response.json({ error: 'from is start, or absent' }, { status: 400 })
   return Response.json(await watchOf(env).readCards(from === 'start'))
+}
+
+/**
+ * GET /api/ops[?days=14], the board's owner alone: the Ops views' numbers (ops/model.ts) for the
+ * last days (1 to 90): each Seat's runs by day, the Watch's outcomes, failures and lapses, failed
+ * runs, and each app's AI spend this month. The app's own data; Basin is the telemetry tool's.
+ */
+async function readOps(env: Env, request: Request): Promise<Response> {
+  if ((await roleOf(env, request)) !== 'owner') return Response.json({ error: "only the board's owner reads Ops" }, { status: 403 })
+  const days = Number(new URL(request.url).searchParams.get('days') ?? 14)
+  if (!Number.isInteger(days) || days < 1 || days > 90) return Response.json({ error: 'days is 1 to 90' }, { status: 400 })
+  const now = Date.now()
+  const since = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate()) - (days - 1) * 24 * 60 * 60 * 1000
+  const iso = new Date(since).toISOString()
+  const app = bus()
+  const [org, docs] = await Promise.all([readOrg(app), app.threads({ channel: 'apps/', limit: 200 }) as Promise<{ threads: { message: any }[] }>])
+  const seats = org.filter((doc) => doc.channel === 'org/seats').map((doc) => doc.slug).sort()
+  type SeatOps = { runsByDay(since: string): Promise<RunDay[]>; failedRuns(since: string): Promise<{ at: number; seat: string; text: string }[]> }
+  const watch = env.WATCH.getByName('bus') as unknown as { readOutcomes(query: { since: number; limit: number }): Promise<{ outcomes: OutcomeRow[] }>; lapses(since: number): Promise<Lapse[]> }
+  const [runs, failedRuns, outcomes, lapses, apps] = await Promise.all([
+    Promise.all(seats.map((key) => (env.SEAT.getByName(key) as unknown as SeatOps).runsByDay(iso).catch(() => []))).then((all) => all.flat()),
+    Promise.all(seats.map((key) => (env.SEAT.getByName(key) as unknown as SeatOps).failedRuns(iso).catch(() => []))).then((all) => all.flat()),
+    watch.readOutcomes({ since, limit: 2000 }).then((answer) => answer.outcomes),
+    watch.lapses(since),
+    Promise.all(
+      appNamesOf(docs.threads.map(({ message }) => message)).map(async (name) => {
+        const status = (await (env.APP_HOST.getByName(name) as unknown as { status(name: string): Promise<AppStatus> }).status(name).catch(() => null)) as (AppStatus & { ai?: { period: string; spent: number; calls: number; month: number | null } }) | null
+        return { name, title: status?.manifest?.title ?? name, period: status?.ai?.period ?? '', spent: status?.ai?.spent ?? 0, calls: status?.ai?.calls ?? 0, month: status?.ai?.month ?? null }
+      }),
+    ),
+  ])
+  return Response.json(opsOf({ since, now, seats, runs, outcomes, lapses, failedRuns, apps }))
 }
 
 /** POST /api/outcomes/resend[?since=<ISO>], the board's owner alone: outcomes sent to Basin again (it counts each id once). */
