@@ -62,7 +62,13 @@ assert.equal(takesNoTurn({ type: 'message.deleted' }, ['docs']), true, 'a delete
 assert.equal(takesNoTurn({ type: 'doc.edited' }, ['mention']), true, "a doc's edit to a mention: no turn")
 assert.equal(takesNoTurn({ type: 'doc.edited' }, ['docs']), false, 'a doc edited, to a docs rule: a turn')
 assert.equal(takesNoTurn({ type: 'message.posted' }, ['dm']), false, 'a post: a turn')
-assert.equal(takesNoTurn({ type: 'task.canceled' }, ['owned']), false, 'a cancel: a turn')
+assert.equal(takesNoTurn({ type: 'task.canceled' }, ['owned']), false, 'a cancel of a task it made: a turn (it plans again)')
+// A task canceled, to a seat that didn't make it and isn't mentioned: nothing left to do, no turn (phase 5's run).
+assert.equal(takesNoTurn({ type: 'task.canceled' }, ['assigned', 'follow']), true, 'a cancel of a task for it, which it follows: no turn')
+assert.equal(takesNoTurn({ type: 'task.canceled' }, ['ready-0']), true, 'a cancel in its queue: no turn')
+assert.equal(takesNoTurn({ type: 'task.canceled' }, ['assigned', 'owned-2']), false, 'for it and made by it: a turn')
+assert.equal(takesNoTurn({ type: 'task.canceled' }, ['assigned', 'mention']), false, 'canceled with a mention of it: a turn')
+assert.equal(takesNoTurn({ type: 'task.canceled' }, []), false, 'a cancel, no rule named: not this rule')
 // A task it made becoming ready or claimed, through owned alone: its plan going as planned, no turn
 // (the operator's ten idle runs in the 2026-12-01 rerun). Its end, a hold, a reopen: a turn. Assigned
 // to it too, or mentioning it: a turn, since that's the seat's own work.
@@ -74,4 +80,4 @@ for (const type of ['task.completed', 'task.failed', 'task.blocked', 'task.reope
 assert.equal(takesNoTurn({ type: 'task.ready' }, ['owned', 'assigned']), false, 'ready, and assigned to it: a turn')
 assert.equal(takesNoTurn({ type: 'task.ready' }, ['assigned']), false, 'ready for it: a turn')
 assert.equal(takesNoTurn({ type: 'task.ready' }, []), false, 'no rule named: not this rule')
-console.log('ok: 43 checks passed')
+console.log('ok: 48 checks passed')
