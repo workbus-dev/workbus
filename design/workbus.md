@@ -471,7 +471,26 @@ An app may declare a route under `/apps/<name>/hooks/`. The route sits outside A
 | K2 | every session's events (prompts, deltas, tool calls and results) by session, kept 30 days | replays and evals (§8.4), the run explorer |
 | Basin | run records, outcomes, AI Gateway logs, and Worker traces, as Iceberg tables in R2 | the Ops views, and seats through Basin SQL |
 
-K2 is in public beta (10 GB per account) and has no Basin sink, so a consumer Worker copies across whatever Basin keeps. AI Gateway logs and traces reach Basin through OTel or Logpush.
+K2 is in public beta (10 GB per account) and has no Basin sink, so a consumer Worker copies across whatever Basin keeps.
+
+Each `Session` records its transcript (`src/transcripts/`) when an operation ends. It writes one record per thing that happened, in the session's order, to the K2 stream `session_transcripts_v1` (30 days, Workers binding only, HTTP off):
+
+- the system prompt, when it changed;
+- the wake-up;
+- the model's text;
+- each tool call with its arguments, and each tool's answer;
+- how the operation ended, with its cost.
+
+Long text is cut and says how long it was. Each record carries its run's id (`<seat>:<operation>`), which joins to `runs_v1`. Records wait in the Session until K2 takes them, so a refused produce goes out with the next one.
+
+K2 is read only through a subscription, in order, over HTTP with a K2 Consume token; there's no read by key. So the `Transcripts` object reads the stream's subscription, keeps each record once by (session, order), and drops records after 30 days. `runs.get` and `session.replay` read from there:
+
+- `GET /api/runs/<id>` returns a run's record and its transcript;
+- `GET /api/sessions/<seat>:<thread>/replay` returns a whole session.
+
+Sessions can hold what private DMs said, so both routes answer the board's owner alone. The token is the app's alone, and nothing else reads K2. A run on a seat's page opens its transcript at `/runs/<id>`.
+
+K2's Workers binding always reaches the real stream, even in dev. So vite dev leaves it out, and the `Transcripts` object stands in for the stream and its subscription, with produce, consume, leases, and ack. AI Gateway logs and traces reach Basin through OTel or Logpush.
 
 Basin SQL has no Worker binding: it's a REST call with a token. A read-only token, scoped to the account (Basin SQL Read, Basin Catalog Read, and R2 Storage Read), is enough; a token scoped to a zone is refused. The app's views still read a seat's cost from its own `Seat`, because a Basin SQL query takes about 2 s: each run record is kept in the Seat's SQLite (its totals) before it's sent to Basin. Basin is for analysis and the Ops views, and the outside check that the two agree.
 

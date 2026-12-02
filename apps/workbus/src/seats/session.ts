@@ -22,6 +22,8 @@ import { appsOf } from '../org/rules.ts'
 import { appTools } from '../harness/app-tools.ts'
 import { Approval, compile, gate, gatewayLog, meter, systemPrompt, type Hold } from '../harness/pi.ts'
 import type { Outcome, Receipt, SeatRef, SessionEvent, SubmitOptions, Tool, ToolAnswer, TranscriptMessage, Turn, Usage } from '../harness/types.ts'
+import { batches, encode, recordsOf, type TranscriptRecord } from '../transcripts/record.ts'
+import type { K2Record, Produced } from '../transcripts/k2.ts'
 
 /**
  * A container's billable time in one operation: from its first sandbox call to the operation's end,
@@ -92,6 +94,9 @@ export class Session extends Agent<Env> {
     super(ctx, env)
     this.lifecycle.use(this.harness)
     this.sql`CREATE TABLE IF NOT EXISTS wb_seat (k TEXT PRIMARY KEY, seat TEXT NOT NULL)`
+    // The transcript's records (transcripts/record.ts): what's recorded (by message, and each operation's end), and what's waiting for K2.
+    this.sql`CREATE TABLE IF NOT EXISTS wb_recorded (id TEXT PRIMARY KEY)`
+    this.sql`CREATE TABLE IF NOT EXISTS wb_k2 (seq INTEGER PRIMARY KEY, record TEXT NOT NULL)`
     this.sql`CREATE TABLE IF NOT EXISTS wb_ops (id TEXT PRIMARY KEY, kind TEXT NOT NULL, resumes TEXT, task TEXT, started INTEGER NOT NULL, ended INTEGER, request TEXT)`
     // Operations kept before requests were stamped gain their column.
     if (!this.sql<{ name: string }>`PRAGMA table_info(wb_ops)`.some((column) => column.name === 'request')) this.sql`ALTER TABLE wb_ops ADD COLUMN request TEXT`
@@ -395,15 +400,72 @@ export class Session extends Agent<Env> {
     this.sql`UPDATE wb_ops SET ended = ${Date.now()} WHERE id = ${operationId} AND ended IS NULL`
     if (target !== operationId) this.sql`UPDATE wb_ops SET ended = ${Date.now()} WHERE id = ${target} AND ended IS NULL`
     this.#emit({ type: 'operation', status: { operationId, status: result.status, ...(result.reason ? { reason: result.reason } : {}) } })
+    const usage = this.usage(operationId, target === operationId)
+    await this.#record(operationId, result.status, result.reason ?? null, usage).catch((error: unknown) => console.warn('session ' + this.name + ': recording ' + operationId, error))
     return {
       operationId,
       session: this.name,
       status: result.status,
       ...(result.reason ? { reason: result.reason } : {}),
       ...(result.text ? { text: result.text } : {}),
-      usage: this.usage(operationId, target === operationId),
+      usage,
       ...(target !== operationId ? { resumes: target } : {}),
     }
+  }
+
+  /**
+   * Records what an operation added to the transcript (design/workbus.md §8.1): the system prompt
+   * when it changed, each message not recorded before, and the operation's end, numbered in this
+   * session's order. They wait in wb_k2 until K2 takes them, so a refused produce is sent with the
+   * next one. Run twice for one operation (the Seat and the session both wait on it), it adds nothing.
+   */
+  async #record(operationId: string, status: string, reason: string | null, usage: Usage): Promise<void> {
+    const seat = this.#configured()
+    if (!seat) return
+    const view = await this.harness.session().watch()
+    const entries = (view.value as { entries: readonly unknown[] }).entries
+    await view.stop().catch(() => undefined)
+    const messages = entries.flatMap((entry) => transcript(entry))
+    const prompt = systemPrompt(seat, this.thread)
+    const op = this.sql<{ task: string | null; request: string | null; resumes: string | null }>`SELECT task, request, resumes FROM wb_ops WHERE id = ${operationId}`[0]
+    // From here it's synchronous: no other wait() can interleave, so each message is numbered once.
+    const fresh = messages.filter((message) => this.sql`INSERT OR IGNORE INTO wb_recorded (id) VALUES (${message.id}) RETURNING id`.length > 0)
+    const ended = this.sql`INSERT OR IGNORE INTO wb_recorded (id) VALUES (${'end:' + operationId}) RETURNING id`.length > 0
+    const promptKey = 'prompt:' + (await hash(prompt))
+    const newPrompt = this.sql`INSERT OR IGNORE INTO wb_recorded (id) VALUES (${promptKey}) RETURNING id`.length > 0
+    if (!fresh.length && !ended && !newPrompt) return
+    const next = (this.sql<{ n: number | null }>`SELECT max(seq) AS n FROM wb_k2`[0]?.n ?? this.ctx.storage.kv.get<number>('transcript.seq') ?? 0) + 1
+    // An approval's answer resumes the held operation: its messages are that operation's.
+    const records = recordsOf({
+      session: this.name, seat: seat.key, thread: this.thread, operation: op?.resumes ?? operationId, next, at: new Date().toISOString(),
+      prompt: newPrompt ? prompt : null,
+      messages: fresh,
+      end: ended ? { status, ...(reason ? { reason } : {}), model: usage.model, steps: usage.steps, cost: usage.cost, task: op?.task ?? null, request: op?.request ?? null } : null,
+    })
+    for (const record of records) this.sql`INSERT INTO wb_k2 (seq, record) VALUES (${record.seq}, ${JSON.stringify(record)})`
+    if (records.length) this.ctx.storage.kv.put('transcript.seq', records.at(-1)!.seq)
+    await this.#produce()
+  }
+
+  /** Sends what waits in wb_k2 to K2, in batches, oldest first; each batch taken leaves. The store is told to read it. */
+  async #produce(): Promise<void> {
+    const store = this.env.TRANSCRIPT_STORE.getByName('bus') as unknown as { produce(records: K2Record[]): Promise<Produced>; drain(): Promise<unknown> }
+    const k2 = (this.env as unknown as { TRANSCRIPTS?: { send(records: K2Record[]): Promise<Produced> } }).TRANSCRIPTS
+    // No stream bound: in vite dev the store stands in for K2; deployed, the records wait (the binding is in wrangler.jsonc).
+    const producer = k2 ?? (import.meta.env.DEV ? { send: (records: K2Record[]) => store.produce(records) } : null)
+    if (!producer) return
+    const waiting = this.sql<{ seq: number; record: string }>`SELECT seq, record FROM wb_k2 ORDER BY seq LIMIT 1000`
+    let sent = 0
+    for (const batch of batches(waiting.map((row) => ({ ...encode(JSON.parse(row.record) as TranscriptRecord), seq: row.seq })))) {
+      const result = await producer.send(batch.map(({ content, headers }) => ({ content, headers })))
+      if (!result.success) {
+        console.warn('session ' + this.name + ': K2 refused ' + batch.length + ' records: ' + result.error.message + (result.error.retryable ? ' (retryable)' : ''))
+        break
+      }
+      for (const record of batch) this.sql`DELETE FROM wb_k2 WHERE seq = ${record.seq}`
+      sent += batch.length
+    }
+    if (sent) this.ctx.waitUntil(store.drain().catch(() => undefined))
   }
 
   /** One operation's usage, for its run record; an approval's answer measures nothing of its own. */
@@ -469,6 +531,8 @@ export class Session extends Agent<Env> {
       seat: this.sql<{ seat: string }>`SELECT seat FROM wb_seat WHERE k = 'seat'`.map((r) => JSON.parse(r.seat).key)[0] ?? null,
       pending: await this.harness.pending(),
       operations: this.sql`SELECT id, kind, resumes, started, ended FROM wb_ops ORDER BY started`,
+      // The transcript's records not yet taken by K2 (transcripts/).
+      transcript: { waiting: this.sql<{ n: number }>`SELECT count(*) AS n FROM wb_k2`[0]?.n ?? 0, last: this.ctx.storage.kv.get<number>('transcript.seq') ?? 0 },
       approvals: this.sql`SELECT id, call, tool, kind, state, op FROM wb_approvals ORDER BY at`,
       files: this.#configured()?.tools.includes('computer') ? await (this.#workspace(this.#seat()) as unknown as { files(): Promise<unknown[]> }).files() : [],
     }
@@ -476,6 +540,12 @@ export class Session extends Agent<Env> {
 }
 
 /** Pi's transcript entries as the seam's messages. */
+/** A text's SHA-256, in hex: whether the system prompt changed since it was last recorded. */
+async function hash(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
 function transcript(entry: any): TranscriptMessage[] {
   const out: TranscriptMessage[] = []
   const id = String(entry?.id ?? '')

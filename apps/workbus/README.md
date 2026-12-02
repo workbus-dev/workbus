@@ -148,6 +148,7 @@ TOKEN=<owner token> node scripts/with-containers.mjs --server "pnpm dev:bus" htt
 TOKEN=<owner token> node scripts/with-containers.mjs … -- sh -c '… && node scripts/builder-names-check.mjs http://localhost:8831'   # a built app shows names and readable times (Haiku, the sandbox)
 TOKEN=<owner token> node scripts/app-request-live-check.mjs http://localhost:8831 http://127.0.0.1:8832 [model]   # what an app writes in a seat's call carries its request
 TOKEN=<owner token> node scripts/apptool-live-check.mjs http://localhost:8831 http://127.0.0.1:8832 [model]   # apps as tools, end to end
+TOKEN=<owner token> node scripts/transcript-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # session transcripts, with Haiku (K2's stand-in in vite dev)
 TOKEN=<owner token> node scripts/release-outcome-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # an app's releases as outcomes, no model
 TOKEN=<owner token> node scripts/release-backfill-live-check.mjs setup|check <state.json>   # the release backfill on a live-shaped board (setup under #71's code)
 TOKEN=<owner token> node scripts/outcome-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # outcomes, with Haiku (OUTCOMES_SETTLE_MS=15000 in .dev.vars)
