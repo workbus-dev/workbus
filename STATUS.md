@@ -84,10 +84,12 @@ https://factory.workbus.dev (the factory template, its board at `/b/factory`).
 - An app's callable methods are named by its version (`methods`), not found by reflection: the `AppHost` can't
   see the class, which lives in another isolate, and a list is the API step 6 calls. An app's UI uses the system's type,
   not Geist: its frame loads fonts only from `data:`.
-- WebRTC is open in an app's frame: CSP and the sandbox don't govern it in Chromium. In headless Chromium, a frame
-  sandboxed and CSP'd as an app's is built an `RTCPeerConnection` and made an offer. Whether a STUN request then leaves
-  wasn't tried, since that would contact an outside server; if it does, a UI could carry what it sees (the app's
-  answers) out that way. Nothing in the frame is a secret of the board's. Closing this is open (see Open).
+- WebRTC in an app's frame is an accepted risk (the principal's decision, 2026-12-02; design §7.3). CSP and the
+  sandbox don't govern WebRTC in Chromium: in headless Chromium, a frame sandboxed and CSP'd like an app's built an
+  `RTCPeerConnection` and made an offer. So an app's UI could send what it sees (the app's answers) out over WebRTC,
+  past the egress. It's accepted because the principal reviews each version before its release (step 5), and a UI sees
+  only what the app's methods return; nothing else of the board's is in the frame. It's revisited if Chromium ships a
+  CSP or Permissions-Policy control for WebRTC.
 - An app's code (§7.1) is versions in its `AppHost`, each a module set by content hash, not a git repo in the
   grain: step 1 installs them through the owner's API, and the builder (step 5) brings the repo.
 - An app's `ai` want is `true` or a model (`anthropic/claude-haiku-5-5`), not the gateway's dynamic route
@@ -137,7 +139,7 @@ https://factory.workbus.dev (the factory template, its board at `/b/factory`).
 
 ## Open
 
-- WebRTC in an app's frame (design §7.3): `RTCPeerConnection` is available in the sandboxed, CSP'd frame, and neither governs it in Chromium. Whether a STUN request leaves is untested; closing it (an app UI with WebRTC turned off, or the frame served from a host that disables it) is open.
+- WebRTC in an app's frame (design §7.3) is accepted, not closed (2026-12-02): look again when Chromium ships a CSP or Permissions-Policy control for WebRTC, and turn it off in app frames then.
 - `dm/advisor` exists as a channel only once someone writes in it, because the Board binding can't create a channel. The sidebar shows the built-in seats' DMs before then anyway.
 - The approval card reads the hold's reason and text as the harness writes them ("Approve or deny <tool> for @<handle>", "asks to run <tool> in #N:"); keying it off the Seat's structured holds instead is open.
 - A claimed handle can still meet a person's: a person's handle comes from their token, so someone who signs in later can have a handle a profile claimed (the board can't refuse the sign-in). A mention of it then offers both as candidates. A claimed handle is freed only by claiming another (design/cross-principal-tasks.md).
