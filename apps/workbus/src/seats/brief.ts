@@ -1,6 +1,7 @@
 // The daily brief's text (design/workbus.md §5.8), from what the watchdog kept (watch.ts) and what
 // it read: pure, so scripts/watch-check.ts checks it in node.
 import { age } from './stalls.ts'
+import { untitledWords, type Untitled } from '../requests/ask.ts'
 
 /**
  * What the watchdog keeps for the brief: tasks done (completed) and failed, hires applied (applied),
@@ -19,7 +20,7 @@ export type RequestBrief = {
   /** Its message's first line. */
   title: string
   /** Why its message has no first line to show: deleted (a clean-up's moderation), or nothing but attachments. */
-  untitled?: 'deleted' | 'attachments' | 'empty' | null
+  untitled?: Untitled | null
   /** Its tasks done in the window: who did each, what it used (web, sandbox, code), and the approvals the principal answered for it. */
   done: { task: string; seat: string | null; what?: string | null; uses: string[]; approvals: { task: string; decision: string }[] }[]
   /** Its tasks held for the principal now, and those still open (waiting, ready, claimed). */
@@ -67,7 +68,8 @@ function requestText(request: RequestBrief, applied: Fact[]): string {
   const runs = request.bySeat.reduce((sum, seat) => sum + seat.runs, 0)
   const cost = request.bySeat.reduce((sum, seat) => sum + seat.cost, 0)
   // A message with no first line says why: a clean-up deleted it, or it's only attachments.
-  const untitled = request.untitled === 'deleted' ? 'Its message was deleted' : request.untitled === 'attachments' ? 'Its message is only attachments' : 'Its message has no text'
+  const words = untitledWords(request.untitled)
+  const untitled = words[0].toUpperCase() + words.slice(1)
   const asked = (request.title ? '"' + request.title + '"' : untitled) + (request.asker ? ', asked by @[' + request.asker + ']' : '') + (request.channel ? ' in ' + request.channel : '') + '.'
   return [
     '### [Request #' + request.id + '](/requests/' + request.id + ')',

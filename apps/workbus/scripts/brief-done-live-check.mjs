@@ -5,7 +5,9 @@
 // line; "the proposal of the new doc …, applied"). Then a clean-up deletes the request's message
 // (moderation, as on workbus.dev for #2037 and #2133): the brief says its message was deleted, where
 // it said "Its message".
-//   TOKEN=<owner token> node scripts/brief-done-live-check.mjs [app] [bus]
+// The request's page says the same where its ask was an empty line.
+//   TOKEN=<owner token> [CHROME=<path>] node scripts/brief-done-live-check.mjs [app] [bus]
+import { browser } from './check/lib.mjs'
 const [app = 'http://localhost:8831', bus = 'http://127.0.0.1:8832'] = process.argv.slice(2)
 const token = process.env.TOKEN
 if (!token) throw new Error('set TOKEN: an owner token')
@@ -57,5 +59,14 @@ const after = await until(async () => {
   return one.includes('Its message was deleted') ? one : null
 }, 60_000, 3000)
 check(Boolean(after) && after.includes('Its message was deleted, asked by @[') && !after.includes('Its message, asked'), 'the brief says its message was deleted, and who asked', (after ?? (await block())).split('\n')[2])
+const { instance, page } = await browser({ base: app, chrome: process.env.CHROME })
+try {
+  await page.goto(app + '/requests/' + R)
+  await page.waitForFunction(() => document.body.innerText.includes('asked in dm/ada'), null, { timeout: 30_000 }).catch(() => null)
+  const line = (await page.locator('body').innerText()).split('\n').find((one) => one.includes('asked in dm/ada')) ?? ''
+  check(line.includes('asked in dm/ada: (its message was deleted)'), '/requests/' + R + ' says its message was deleted, not an empty ask', line)
+} finally {
+  await instance.close()
+}
 console.log(failures ? failures + ' failed' : 'all passed')
 if (failures) process.exitCode = 1

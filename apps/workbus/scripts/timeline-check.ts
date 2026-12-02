@@ -31,6 +31,12 @@ check(said.includes('post @app-standup posted in eng/apps-check: Standup: shippe
 check(live.find((entry) => entry.id === '2214')?.actor === 'worker:workbus-app+app-standup', 'with the app as its actor, not the stamper')
 check(said.length === 3 && said[0].startsWith('asked ') && said[2].startsWith('reply @ada replied in dm/ada'), 'between the ask and the reply, in time order', said)
 
+// An ask a clean-up deleted (moderation) reads back with its author but no text: the page says so.
+const gone = timelineOf(message(REQ, 'workbus:user:jared', 'dm/builder', '', { labels: {}, deleted: true }), [], at)[0]
+check(gone?.text === '@jared asked in dm/builder: (its message was deleted)', 'an ask deleted by a clean-up: says so, not an empty line', gone?.text)
+const onlyFiles = timelineOf(message(REQ, 'workbus:user:jared', 'dm/builder', ' ', { labels: {}, attachments: [{ id: 'f1' }] }), [], at)[0]
+check(onlyFiles?.text === '@jared asked in dm/builder: (its message is only attachments)', 'an ask that is only attachments: says so', onlyFiles?.text)
+
 // A reply an app made in a stamped thread, stamped after.
 const appReply = message('2216', 'worker:workbus-app+app-standup', 'eng/apps-check', 'Also: one more', { re: '2214' })
 const r = entryOf(stamp(appReply), at)

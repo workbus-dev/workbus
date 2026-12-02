@@ -689,7 +689,7 @@ export class Watch extends DurableObject<Env> {
       asker: asked?.principal ?? null,
       channel: asked?.channel ?? null,
       title: asked?.text ? cut(asked.text.split('\n').find((line) => line.trim()) ?? '', 100) : '',
-      untitled: !asked || asked.text?.trim() ? null : asked.deleted ? 'deleted' : asked.attachments ? 'attachments' : 'empty',
+      untitled: asked?.untitled ?? null,
       done,
       held: open.filter((message) => state(message) === 'blocked').map((message) => String(message.id)),
       open: open.filter((message) => ['waiting', 'ready', 'claimed'].includes(state(message))).map((message) => String(message.id)),

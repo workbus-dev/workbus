@@ -8,6 +8,7 @@ import { WAKES_DDL } from '../src/seats/queue.ts'
 import { requestRunsInput, requestRunsSql, runsOfRequest } from '../src/seats/request-runs.ts'
 import { Totals, runOf, type Run, type Sql } from '../src/telemetry/index.ts'
 import { briefText, doneWhat, type RequestBrief } from '../src/seats/brief.ts'
+import { untitledOf } from '../src/requests/ask.ts'
 
 let failures = 0
 const check = (ok: boolean, what: string, detail: unknown = '') => {
@@ -64,5 +65,6 @@ check(doneLine.includes('- Done: #2162, the proposal to change apps/standup, app
 check(text(request({ title: '', untitled: 'deleted' })).includes('Its message was deleted, asked by @[access:user:jared] in dm/builder.'), 'an ask deleted (a clean-up): says so, with who asked')
 check(text(request({ title: '', untitled: 'attachments' })).includes('Its message is only attachments,') && text(request({ title: '', untitled: 'empty' })).includes('Its message has no text,'), 'an ask with only attachments, or no text: says which')
 check(text(request({})).includes('"Build me a standup app", asked by'), 'an ask with text: its first line')
+check(untitledOf({ text: '', deleted: true }) === 'deleted' && untitledOf({ text: '', deleted: false, attachments: [{}] }) === 'attachments' && untitledOf({ text: '  ' }) === 'empty' && untitledOf({ text: 'hi', deleted: false }) === null, 'why an ask has no words: deleted, only attachments, no text; none when it has words')
 console.log(failures ? failures + ' failed' : 'all ok')
 if (failures) process.exitCode = 1
