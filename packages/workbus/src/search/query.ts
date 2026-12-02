@@ -76,10 +76,10 @@ export function parseQuery(q: string): Parsed {
   return out
 }
 
-/** The FTS5 MATCH for the terms: each one a quoted string (a prefix with * after it), all of them required. Null when there are none. */
-export function matchOf(terms: Term[]): string | null {
+/** The FTS5 MATCH for the terms: each one a quoted string (a prefix with * after it), all of them required, or (any) one of them. Null when there are none. */
+export function matchOf(terms: Term[], any = false): string | null {
   if (terms.length === 0) return null
-  return terms.map((one) => '"' + one.text.replace(/"/g, '""') + '"' + (one.prefix ? '*' : '')).join(' ')
+  return terms.map((one) => '"' + one.text.replace(/"/g, '""') + '"' + (one.prefix ? '*' : '')).join(any ? ' OR ' : ' ')
 }
 
 /** Whether q asks anything at all: a word or a filter. */

@@ -59,8 +59,11 @@ export type IndexStatus = {
     on: boolean
     model: string | null
     backfill: { running: boolean; pending: number; embedded: number; chunks: number }
-    cost: { index: Spent; query: Spent; estimated: boolean }
+    /** unpriced: some of it was a model whose price isn't known, so its dollars are left out, not taken as $0. */
+    cost: { index: Spent; query: Spent; estimated: boolean; unpriced: boolean }
     error: string | null
+    /** Entries the model gave no vector for MAX_EMBED_ATTEMPTS times at the same text: out of the queue until it changes, with why. */
+    parked: { count: number; entries: { key: string; reason: string; attempts: number; at: string }[] }
   }
 }
 export type Spent = { tokens: number; usd: number; calls: number }
@@ -78,6 +81,10 @@ const EMBED_RETRY_MS = 30_000
 /** How many words hits are fused with meaning's, and how many vectors a query reads (Vectorize's topK). */
 const FUSED_WORDS = 200
 const TOP_K = 100
+/** Fewer hits than this with every word, and both mode adds those with any of them, below. */
+const FEW_WORDS = 10
+/** Tries an entry gets at one text before it's parked (each a paid call). */
+const MAX_EMBED_ATTEMPTS = 5
 /** The fewest words a text needs to be a hit by meaning alone. */
 const MEANING_MIN_WORDS = 3
 const wordsIn = (text: string) => text.split(/[^\p{L}\p{N}]+/u).filter(Boolean).length
@@ -153,6 +160,9 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
     this.sql.exec('create table if not exists chunks (vid text primary key, key text not null, chunk integer not null, text text not null)')
     this.sql.exec('create index if not exists chunks_key on chunks (key)')
     this.sql.exec('create table if not exists embedded (key text primary key, hash text not null)')
+    // An entry the model gave no vector for: its tries at this text (its hash), and once it's had
+    // MAX_EMBED_ATTEMPTS, parked with why, so it neither blocks nor spends until its text changes.
+    this.sql.exec('create table if not exists embed_attempts (key text primary key, hash text not null, attempts integer not null, reason text not null, parked integer not null default 0, at integer not null)')
     // An index built before versions kept the kind: replayed once, so a task taken as a message is a task.
     if (this.meta('started') !== null && this.meta('schema') !== '2') {
       this.sql.exec('insert into jobs (after, until, channel) values (0, ?, null)', Number(this.meta('cursor') ?? 0))
@@ -287,7 +297,10 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
   /** The alarm, when a replay or embedding is waiting and none is set. */
   private async armFor(meaning: boolean, at = Date.now() + 250) {
     const waiting = this.sql.exec('select 1 from jobs limit 1').toArray().length > 0 || (meaning && this.sql.exec('select 1 from embed_queue limit 1').toArray().length > 0)
-    if (waiting && (await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(at)
+    if (!waiting) return
+    // Sooner than one already set (a failure's 30 s wait): new work doesn't wait behind it.
+    const current = await this.ctx.storage.getAlarm()
+    if (current === null || current > at) await this.ctx.storage.setAlarm(at)
   }
 
   /** The backfill and channel replays (pages of the log through the Ledger, until each reaches its end), then what's to embed. */
@@ -315,6 +328,12 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
     if (meaning) {
       try {
         while (Date.now() - started < BACKFILL_SLICE_MS && (await this.embedTurn(meaning.board, meaning.meaning)) > 0);
+        // Entries the model gave no vector for: left queued, tried again in 30 s, not at once.
+        if (this.failedLast > 0) {
+          this.setMeta('meaningError', 'no vector for ' + this.failedLast + (this.failedLast === 1 ? ' entry' : ' entries') + ': tried again in 30 s')
+          await this.ctx.storage.setAlarm(Date.now() + EMBED_RETRY_MS)
+          return
+        }
         this.setMeta('meaningError', '')
       } catch (error) {
         console.error('[workbus] search by meaning (tried again in 30 s):', error)
@@ -349,7 +368,12 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
       const metadata = { channel: String(entry.channel), kind: String(entry.kind), thread: String(entry.thread), entry: key as string }
       const hash = JSON.stringify([meaning.embedder.model, texts, metadata])
       const had = this.sql.exec<{ hash: string }>('select hash from embedded where key = ?', key).toArray()[0]
+      const tried = this.sql.exec<{ hash: string; parked: number }>('select hash, parked from embed_attempts where key = ?', key).toArray()[0]
+      // Its text changed since it was tried (an edit): fresh, its tries forgotten.
+      if (tried && tried.hash !== hash) this.sql.exec('delete from embed_attempts where key = ?', key)
       if (had?.hash === hash) done.push({ key: key as string, seq: seq as number })
+      // Parked at this text: left alone, no call made, until it changes.
+      else if (tried?.hash === hash && tried.parked) done.push({ key: key as string, seq: seq as number })
       else planned.push({ key: key as string, seq: seq as number, hash, texts, metadata })
     }
     // Gone: their vectors deleted, in Vectorize and here.
@@ -358,42 +382,88 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
     for (const key of removed) {
       this.sql.exec('delete from chunks where key = ?', key)
       this.sql.exec('delete from embedded where key = ?', key)
+      this.sql.exec('delete from embed_attempts where key = ?', key)
     }
     // To embed: every chunk of every entry, a batch a call.
     const texts = planned.flatMap((one) => one.texts.map((text, chunk) => ({ one, text, chunk })))
     const vectors: { id: string; values: number[]; namespace: string; metadata: Record<string, string> }[] = []
+    // Each chunk's vector ID, by entry and chunk; an entry a chunk of which got no vector fails, alone,
+    // and stays queued for the next try, the rest going on.
+    const ids = new Map<string, string>()
+    const failed = new Set<string>()
+    const at = (key: string, chunk: number) => key + '\n' + chunk
     for (let i = 0; i < texts.length; i += EMBED_BATCH) {
       const batch = texts.slice(i, i + EMBED_BATCH)
       const { vectors: values, usage } = await meaning.embedder.embed(batch.map((item) => item.text), 'document')
       this.spend('index', usage)
-      for (let j = 0; j < batch.length; j++) vectors.push({ id: await vectorId(board, batch[j]!.one.key, batch[j]!.chunk), values: values[j]!, namespace: board, metadata: batch[j]!.one.metadata })
+      for (let j = 0; j < batch.length; j++) {
+        const { one, chunk } = batch[j]!
+        const values_ = values[j]
+        if (!Array.isArray(values_) || values_.length === 0) {
+          failed.add(one.key)
+          continue
+        }
+        const id = await vectorId(board, one.key, chunk)
+        ids.set(at(one.key, chunk), id)
+        vectors.push({ id, values: values_, namespace: board, metadata: one.metadata })
+      }
     }
-    for (let i = 0; i < vectors.length; i += 500) await meaning.vectors.upsert(vectors.slice(i, i + 500))
+    const taking = planned.filter((one) => !failed.has(one.key) && one.texts.every((_, chunk) => ids.has(at(one.key, chunk))))
+    for (const one of planned) if (!taking.includes(one)) failed.add(one.key)
+    if (failed.size) console.warn('[workbus] search by meaning: no vector for ' + failed.size + ' entries (' + [...failed].slice(0, 5).join(', ') + '): left to try again')
+    // Each failure counted against its text; at the cap, parked (out of the queue) with why.
+    const parked = new Set<string>()
+    for (const one of planned.filter((entry) => failed.has(entry.key))) {
+      const tries = Number(this.sql.exec<{ attempts: number }>('select attempts from embed_attempts where key = ? and hash = ?', one.key, one.hash).toArray()[0]?.attempts ?? 0) + 1
+      const reason = 'the model gave no vector for ' + (one.texts.length === 1 ? 'its text' : 'a chunk of its ' + one.texts.length) + ', ' + tries + (tries === 1 ? ' try' : ' tries')
+      const park = tries >= MAX_EMBED_ATTEMPTS
+      this.sql.exec('insert into embed_attempts (key, hash, attempts, reason, parked, at) values (?, ?, ?, ?, ?, ?) on conflict (key) do update set hash = excluded.hash, attempts = excluded.attempts, reason = excluded.reason, parked = excluded.parked, at = excluded.at', one.key, one.hash, tries, reason, park ? 1 : 0, Date.now())
+      if (park) {
+        parked.add(one.key)
+        done.push({ key: one.key, seq: one.seq })
+        console.warn('[workbus] search by meaning: parked ' + one.key + ' after ' + tries + ' tries: ' + reason)
+      }
+    }
+    const upserting = vectors.filter((vector) => !failed.has(vector.metadata.entry!))
+    for (let i = 0; i < upserting.length; i += 500) await meaning.vectors.upsert(upserting.slice(i, i + 500))
     // What each entry no longer has (fewer chunks than before): deleted.
     const stale: string[] = []
-    for (const one of planned) {
+    for (const one of taking) {
       const keep = new Set(await Promise.all(one.texts.map((_, chunk) => vectorId(board, one.key, chunk))))
       for (const row of this.sql.exec<{ vid: string }>('select vid from chunks where key = ?', one.key).toArray()) if (!keep.has(row.vid as string)) stale.push(row.vid as string)
     }
     if (stale.length) await meaning.vectors.deleteByIds(stale)
     this.ctx.storage.transactionSync(() => {
-      for (const one of planned) {
+      for (const one of taking) {
         this.sql.exec('delete from chunks where key = ?', one.key)
-        for (let chunk = 0; chunk < one.texts.length; chunk++) this.sql.exec('insert into chunks (vid, key, chunk, text) values (?, ?, ?, ?) on conflict (vid) do update set key = excluded.key, chunk = excluded.chunk, text = excluded.text', vectors.find((vector) => vector.metadata.entry === one.key && vector.id.endsWith(':' + chunk))!.id, one.key, chunk, one.texts[chunk]!)
+        for (let chunk = 0; chunk < one.texts.length; chunk++) this.sql.exec('insert into chunks (vid, key, chunk, text) values (?, ?, ?, ?) on conflict (vid) do update set key = excluded.key, chunk = excluded.chunk, text = excluded.text', ids.get(at(one.key, chunk))!, one.key, chunk, one.texts[chunk]!)
         this.sql.exec('insert into embedded (key, hash) values (?, ?) on conflict (key) do update set hash = excluded.hash', one.key, one.hash)
+        this.sql.exec('delete from embed_attempts where key = ?', one.key)
         done.push({ key: one.key, seq: one.seq })
       }
       // Taken unless it was queued again meanwhile (a newer change to embed next turn).
       for (const { key, seq } of done) this.sql.exec('delete from embed_queue where key = ? and seq = ?', key, seq)
     })
-    return turn.length
+    // Parked ones don't wait the 30 s: they're out of the queue.
+    this.failedLast = failed.size - parked.size
+    return done.length
   }
+  /** Entries parked: how many, and the first few with why. */
+  private parkedView(): { count: number; entries: { key: string; reason: string; attempts: number; at: string }[] } {
+    const count = Number(this.sql.exec<{ n: number }>('select count(*) as n from embed_attempts where parked = 1').one().n)
+    const entries = this.sql.exec<{ key: string; reason: string; attempts: number; at: number }>('select key, reason, attempts, at from embed_attempts where parked = 1 order by at desc limit 10').toArray().map((row) => ({ key: row.key as string, reason: row.reason as string, attempts: Number(row.attempts), at: new Date(Number(row.at)).toISOString() }))
+    return { count, entries }
+  }
+  /** How many entries the last turn couldn't embed (left queued). */
+  private failedLast = 0
 
   /** What embedding cost, for indexing or for queries, kept per board. */
   private spend(what: 'index' | 'query', usage: Usage) {
     const prefix = 'cost.' + what + '.'
     this.setMeta(prefix + 'tokens', String(Number(this.meta(prefix + 'tokens') ?? 0) + usage.tokens))
-    this.setMeta(prefix + 'usd', String(Number(this.meta(prefix + 'usd') ?? 0) + usage.usd))
+    // A model with no known price: its tokens count, its dollars aren't guessed (unpriced says so).
+    if (usage.usd === null) this.setMeta('cost.unpriced', '1')
+    else this.setMeta(prefix + 'usd', String(Number(this.meta(prefix + 'usd') ?? 0) + usage.usd))
     this.setMeta(prefix + 'calls', String(Number(this.meta(prefix + 'calls') ?? 0) + 1))
     if (usage.estimated) this.setMeta('cost.estimated', '1')
   }
@@ -417,8 +487,9 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
         on: meaning !== null,
         model: meaning?.meaning.embedder.model ?? null,
         backfill: { running: pending > 0, pending, embedded: count('select count(*) as n from embedded'), chunks: count('select count(*) as n from chunks') },
-        cost: { index: spent('index'), query: spent('query'), estimated: this.meta('cost.estimated') === '1' },
+        cost: { index: spent('index'), query: spent('query'), estimated: this.meta('cost.estimated') === '1', unpriced: this.meta('cost.unpriced') === '1' },
         error: this.meta('meaningError') || null,
+        parked: this.parkedView(),
       },
     }
   }
@@ -481,9 +552,15 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
     const lists = [near.keys]
     let snippets = new Map<string, Candidate['snippet']>()
     if (mode === 'both') {
-      const ranked = this.byWords(input, 0, FUSED_WORDS)
-      lists.unshift(ranked.candidates.map((one) => one.key))
-      snippets = new Map(ranked.candidates.map((one) => [one.key, one.candidate.snippet]))
+      const ranked = this.byWords(input, 0, FUSED_WORDS).candidates
+      // Few with every word: those with any of them follow, ranked below ("standup spec" finds the
+      // standup spec, which doesn't say "spec"). Words alone (mode=words) still asks for every word.
+      if (ranked.length < FEW_WORDS && input.parsed.terms.length > 1) {
+        const have = new Set(ranked.map((one) => one.key))
+        ranked.push(...this.byWords(input, 0, FUSED_WORDS, true).candidates.filter((one) => !have.has(one.key)))
+      }
+      lists.unshift(ranked.map((one) => one.key))
+      snippets = new Map(ranked.map((one) => [one.key, one.candidate.snippet]))
     }
     const rows = new Map(this.rowsOf([...new Set(lists.flat())], input).map((row) => [row.key as string, row]))
     const fused = fuse(lists)
@@ -506,9 +583,9 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
   }
 
   /** The words ranking: candidates from offset, limit of them (one more is read, to know whether more follow). */
-  private byWords(input: SearchInput, offset: number, limit: number): { candidates: { key: string; candidate: Candidate }[]; more: boolean } {
+  private byWords(input: SearchInput, offset: number, limit: number, any = false): { candidates: { key: string; candidate: Candidate }[]; more: boolean } {
     const where = this.whereOf(input)
-    const match = matchOf(input.parsed.terms)
+    const match = matchOf(input.parsed.terms, any)
     const words = SearchIndexBase.words(input.parsed)
     // A doc whose path or section title has one of the words: lifted over what only mentions it.
     const named = words.length ? '(case when e.kind = \'doc\' and (' + words.map(() => "instr(lower(coalesce(e.path, '') || ' ' || coalesce(e.section_title, '')), ?) > 0").join(' or ') + ') then ' + NAMED_BOOST + '.0 else 1.0 end)' : '1.0'
@@ -610,7 +687,15 @@ export function excerpt(text: string, words: string[], size = 200): Candidate['s
   const out = (start > 0 ? '…' : '') + body + (start + size < flat.length ? '…' : '')
   const marks: [number, number][] = []
   const lower = out.toLowerCase()
-  for (const word of words) for (let at = lower.indexOf(word); at >= 0; at = lower.indexOf(word, at + word.length)) marks.push([at, at + word.length])
+  // Each word where a word starts, marked to that word's end: "app" marks "apps", never the "app" inside "happen".
+  const wordy = (char: string | undefined) => char !== undefined && /[\p{L}\p{N}_']/u.test(char)
+  for (const word of words)
+    for (let at = lower.indexOf(word); at >= 0; at = lower.indexOf(word, at + word.length)) {
+      if (wordy(lower[at - 1])) continue
+      let end = at + word.length
+      while (wordy(lower[end])) end++
+      marks.push([at, end])
+    }
   marks.sort((a, b) => a[0] - b[0])
   return { text: out, marks: marks.filter((mark, i) => i === 0 || mark[0] >= marks[i - 1]![1]) }
 }

@@ -6,7 +6,8 @@
 // what was indexed before meaning came on embedded by its backfill.
 import { env, runInDurableObject } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
-import { chunksOf, fuse, vectorFilter, vectorId } from '../src/search/meaning.ts'
+import { chunksOf, fuse, usageOf, vectorFilter, vectorId } from '../src/search/meaning.ts'
+import { excerpt } from '../src/search/index.ts'
 import { fake, meaningLater, vectorsOf } from './worker.ts'
 import { api, freshBoard, tokenFor, until } from './helpers.ts'
 
@@ -186,6 +187,32 @@ describe('search by meaning', () => {
     expect(ids(await search(name, owner, 'zebra')).sort()).toEqual([short.id, full.id].sort())
   })
 
+  it('finds a doc that has only some of the words, in both mode: "ledgerbot spec" finds the ledgerbot spec', async () => {
+    // Shaped like the live case ("standup spec"): the spec doesn't say "spec", words need every term,
+    // and meaning doesn't place it (a long spec is near little in particular: under the floor here).
+    const name = freshBoard('searchm-recall')
+    const owner = await bearer(name, 'jared')
+    const body = '# Ledgerbot\n\nShows the five newest messages in eng/apps-check, with a note box and a Post button that posts as the app, for scripts, people, and seats, reading the channel live and keeping nothing of its own beyond a small cache of handles, names, avatars, colours, times, and the last cursor it saw, refreshed every minute or on demand.\n'
+    const spec = (await api(name, 'POST', '/docs', { channel: 'apps', slug: 'ledgerbot', body }, owner)).body.message as { id: string }
+    for (let i = 0; i < 4; i++) await post(name, owner, { channel: 'eng', text: 'ledgerbot moved to 10:' + (30 + i) + ' tomorrow' })
+    await post(name, owner, { channel: 'eng', text: 'the parser spec is done, review welcome' })
+    await settled(name, owner)
+    expect(ids(await search(name, owner, 'ledgerbot spec', '&mode=meaning'))).not.toContain(spec.id)
+    // Every word: nothing has both. Words alone still ask for every word.
+    expect(ids(await search(name, owner, 'ledgerbot spec', '&mode=words'))).toEqual([])
+    // Both: those with any word follow, and the spec, named by its path, comes first.
+    const both = await search(name, owner, 'ledgerbot spec')
+    expect(both.mode).toBe('both')
+    expect(ids(both)[0]).toBe(spec.id)
+    expect(ids(both).length).toBeGreaterThan(4)
+  })
+
+  it('marks whole words in a meaning hit\'s snippet, at word starts', () => {
+    const marked = (text: string, words: string[]) => { const one = excerpt(text, words); return one.marks.map(([from, to]) => one.text.slice(from, to)) }
+    expect(marked('see eng/apps-check, the app', ['app'])).toEqual(['apps', 'app'])
+    expect(marked('it will happen soon', ['app'])).toEqual([])
+  })
+
   it('lifts a doc whose path or section title says what was asked, above messages that mention it', async () => {
     const name = freshBoard('search-named')
     const owner = await bearer(name, 'jared')
@@ -238,6 +265,83 @@ describe('search by meaning', () => {
     } finally {
       fake.model = 'fake-embedder'
     }
+  })
+
+  it('leaves an entry the model gave no vector for queued, the rest embedded, and tries it again', async () => {
+    const name = freshBoard('searchm-novector')
+    const owner = await bearer(name, 'jared')
+    await post(name, owner, { channel: 'eng', text: 'warm up the index' })
+    await settled(name, owner)
+    const index = env.SEARCH.getByName(name) as unknown as { status(): Promise<{ meaning: { error: string | null; backfill: { pending: number; embedded: number } } }> }
+    // Alone: the turn takes nothing, so it says so and waits (30 s live) rather than spin.
+    fake.shortNext = true
+    const alone = await post(name, owner, { channel: 'eng', text: 'the weather is sunny' })
+    const short = await until(async () => {
+      const status = await index.status()
+      return status.meaning.error?.includes('no vector') ? status : null
+    }, 'the entry without a vector to show', 5_000)
+    expect([short.meaning.error, short.meaning.backfill.pending, short.meaning.backfill.embedded]).toEqual(['no vector for 1 entry: tried again in 30 s', 1, 1])
+    expect(entryVectors(name, 'm:' + alone.id)).toHaveLength(0)
+    await runInDurableObject(env.SEARCH.getByName(name), (instance) => (instance as unknown as { alarm(): Promise<void> }).alarm())
+    const after = await index.status()
+    expect([after.meaning.error, after.meaning.backfill.pending, after.meaning.backfill.embedded]).toEqual([null, 0, 2])
+    // In a batch: the others go on, and the one without a vector is embedded again on the next turn.
+    // (The alarm held off, so both are queued for one turn.)
+    await runInDurableObject(env.SEARCH.getByName(name), (_instance, state) => state.storage.setAlarm(Date.now() + 60_000))
+    const batch = [await post(name, owner, { channel: 'eng', text: 'the forecast says rain' }), await post(name, owner, { channel: 'eng', text: 'a zebra crossing near the office' })]
+    await until(async () => ((await index.status()).meaning.backfill.pending === 2 ? true : null), 'both to be queued', 5_000)
+    fake.shortNext = true
+    const embeds = fake.calls.filter((call) => call.op === 'embed').length
+    await runInDurableObject(env.SEARCH.getByName(name), (instance) => (instance as unknown as { alarm(): Promise<void> }).alarm())
+    const turns = fake.calls.filter((call) => call.op === 'embed').slice(embeds).map((call) => call.texts)
+    expect(turns).toEqual([['the forecast says rain', 'a zebra crossing near the office'], ['a zebra crossing near the office']])
+    for (const message of [alone, ...batch]) {
+      const vectors = entryVectors(name, 'm:' + message.id)
+      expect({ id: message.id, vectors: vectors.length, values: vectors.every(([, one]) => Array.isArray(one.values) && one.values.length > 0) }).toEqual({ id: message.id, vectors: 1, values: true })
+    }
+    expect((await index.status()).meaning.backfill.embedded).toBe(4)
+  })
+
+  it('parks an entry the model never gives a vector for after 5 tries, says why, spends no more, and an edit tries it fresh', async () => {
+    const name = freshBoard('searchm-parked')
+    const owner = await bearer(name, 'jared')
+    await post(name, owner, { channel: 'eng', text: 'warm up the index' })
+    await settled(name, owner)
+    type Status = { meaning: { error: string | null; parked: { count: number; entries: { key: string; reason: string; attempts: number }[] }; backfill: { pending: number; embedded: number } } }
+    const index = env.SEARCH.getByName(name) as unknown as { status(): Promise<Status> }
+    const alarm = () => runInDurableObject(env.SEARCH.getByName(name), (instance) => (instance as unknown as { alarm(): Promise<void> }).alarm())
+    fake.rejects = 'UNEMBEDDABLE'
+    try {
+      const bad = await post(name, owner, { channel: 'eng', text: 'an UNEMBEDDABLE note about the weather' })
+      const calls = () => fake.calls.filter((call) => call.op === 'embed' && call.texts?.some((text) => text.includes('UNEMBEDDABLE'))).length
+      await until(async () => (calls() >= 1 ? true : null), 'the first try', 5_000)
+      // Tried again (30 s apart live; here, run at once) until the fifth: then parked, out of the queue.
+      for (let i = 0; i < 6 && calls() < 5; i++) await alarm()
+      const status = await index.status()
+      expect(calls()).toBe(5)
+      expect(status.meaning.parked.count).toBe(1)
+      expect(status.meaning.parked.entries[0]).toMatchObject({ key: 'm:' + bad.id, attempts: 5, reason: 'the model gave no vector for its text, 5 tries' })
+      expect([status.meaning.backfill.pending, status.meaning.error]).toEqual([0, null])
+      // Parked: no more tries, nor a 30 s wait, whatever else happens.
+      await alarm()
+      await post(name, owner, { channel: 'eng', text: 'the forecast says rain' })
+      await settled(name, owner)
+      expect(calls()).toBe(5)
+      // An edit is a new text: tried fresh, and this time it's embedded.
+      expect((await api(name, 'POST', '/messages/' + bad.id + '/edit', { text: 'a note about the weather, sunny' }, owner)).status).toBe(200)
+      await settled(name, owner)
+      const after = await index.status()
+      expect([after.meaning.parked.count, entryVectors(name, 'm:' + bad.id).length]).toEqual([0, 1])
+    } finally {
+      fake.rejects = ''
+    }
+  })
+
+  it("prices a call by the model's own count, or its listed price, and never takes an unknown price as $0", () => {
+    expect(usageOf('@cf/google/embeddinggemma-2', ['x'], { prompt_tokens: 1_000_000, neurons: 154 })).toEqual({ tokens: 1_000_000, usd: 154 / 1000 * 0.011, estimated: false })
+    expect(usageOf('@cf/google/embeddinggemma-2', ['x'], { prompt_tokens: 1_000_000 }).usd).toBeCloseTo(0.0017)
+    expect(usageOf('@cf/someone/unknown-model', ['abcdefgh'])).toEqual({ tokens: 2, usd: null, estimated: true })
+    expect(usageOf('@cf/someone/unknown-model', ['x'], { prompt_tokens: 10 }).usd).toBeNull()
   })
 
   it('embeds what was indexed before meaning came on (its backfill), and retries when the model fails', async () => {
