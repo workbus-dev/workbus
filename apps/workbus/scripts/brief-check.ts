@@ -1,0 +1,49 @@
+// The daily brief's requests (src/seats/request-runs.ts, telemetry/run.ts), in node with node:sqlite
+// as a Seat's SQLite: a request's runs are every run it caused, whatever thread it ran in. A run
+// stamped with it (its session's org.request), a run recorded before that whose wake-up carried it,
+// and a run in one of its threads count; another request's runs, and a hint that isn't one, don't.
+//   node scripts/brief-check.ts
+import { DatabaseSync } from 'node:sqlite'
+import { WAKES_DDL } from '../src/seats/queue.ts'
+import { requestRunsSql } from '../src/seats/request-runs.ts'
+import { Totals, runOf, type Run, type Sql } from '../src/telemetry/index.ts'
+
+let failures = 0
+const check = (ok: boolean, what: string, detail: unknown = '') => {
+  if (!ok) failures++
+  console.log((ok ? 'ok   ' : 'FAIL ') + what + (detail === '' ? '' : '  ' + JSON.stringify(detail).slice(0, 400)))
+}
+const db = new DatabaseSync(':memory:')
+const sql: Sql = { exec: (query, ...bindings) => {
+  const statement = db.prepare(query)
+  const rows = /^\s*(SELECT|WITH)/i.test(query) ? statement.all(...bindings) : (statement.run(...bindings), [])
+  return { toArray: () => rows as Record<string, unknown>[] }
+} }
+const totals = new Totals(sql)
+db.exec(WAKES_DDL)
+
+const usage = (cost: number) => ({ model: 'm', steps: 1, tokens: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, cost, tools: [], logs: [], started: '2026-12-02T05:00:00.000Z', ended: '2026-12-02T05:00:05.000Z' })
+const add = (op: string, thread: string, cost: number, request: string | null | undefined, wake?: string | null) => {
+  const run = runOf({ operationId: op, status: 'done', usage: usage(cost), ...(request !== undefined ? { request } : {}) }, { seat: 'builder', team: 'core', thread, task: null, charter: '1', ...(request !== undefined ? { request } : {}) })!
+  // A run recorded before requests were kept: no request field at all.
+  if (request === undefined) delete (run as Partial<Run>).request
+  totals.add(run as Run)
+  if (wake !== undefined) db.prepare('insert into wakes (id, thread, input, state, at, request) values (?, ?, ?, ?, ?, ?)').run(op, thread, '{}', 'done', 0, wake)
+}
+// Request #2160's work, as on workbus.dev, and others.
+add('seat.builder:2167', '2166', 0.0045, '2160') // stamped by its session, in the spec's thread
+add('seat.builder:2187', 'dm-builder', 0.0026, undefined, JSON.stringify({ id: '2160', via: 'label', reply: false })) // recorded before, its wake-up carried 2160, in its DM
+add('seat.builder:2162', '2162', 0.0021, undefined) // the request's own task thread, before stamping
+add('seat.builder:3000', '3000', 0.5, '3001') // another request's
+add('seat.builder:3002', 'dm-builder', 0.7, undefined, JSON.stringify({ id: '3003', via: 'person', reply: false })) // another request's, by its wake-up
+add('seat.builder:3004', 'dm-builder', 0.9, undefined, 'not json') // a hint that isn't one
+add('seat.builder:3005', 'dm-builder', 0.9, null, JSON.stringify({ id: '2160', via: 'label', reply: false })) // stamped with none: its session said none, whatever its wake carried
+
+const read = (id: string, threads: string[]) => (sql.exec(requestRunsSql(threads.length), id, id, ...threads).toArray() as { record: string }[]).map((row) => JSON.parse(row.record) as Run)
+const runs = read('2160', ['2160', '2162'])
+check(runs.map((run) => run.operation).join() === 'seat.builder:2167,seat.builder:2187,seat.builder:2162', "request #2160's runs: stamped with it, started by a wake-up that carried it, and in its threads", runs.map((run) => run.operation))
+check(Math.abs(runs.reduce((sum, run) => sum + run.cost, 0) - 0.0092) < 1e-12, 'its cost, all told: $0.0092', runs.reduce((sum, run) => sum + run.cost, 0))
+check(read('3001', []).length === 1 && read('3003', []).length === 1 && read('9999', []).length === 0, "another request's runs are its own; a request with none has none")
+check(runOf({ operationId: 'x', status: 'done', usage: usage(0), request: '42' }, { seat: 's', team: null, thread: 't', task: null, charter: null, request: '42' })!.request === '42', 'a run record keeps its request')
+console.log(failures ? failures + ' failed' : 'all ok')
+if (failures) process.exitCode = 1

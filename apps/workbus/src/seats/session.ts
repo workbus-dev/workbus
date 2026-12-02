@@ -434,6 +434,8 @@ export class Session extends Agent<Env> {
       ...(result.text ? { text: result.text } : {}),
       usage,
       ...(target !== operationId ? { resumes: target } : {}),
+      // The request it worked for: what its board writes carried (the operation it resumed, for an answer).
+      request: this.sql<{ request: string | null }>`SELECT request FROM wb_ops WHERE id = ${target}`[0]?.request ?? null,
     }
   }
 

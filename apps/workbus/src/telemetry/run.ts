@@ -29,6 +29,9 @@ export const Run = z.object({
   costSource: z.enum(['pi', 'gateway']),
   logIds: z.array(z.string()),
   error: z.string().nullable(),
+  // The principal's request the operation worked for (org.request), as its session stamped it: what a
+  // request cost counts (the brief). Kept in the Seat's record only: runs_v1 has no column for it.
+  request: z.string().min(1).nullable().optional(),
 })
 export type Run = z.infer<typeof Run>
 export type Outcome = Run['outcome']
@@ -107,10 +110,10 @@ export type HarnessUsage = {
 }
 
 /** How the harness says an operation ended. */
-export type HarnessOutcome = { operationId: string; status: 'done' | 'unanswered'; reason?: string; usage: HarnessUsage; resumes?: string }
+export type HarnessOutcome = { operationId: string; status: 'done' | 'unanswered'; reason?: string; usage: HarnessUsage; resumes?: string; request?: string | null }
 
 /** What only the Seat knows about a run. */
-export type SeatFields = Pick<Run, 'seat' | 'team' | 'thread' | 'task' | 'charter'> & { overBudget?: boolean }
+export type SeatFields = Pick<Run, 'seat' | 'team' | 'thread' | 'task' | 'charter'> & { overBudget?: boolean; request?: string | null }
 
 /**
  * The run record for a finished operation. Its id is the operation's, so recording an operation
@@ -123,7 +126,7 @@ export function runOf(outcome: HarnessOutcome, seat: SeatFields, now = new Date(
   const failed = outcome.status === 'done' ? null : (outcome.reason ?? 'unanswered')
   return Run.parse({
     id: seat.seat + ':' + outcome.operationId,
-    seat: seat.seat, team: seat.team, thread: seat.thread, task: seat.task, charter: seat.charter,
+    seat: seat.seat, team: seat.team, thread: seat.thread, task: seat.task, charter: seat.charter, request: seat.request ?? null,
     operation: outcome.operationId,
     harness: 'pi',
     model: usage.model ?? 'none',
