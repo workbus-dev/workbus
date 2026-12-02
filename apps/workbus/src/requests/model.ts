@@ -3,8 +3,9 @@
 // tasks, proposals, hires, holds, replies): the board's events carrying it, in time order, each in
 // plain words with its state now and a link; and the runs the seats made in its threads, with cost.
 import type { Message } from '@/data'
-import { describe, withdrawn } from '@/task/proposal'
-import { holdLabel, proposalOf } from '@/task/model'
+// Relative imports, so scripts/timeline-check.ts loads this in node.
+import { describe, withdrawn } from '../task/proposal.ts'
+import { holdLabel, proposalOf } from '../task/model.ts'
 
 export const REQUEST_LABEL = 'org.request'
 /** The request a message belongs to, or is: its org.request label. */
@@ -13,7 +14,8 @@ export const requestOf = (message: Pick<Message, 'labels'> | null | undefined) =
 export type BoardEvent = { cursor: string; type: string; createdAt: string; payload: Record<string, any>; message?: Message & { doc?: { path: string; title?: string } }; actor?: { id: string; handle: string; name: string; kind: string } }
 
 export type EntryKind = 'asked' | 'post' | 'reply' | 'task' | 'proposal' | 'doc' | 'claimed' | 'completed' | 'failed' | 'held' | 'answered' | 'canceled' | 'lapsed' | 'assigned' | 'applied'
-export type Entry = { cursor: string; at: string; kind: EntryKind; actor: string | null; text: string; thread: string; channel: string }
+/** id: the message a post or reply entry is (one message shows once, however often it was stamped). */
+export type Entry = { cursor: string; at: string; kind: EntryKind; actor: string | null; text: string; thread: string; channel: string; id?: string }
 
 const firstLine = (text: string) => (text.split('\n').find((line) => line.trim()) ?? '').replace(/^#+\s*/, '').trim()
 const short = (text: string, n = 120) => (text.length > n ? text.slice(0, n - 1) + '…' : text)
@@ -32,16 +34,22 @@ export function entryOf(event: BoardEvent, name: (actor: string) => string): Ent
     case 'message.posted': {
       if (!message) return null
       // A task's or a doc's root says itself through task.created and doc.created (the timeline drops this then).
-      if (message.re === null) return { ...at, kind: 'post', text: whoName + ' posted in ' + channel + ': ' + short(firstLine(message.text)) }
-      return { ...at, kind: 'reply', text: whoName + ' replied in ' + channel + ': ' + short(firstLine(message.text)) }
+      if (message.re === null) return { ...at, id: message.id, kind: 'post', text: whoName + ' posted in ' + channel + ': ' + short(firstLine(message.text)) }
+      return { ...at, id: message.id, kind: 'reply', text: whoName + ' replied in ' + channel + ': ' + short(firstLine(message.text)) }
     }
     case 'labels.changed': {
       // Stamped after it was made (a proposal's task is made, then labeled): say it was made, here.
       // Said as its maker's, as the text says: the label is often the app's (worker:workbus-app), stamping a seat's proposal after.
-      if (!message || event.payload?.set?.[REQUEST_LABEL] === undefined || message.re !== null) return null
+      if (!message || event.payload?.set?.[REQUEST_LABEL] === undefined) return null
+      const maker = name(message.by.actor)
+      // A reply stamped after it was made: an app's, written during a seat's call and stamped by its AppHost (apps/request.ts).
+      if (message.re !== null) return message.task ? null : { ...at, id: message.id, actor: message.by.actor, kind: 'reply', text: maker + ' replied in ' + channel + ': ' + short(firstLine(message.text)) }
       if (message.task && proposalOf(message)) return { ...at, actor: message.by.actor, kind: 'proposal', text: name(message.by.actor) + ' proposed: ' + (describe(message)?.title ?? firstLine(message.text)) }
       if (message.task) return { ...at, actor: message.by.actor, kind: 'task', text: name(message.by.actor) + ' made a task in ' + channel + (message.task.for ? ' for ' + name(message.task.for) : '') + ': ' + short(firstLine(message.text)) }
-      return null
+      // A doc's root says itself through doc.created.
+      if (message.doc) return null
+      // A plain post stamped after it was made: an app's during a seat's call, or a seat's post in org/ its Seat stamps.
+      return { ...at, id: message.id, actor: message.by.actor, kind: 'post', text: maker + ' posted in ' + channel + ': ' + short(firstLine(message.text)) }
     }
     case 'task.created': {
       if (message && proposalOf(message)) {
@@ -78,6 +86,40 @@ export function entryOf(event: BoardEvent, name: (actor: string) => string): Ent
     default:
       return null
   }
+}
+
+/**
+ * The request's timeline: what was asked, then each event as a line, in time order. A root that
+ * became a task, a proposal, or a doc says only that; a task or proposal made once shows once; and a
+ * post or reply shows once, however it got its label (posted with it, stamped after, or both).
+ */
+export function timelineOf(root: Message | null, events: BoardEvent[], at: (actor: string) => string, say: (text: string) => string = (text) => text): Entry[] {
+  const out: Entry[] = []
+  if (root) out.push({ cursor: root.id, at: root.createdAt, kind: 'asked', actor: root.by.actor, text: at(root.by.actor) + ' asked in ' + root.channel + ': ' + say(root.text), thread: root.re ?? root.id, channel: root.channel, id: root.id })
+  for (const event of events) {
+    const entry = entryOf(event, at)
+    if (entry) out.push({ ...entry, text: say(entry.text) || entry.text })
+  }
+  out.sort((a, b) => Number(a.cursor) - Number(b.cursor))
+  // A root that became a task, a proposal, or a doc says so itself: its plain post drops.
+  const became = new Set(out.filter((entry) => entry.kind === 'task' || entry.kind === 'proposal' || entry.kind === 'doc').map((entry) => entry.thread))
+  // A task or proposal is made once: a later stamp (labels.changed) of one already shown says nothing new.
+  const made = new Set<string>()
+  // A message shows once: the ask, its post or reply, and any later stamp of it.
+  const shown = new Set<string>()
+  return out.filter((entry) => {
+    if (entry.kind === 'post' && became.has(entry.thread)) return false
+    if (entry.kind === 'asked' || entry.kind === 'post' || entry.kind === 'reply') {
+      if (entry.id === undefined) return true
+      if (shown.has(entry.id)) return false
+      shown.add(entry.id)
+      return true
+    }
+    if (entry.kind !== 'task' && entry.kind !== 'proposal') return true
+    if (made.has(entry.thread)) return false
+    made.add(entry.thread)
+    return true
+  })
 }
 
 /** What a request came to, now: its threads' tasks by state, its docs, its proposals, its open holds. */

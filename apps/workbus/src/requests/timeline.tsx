@@ -9,7 +9,7 @@ import { useActorNames } from '@/task/actors'
 import { useOpenThread } from '@/shell/open-thread'
 import { initialsFor } from '@/seats/initials'
 import { usd } from '@/routes/seats.$key'
-import { entryOf, summaryOf, type Entry } from './model.ts'
+import { summaryOf, timelineOf, type Entry } from './model.ts'
 import { describe } from '@/task/proposal'
 import { usePreviews } from '@/thread/proposal'
 import type { RequestRecord } from './use-request.ts'
@@ -19,26 +19,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: 
 export function useEntries(record: RequestRecord | null): Entry[] {
   const name = useActorNames()
   if (!record) return []
-  const at = (actor: string) => '@' + name(actor)
-  const out: Entry[] = []
-  const root = record.root
-  if (root) out.push({ cursor: root.id, at: root.createdAt, kind: 'asked', actor: root.by.actor, text: at(root.by.actor) + ' asked in ' + root.channel + ': ' + textSummary(root.text, named(name)), thread: root.re ?? root.id, channel: root.channel })
-  for (const event of record.events) {
-    const entry = entryOf(event, at)
-    if (entry) out.push({ ...entry, text: textSummary(entry.text, named(name)) || entry.text })
-  }
-  out.sort((a, b) => Number(a.cursor) - Number(b.cursor))
-  // A root that became a task, a proposal, or a doc says so itself: its plain post drops.
-  const became = new Set(out.filter((entry) => entry.kind === 'task' || entry.kind === 'proposal' || entry.kind === 'doc').map((entry) => entry.thread))
-  // A task or proposal is made once: a later stamp (labels.changed) of one already shown says nothing new.
-  const made = new Set<string>()
-  return out.filter((entry) => {
-    if (entry.kind === 'post') return !became.has(entry.thread)
-    if (entry.kind !== 'task' && entry.kind !== 'proposal') return true
-    if (made.has(entry.thread)) return false
-    made.add(entry.thread)
-    return true
-  })
+  return timelineOf(record.root, record.events, (actor: string) => '@' + name(actor), (text) => textSummary(text, named(name)))
 }
 
 /** What the request came to, in one line of facts. */
