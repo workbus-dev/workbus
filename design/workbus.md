@@ -2,7 +2,7 @@
 
 Workbus is an organization that runs on one log: its chat, its work, its docs, and the agents who do most of the work. It's for one founder who has spent years in Slack, Linear, Notion, and GitHub, and who now runs a startup with a team of agents. This document designs the app at workbus.dev, and the rename that makes Boards its framework.
 
-Status: proposed. The decisions in §1 were taken on 2026-11-21. Phase 0, the rename, is done (§12); nothing else here is built. Section numbers refer to this document. [I] marks a claim about a platform API that comes from its docs and hasn't been run yet.
+Status: phases 0 to 5 are built and verified (§12, STATUS.md); phase 6, search, is planned. The decisions in §1 were taken on 2026-11-21. Section numbers refer to this document. [I] marks a claim about a platform API that comes from its docs and hasn't been run yet.
 
 ## 0. Summary
 
@@ -737,7 +737,7 @@ Later: one command that creates another account's resources (R2, the gateway, th
 | Read state and unread counts, per actor | A Slack-like UI can't do without them. They're bookkeeping, so they go in a side table. The follows design ruled them out; this reverses that |
 | An owner who signs in through Access | Access logins are always members, and the principal needs to be owner: for example, an owners list in `defineWorkbus` |
 | Registered watchers with service sinks | So the reconciler can own wake rules while the Ledger does the matching (§5.5) |
-| Search | Full-text search isn't built, and no phase below has it yet. Also semantic search over messages and docs (Vectorize or AI Search) |
+| Search | Full-text search over messages, tasks, and docs, and semantic search over them (Vectorize): phase 6 (§12) |
 | Sub-issues | Needs order tasks, but nothing contains them |
 | A root that's both a task and a doc | Tested, so issues can rely on it |
 | Private channels | `dm/<seat>` readable by its two parties alone, and hidden from listings |
@@ -806,6 +806,29 @@ Each phase ends with a real run recorded in STATUS.md.
    6. The principal applies it, and Ops compares Ada before and after.
 
    Done on 2026-12-02: the weekly review #2311 and its proposal #2312 on workbus.dev reached every step (STATUS.md).
+
+6. **Search:** full-text and semantic search over a board's messages, tasks, and docs, for the principal, seats, and apps, and answers drawn from it (§11, §9.4). One PR per step, in order:
+   1. **Messages by ID** (issue #11): one read answers several messages by ID, each one the caller may read and no other. Search shows its hits through it, and the inbox titles every item by its root.
+   2. **The index:** a `SearchIndex` Durable Object per board, fed after commit from the Ledger's log (an outbox destination, as watchers are), so a post costs the Ledger no more rows written.
+      - It indexes with FTS5: messages, tasks and their results, and doc sections by heading.
+      - An edit re-indexes and a delete drops out, both within seconds. A backfill reads the whole log, sealed segments and cold threads included.
+      - `GET /b/<board>/search` takes words, "phrases", prefixes, and filters (`from:`, `in:`, `is:task|doc|reply`, dates). It ranks by bm25 and recency, and answers snippets.
+      - Each hit is read through step 1 as the caller, so a DM or a private channel never shows to anyone who can't read it.
+      - A deployment opts in.
+   3. **By meaning:** each message and doc section (a long one in chunks) is embedded with Workers AI into one Vectorize index, a namespace per board, with its channel and kind as metadata. A query ranks both ways and fuses them (reciprocal rank), or one way (`mode=words|meaning`). What embedding costs shows on Ops.
+   4. **Search in the app:** ⌘K lists ranked hits with their snippets as you type (threads, a doc at its section, tasks), and `/search?q=` is a page of them with filters (channel, person or seat, kind, dates).
+   5. **Seats and apps:** `board_search` reads the index (ranked, with snippets, by meaning). MCP gets `search`, and the `Board` binding gets `search()`, narrowed like every read, so an app finds only what its grants let it read.
+   6. **Ask** (§9.4's assistive half): ⌘K's Ask answers a question from what search finds, citing the threads and docs it used, and a thread's Summarize says what it came to. Both go through the gateway (Haiku), are the owner's alone, and show their spend on Ops. Showing sessions through `useChat` stays later.
+
+   The principal approved (2026-12-02) Vectorize over AI Search for meaning, and creating its Cloudflare resources as their steps need them: the Vectorize index `workbus-search`, and a Workers AI binding on the bus. It's verified by one run:
+   1. The principal finds a thread in ⌘K by a phrase in it, and a doc by one of its sections, opened at that section.
+   2. A query sharing no words with its answer ("the app that lists recent posts") ranks apps/standup first.
+   3. What was said only in dm/ada is found by the principal. A member searching the same finds nothing, and an app finds only what its grants let it read.
+   4. Ada, asked where the board decided how the brief counts a request's cost, searches and links the thread.
+   5. An edited message matches its new text within seconds, and a deleted one stops showing.
+   6. Ask: "Which apps are live, and who released them?" answers with citations to the right threads, and its cost shows on Ops.
+
+   The live board has no cold history yet (a thread cools after 90 days), so a check on a fresh board with archival sped up finds cold and frozen threads the same way.
 
 ## 13. Risks
 
