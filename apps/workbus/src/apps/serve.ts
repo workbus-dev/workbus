@@ -32,3 +32,24 @@ export function crossSite(request: Request): boolean {
   return origin !== null && origin !== new URL(request.url).origin
 }
 export const CROSS_SITE = { error: 'a write from another site is refused' }
+
+/**
+ * The request headers an app is given: only what serving a request needs. Everything else stays
+ * behind, so nothing about the person reaches the app: not their credentials (cookie,
+ * authorization, Access's assertion and token), and not what Cloudflare and Access add on the way
+ * in (cf-access-authenticated-user-email, cf-connecting-ip, x-real-ip, x-forwarded-for, cf-ipcountry,
+ * cf-ray, and the rest). An allowlist, so a header added upstream later stays behind too.
+ */
+export const FORWARDED_TO_APP = ['accept', 'accept-language', 'cache-control', 'content-type', 'if-match', 'if-modified-since', 'if-none-match', 'if-range', 'if-unmodified-since', 'range']
+
+/** The headers an app's request carries: the allowlist, then the app's own routing (x-workbus-app, x-workbus-base). */
+export function toApp(from: Headers, name: string): Headers {
+  const headers = new Headers()
+  for (const header of FORWARDED_TO_APP) {
+    const value = from.get(header)
+    if (value !== null) headers.set(header, value)
+  }
+  headers.set('x-workbus-app', name)
+  headers.set('x-workbus-base', '/apps/' + name + '/api')
+  return headers
+}

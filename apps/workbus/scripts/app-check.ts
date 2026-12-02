@@ -3,7 +3,7 @@
 // app then gets, and where its requests may go.
 //   node scripts/app-check.ts
 import { APP_MODELS, canonical, checkApp, codeProblem, effective, grantsProblem, manifestProblem, wantsOf, appActor, type Grants, type Manifest } from '../src/apps/manifest.ts'
-import { confine, crossSite } from '../src/apps/serve.ts'
+import { confine, crossSite, toApp } from '../src/apps/serve.ts'
 import { decide, type EgressProps } from '../src/egress/policy.ts'
 import { APP_CAN } from '../src/org/grant.ts'
 import { plan, type Permission } from '../src/org/rules.ts'
@@ -106,6 +106,23 @@ check(!crossSite(at('POST', { 'sec-fetch-site': 'same-origin' })) && !crossSite(
 for (const site of ['cross-site', 'same-site', 'none']) check(crossSite(at('POST', { 'sec-fetch-site': site, origin: 'https://workbus.dev' })), 'a write with Sec-Fetch-Site ' + site + ' is refused, Origin or not')
 check(crossSite(at('PUT', { origin: 'https://evil.example' })) && crossSite(at('DELETE', { origin: 'null' })), 'without Sec-Fetch-Site, an Origin of another site (or null) is refused')
 check(!crossSite(at('GET', { 'sec-fetch-site': 'cross-site' })) && !crossSite(at('HEAD', { origin: 'https://evil.example' })), 'reads are not writes')
+
+// -- what an app's request carries (serve.ts toApp): nothing about the person ------------------------
+// What a request to workbus.dev carries once Access and Cloudflare have seen it (the live run of
+// 2026-12-02 found the email, the IP, and the country reaching the app through a denylist).
+const incoming = new Headers({
+  accept: 'application/json', 'accept-language': 'en', 'content-type': 'application/json', 'if-none-match': '"v1"', range: 'bytes=0-9',
+  cookie: 'CF_Authorization=x', authorization: 'Bearer x', 'cf-access-jwt-assertion': 'x', 'cf-access-token': 'x', 'cf-access-client-id': 'x', 'cf-access-client-secret': 'x',
+  'cf-access-authenticated-user-email': 'someone@example.com', 'cf-connecting-ip': '203.0.113.7', 'x-real-ip': '203.0.113.7', 'x-forwarded-for': '203.0.113.7', 'cf-ipcountry': 'US', 'cf-ray': 'x', 'cf-visitor': '{}',
+  'user-agent': 'x', 'x-dev-token': 'x', 'x-workbus-app': 'other', 'x-workbus-base': '/elsewhere', 'x-something-new': 'x',
+})
+const given = toApp(incoming, 'tally')
+const kept = [...given.keys()].sort()
+check(JSON.stringify(kept) === JSON.stringify(['accept', 'accept-language', 'content-type', 'if-none-match', 'range', 'x-workbus-app', 'x-workbus-base']), 'an app is given only what serving needs: accept, content-type, the conditionals, range, and its routing', kept)
+check(!given.has('cf-access-authenticated-user-email') && !given.has('cf-connecting-ip') && !given.has('x-real-ip') && !given.has('x-forwarded-for') && !given.has('cf-ipcountry'), "never the person's email, IP, or country", kept)
+check(!given.has('cookie') && !given.has('authorization') && !given.has('cf-access-jwt-assertion') && !given.has('cf-access-token') && !given.has('x-dev-token'), 'never their credentials')
+check(!given.has('x-something-new'), 'a header added upstream later stays behind too')
+check(given.get('x-workbus-app') === 'tally' && given.get('x-workbus-base') === '/apps/tally/api', 'its routing is its own, whatever the request said')
 
 console.log(failures ? failures + ' failed' : 'all passed')
 process.exit(failures ? 1 : 0)

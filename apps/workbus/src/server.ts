@@ -17,7 +17,7 @@ import { appHostOf, seatOf } from './seats/wake.ts'
 import { reconcileApps } from './apps/reconcile.ts'
 import type { AppStatus } from './apps/host.ts'
 import type { AppCode, Grants } from './apps/manifest.ts'
-import { confine, crossSite, CROSS_SITE } from './apps/serve.ts'
+import { confine, crossSite, toApp, CROSS_SITE } from './apps/serve.ts'
 import { OPERATOR } from './seats/watch.ts'
 
 export { Seat } from './seats/seat.ts'
@@ -76,21 +76,17 @@ export default {
 } satisfies ExportedHandler<Env>
 
 
-/** Headers that never reach an app: the person's credentials, and the app's own routing. */
-const WITHHELD = ['cookie', 'authorization', 'cf-access-jwt-assertion', 'cf-access-token', 'cf-access-client-id', 'cf-access-client-secret', 'x-dev-token', 'x-workbus-app']
 
 /**
  * /apps/<name>/api/<path>: the app's own HTTP, for the board's owner. The app sees /<path> on its
- * own origin, without the person's credentials; its AppHost loads head and forwards to the Facet.
+ * own origin, with only the headers serving it needs (serve.ts toApp): nothing about the person,
+ * their credentials or what Access and Cloudflare add. Its AppHost loads head and forwards to the Facet.
  */
 async function serveApp(env: Env, request: Request, name: string, rest: string): Promise<Response> {
   if (crossSite(request)) return confine(Response.json(CROSS_SITE, { status: 403 }))
   if ((await roleOf(env, request)) !== 'owner') return confine(Response.json({ error: "only the board's owner uses an app, until apps are shared" }, { status: 403 }))
   const url = new URL(request.url)
-  const headers = new Headers(request.headers)
-  for (const header of WITHHELD) headers.delete(header)
-  headers.set('x-workbus-app', name)
-  headers.set('x-workbus-base', '/apps/' + name + '/api')
+  const headers = toApp(request.headers, name)
   const body = request.method === 'GET' || request.method === 'HEAD' ? null : await request.arrayBuffer()
   const forwarded = new Request(new URL(rest + url.search, 'https://' + name + '.app.workbus.internal'), { method: request.method, headers, body, redirect: 'manual' })
   return confine(await env.APP_HOST.getByName(name).fetch(forwarded))
