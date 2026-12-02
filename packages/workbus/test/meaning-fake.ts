@@ -44,6 +44,8 @@ export const fake = {
   failNext: false,
   /** The next embed answers one vector short, as a model that drops an input would. */
   shortNext: false,
+  /** Texts the model never gives a vector for (with this in them), as one that always rejects a text would. */
+  rejects: '',
   /** The model the embedder says it is: a test changes it to see everything embedded again. */
   model: 'fake-embedder',
 }
@@ -76,7 +78,8 @@ export const fakeMeaning: Meaning = {
       // Usage as EmbeddingGemma 2 reports it: its token count, and neurons at its 154 a million tokens.
       const prompts = texts.map((text) => (as === 'query' ? 'task: search result | query: ' : 'title: none | text: ') + text)
       const tokens = prompts.reduce((sum, prompt) => sum + prompt.split(/\s+/).length, 0)
-      const vectors = texts.map(fakeVector)
+      // A rejected text gets an empty vector: no vector, to the index.
+      const vectors: number[][] = texts.map((text) => (fake.rejects && text.includes(fake.rejects) ? [] : fakeVector(text)))
       if (fake.shortNext) {
         fake.shortNext = false
         vectors.pop()

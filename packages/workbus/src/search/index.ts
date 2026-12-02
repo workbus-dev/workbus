@@ -62,6 +62,8 @@ export type IndexStatus = {
     /** unpriced: some of it was a model whose price isn't known, so its dollars are left out, not taken as $0. */
     cost: { index: Spent; query: Spent; estimated: boolean; unpriced: boolean }
     error: string | null
+    /** Entries the model gave no vector for MAX_EMBED_ATTEMPTS times at the same text: out of the queue until it changes, with why. */
+    parked: { count: number; entries: { key: string; reason: string; attempts: number; at: string }[] }
   }
 }
 export type Spent = { tokens: number; usd: number; calls: number }
@@ -81,6 +83,8 @@ const FUSED_WORDS = 200
 const TOP_K = 100
 /** Fewer hits than this with every word, and both mode adds those with any of them, below. */
 const FEW_WORDS = 10
+/** Tries an entry gets at one text before it's parked (each a paid call). */
+const MAX_EMBED_ATTEMPTS = 5
 /** The fewest words a text needs to be a hit by meaning alone. */
 const MEANING_MIN_WORDS = 3
 const wordsIn = (text: string) => text.split(/[^\p{L}\p{N}]+/u).filter(Boolean).length
@@ -156,6 +160,9 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
     this.sql.exec('create table if not exists chunks (vid text primary key, key text not null, chunk integer not null, text text not null)')
     this.sql.exec('create index if not exists chunks_key on chunks (key)')
     this.sql.exec('create table if not exists embedded (key text primary key, hash text not null)')
+    // An entry the model gave no vector for: its tries at this text (its hash), and once it's had
+    // MAX_EMBED_ATTEMPTS, parked with why, so it neither blocks nor spends until its text changes.
+    this.sql.exec('create table if not exists embed_attempts (key text primary key, hash text not null, attempts integer not null, reason text not null, parked integer not null default 0, at integer not null)')
     // An index built before versions kept the kind: replayed once, so a task taken as a message is a task.
     if (this.meta('started') !== null && this.meta('schema') !== '2') {
       this.sql.exec('insert into jobs (after, until, channel) values (0, ?, null)', Number(this.meta('cursor') ?? 0))
@@ -290,7 +297,10 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
   /** The alarm, when a replay or embedding is waiting and none is set. */
   private async armFor(meaning: boolean, at = Date.now() + 250) {
     const waiting = this.sql.exec('select 1 from jobs limit 1').toArray().length > 0 || (meaning && this.sql.exec('select 1 from embed_queue limit 1').toArray().length > 0)
-    if (waiting && (await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(at)
+    if (!waiting) return
+    // Sooner than one already set (a failure's 30 s wait): new work doesn't wait behind it.
+    const current = await this.ctx.storage.getAlarm()
+    if (current === null || current > at) await this.ctx.storage.setAlarm(at)
   }
 
   /** The backfill and channel replays (pages of the log through the Ledger, until each reaches its end), then what's to embed. */
@@ -358,7 +368,12 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
       const metadata = { channel: String(entry.channel), kind: String(entry.kind), thread: String(entry.thread), entry: key as string }
       const hash = JSON.stringify([meaning.embedder.model, texts, metadata])
       const had = this.sql.exec<{ hash: string }>('select hash from embedded where key = ?', key).toArray()[0]
+      const tried = this.sql.exec<{ hash: string; parked: number }>('select hash, parked from embed_attempts where key = ?', key).toArray()[0]
+      // Its text changed since it was tried (an edit): fresh, its tries forgotten.
+      if (tried && tried.hash !== hash) this.sql.exec('delete from embed_attempts where key = ?', key)
       if (had?.hash === hash) done.push({ key: key as string, seq: seq as number })
+      // Parked at this text: left alone, no call made, until it changes.
+      else if (tried?.hash === hash && tried.parked) done.push({ key: key as string, seq: seq as number })
       else planned.push({ key: key as string, seq: seq as number, hash, texts, metadata })
     }
     // Gone: their vectors deleted, in Vectorize and here.
@@ -367,6 +382,7 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
     for (const key of removed) {
       this.sql.exec('delete from chunks where key = ?', key)
       this.sql.exec('delete from embedded where key = ?', key)
+      this.sql.exec('delete from embed_attempts where key = ?', key)
     }
     // To embed: every chunk of every entry, a batch a call.
     const texts = planned.flatMap((one) => one.texts.map((text, chunk) => ({ one, text, chunk })))
@@ -395,6 +411,19 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
     const taking = planned.filter((one) => !failed.has(one.key) && one.texts.every((_, chunk) => ids.has(at(one.key, chunk))))
     for (const one of planned) if (!taking.includes(one)) failed.add(one.key)
     if (failed.size) console.warn('[workbus] search by meaning: no vector for ' + failed.size + ' entries (' + [...failed].slice(0, 5).join(', ') + '): left to try again')
+    // Each failure counted against its text; at the cap, parked (out of the queue) with why.
+    const parked = new Set<string>()
+    for (const one of planned.filter((entry) => failed.has(entry.key))) {
+      const tries = Number(this.sql.exec<{ attempts: number }>('select attempts from embed_attempts where key = ? and hash = ?', one.key, one.hash).toArray()[0]?.attempts ?? 0) + 1
+      const reason = 'the model gave no vector for ' + (one.texts.length === 1 ? 'its text' : 'a chunk of its ' + one.texts.length) + ', ' + tries + (tries === 1 ? ' try' : ' tries')
+      const park = tries >= MAX_EMBED_ATTEMPTS
+      this.sql.exec('insert into embed_attempts (key, hash, attempts, reason, parked, at) values (?, ?, ?, ?, ?, ?) on conflict (key) do update set hash = excluded.hash, attempts = excluded.attempts, reason = excluded.reason, parked = excluded.parked, at = excluded.at', one.key, one.hash, tries, reason, park ? 1 : 0, Date.now())
+      if (park) {
+        parked.add(one.key)
+        done.push({ key: one.key, seq: one.seq })
+        console.warn('[workbus] search by meaning: parked ' + one.key + ' after ' + tries + ' tries: ' + reason)
+      }
+    }
     const upserting = vectors.filter((vector) => !failed.has(vector.metadata.entry!))
     for (let i = 0; i < upserting.length; i += 500) await meaning.vectors.upsert(upserting.slice(i, i + 500))
     // What each entry no longer has (fewer chunks than before): deleted.
@@ -409,13 +438,21 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
         this.sql.exec('delete from chunks where key = ?', one.key)
         for (let chunk = 0; chunk < one.texts.length; chunk++) this.sql.exec('insert into chunks (vid, key, chunk, text) values (?, ?, ?, ?) on conflict (vid) do update set key = excluded.key, chunk = excluded.chunk, text = excluded.text', ids.get(at(one.key, chunk))!, one.key, chunk, one.texts[chunk]!)
         this.sql.exec('insert into embedded (key, hash) values (?, ?) on conflict (key) do update set hash = excluded.hash', one.key, one.hash)
+        this.sql.exec('delete from embed_attempts where key = ?', one.key)
         done.push({ key: one.key, seq: one.seq })
       }
       // Taken unless it was queued again meanwhile (a newer change to embed next turn).
       for (const { key, seq } of done) this.sql.exec('delete from embed_queue where key = ? and seq = ?', key, seq)
     })
-    this.failedLast = failed.size
+    // Parked ones don't wait the 30 s: they're out of the queue.
+    this.failedLast = failed.size - parked.size
     return done.length
+  }
+  /** Entries parked: how many, and the first few with why. */
+  private parkedView(): { count: number; entries: { key: string; reason: string; attempts: number; at: string }[] } {
+    const count = Number(this.sql.exec<{ n: number }>('select count(*) as n from embed_attempts where parked = 1').one().n)
+    const entries = this.sql.exec<{ key: string; reason: string; attempts: number; at: number }>('select key, reason, attempts, at from embed_attempts where parked = 1 order by at desc limit 10').toArray().map((row) => ({ key: row.key as string, reason: row.reason as string, attempts: Number(row.attempts), at: new Date(Number(row.at)).toISOString() }))
+    return { count, entries }
   }
   /** How many entries the last turn couldn't embed (left queued). */
   private failedLast = 0
@@ -452,6 +489,7 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
         backfill: { running: pending > 0, pending, embedded: count('select count(*) as n from embedded'), chunks: count('select count(*) as n from chunks') },
         cost: { index: spent('index'), query: spent('query'), estimated: this.meta('cost.estimated') === '1', unpriced: this.meta('cost.unpriced') === '1' },
         error: this.meta('meaningError') || null,
+        parked: this.parkedView(),
       },
     }
   }

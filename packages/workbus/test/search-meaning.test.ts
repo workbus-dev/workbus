@@ -302,6 +302,41 @@ describe('search by meaning', () => {
     expect((await index.status()).meaning.backfill.embedded).toBe(4)
   })
 
+  it('parks an entry the model never gives a vector for after 5 tries, says why, spends no more, and an edit tries it fresh', async () => {
+    const name = freshBoard('searchm-parked')
+    const owner = await bearer(name, 'jared')
+    await post(name, owner, { channel: 'eng', text: 'warm up the index' })
+    await settled(name, owner)
+    type Status = { meaning: { error: string | null; parked: { count: number; entries: { key: string; reason: string; attempts: number }[] }; backfill: { pending: number; embedded: number } } }
+    const index = env.SEARCH.getByName(name) as unknown as { status(): Promise<Status> }
+    const alarm = () => runInDurableObject(env.SEARCH.getByName(name), (instance) => (instance as unknown as { alarm(): Promise<void> }).alarm())
+    fake.rejects = 'UNEMBEDDABLE'
+    try {
+      const bad = await post(name, owner, { channel: 'eng', text: 'an UNEMBEDDABLE note about the weather' })
+      const calls = () => fake.calls.filter((call) => call.op === 'embed' && call.texts?.some((text) => text.includes('UNEMBEDDABLE'))).length
+      await until(async () => (calls() >= 1 ? true : null), 'the first try', 5_000)
+      // Tried again (30 s apart live; here, run at once) until the fifth: then parked, out of the queue.
+      for (let i = 0; i < 6 && calls() < 5; i++) await alarm()
+      const status = await index.status()
+      expect(calls()).toBe(5)
+      expect(status.meaning.parked.count).toBe(1)
+      expect(status.meaning.parked.entries[0]).toMatchObject({ key: 'm:' + bad.id, attempts: 5, reason: 'the model gave no vector for its text, 5 tries' })
+      expect([status.meaning.backfill.pending, status.meaning.error]).toEqual([0, null])
+      // Parked: no more tries, nor a 30 s wait, whatever else happens.
+      await alarm()
+      await post(name, owner, { channel: 'eng', text: 'the forecast says rain' })
+      await settled(name, owner)
+      expect(calls()).toBe(5)
+      // An edit is a new text: tried fresh, and this time it's embedded.
+      expect((await api(name, 'POST', '/messages/' + bad.id + '/edit', { text: 'a note about the weather, sunny' }, owner)).status).toBe(200)
+      await settled(name, owner)
+      const after = await index.status()
+      expect([after.meaning.parked.count, entryVectors(name, 'm:' + bad.id).length]).toEqual([0, 1])
+    } finally {
+      fake.rejects = ''
+    }
+  })
+
   it("prices a call by the model's own count, or its listed price, and never takes an unknown price as $0", () => {
     expect(usageOf('@cf/google/embeddinggemma-2', ['x'], { prompt_tokens: 1_000_000, neurons: 154 })).toEqual({ tokens: 1_000_000, usd: 154 / 1000 * 0.011, estimated: false })
     expect(usageOf('@cf/google/embeddinggemma-2', ['x'], { prompt_tokens: 1_000_000 }).usd).toBeCloseTo(0.0017)
