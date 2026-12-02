@@ -45,7 +45,8 @@ check('the seed plans four seats, with no problems', () => {
   assert.equal(op.name, 'Operator')
   assert.equal(op.handle, 'op')
   assert.equal(op.team, 'eng')
-  assert.deepEqual(op.tools, ['board'])
+  // telemetry: the weekly loop reads runs and outcomes (§8.5).
+  assert.deepEqual(op.tools, ['board', 'telemetry'])
   // owned, not follow (#20); escalated: ada's holds reach it (ada escalates_to op).
   assert.deepEqual(op.rules, { dm: 'dm', mention: 'mention', assigned: 'assigned', owned: 'owned', answered: { tail: '--by worker:workbus-app+advisor --label org.answer=op' }, escalated: { tail: '--label org.escalated=op --label board.task=blocked' } })
   // Its own DM is in its narrowing (design/private-channels.md).

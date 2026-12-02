@@ -576,6 +576,25 @@ As built: one `Watch` Durable Object for the org, fed by the app's own wake on t
 
 The Ops views (§9.3) and the seats' tools read the same data: `telemetry.sql` (read-only Basin SQL), `runs.get`, and `session.replay`.
 
+**Ops** (`/ops`, in the sidebar) reads the app's own data through `GET /api/ops?days=` (owner):
+
+- each Seat's runs by day, and its failed runs;
+- the Watch's outcomes, and its facts for failures and lapses;
+- each app's AI spend from its `AppHost`.
+
+It draws spend, runs, and outcomes per seat by day with TanStack Charts, and lists cost per completed task, failures and lapses, and apps' AI spend. Basin SQL takes about 2 s a query, so it's for analysis and the seats' tool, not the page.
+
+**The `telemetry` tier** gives a seat two tools:
+
+- `telemetry_sql`: one read-only SELECT over `telemetry.runs_v1` and `telemetry.outcomes_v1`, checked first (`telemetry/sql.ts`). No comments, one statement, only those two tables, at most 200 rows, a 20 s timeout, and an answer cut to 16 KB. It runs with the app's token (`BASIN_SQL_TOKEN`), which a seat never holds.
+- `telemetry_run`: `runs.get`, for the seat's own runs only.
+
+What a seat may see: runs and outcomes name threads, tasks, requests, and channels, some in private DMs, and an error or a subject can quote what was said there. So a query over every seat's rows (scope `all`) may use only numbers and labels: seat, team, model, charter, times, counts, tokens, cost, outcome, kind, result, app. It may not name `id`, `thread`, `task`, `operation`, `request`, `channel`, `actor`, `subject`, `emoji`, `error`, or `log_ids`, or use `*`; `count(*)` and `count(DISTINCT id)` are allowed. A query over the seat's own rows (scope `mine`) reads each table through `WHERE seat = '<its key>'`, which the tool writes, and may name any column.
+
+A seat reads its own runs' transcripts and no one else's. Another seat's transcript holds what that seat read, its DMs and its tools' answers, which this seat's grants don't reach. The weekly loop (§8.5) works from aggregates. Looking into a seat's sessions is the evals' job (§8.4), run by the app for the owner. `session.replay` stays the owner's.
+
+The operator's tools are board and telemetry.
+
 ## 9. The app
 
 ### 9.1 Stack

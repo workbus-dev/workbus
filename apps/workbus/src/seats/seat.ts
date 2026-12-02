@@ -528,6 +528,27 @@ export class Seat extends DurableObject<Env> {
   }
 
   /** Its runs that ended at or after since, and what they cost: the brief's day (watch.ts). */
+  /** Its runs by UTC day since a time, with their cost and how many failed: the Ops views' series. */
+  async runsByDay(since: string): Promise<{ day: string; seat: string; runs: number; cost: number; failed: number }[]> {
+    const key = this.runtime?.key ?? this.ctx.storage.kv.get<string>('key') ?? ''
+    return this.sql
+      .exec<{ day: string; seat: string; runs: number; cost: number | null; failed: number }>(
+        "select substr(json_extract(record, '$.ended'), 1, 10) as day, seat, count(*) as runs, sum(cost) as cost, sum(case when json_extract(record, '$.outcome') in ('failed', 'aborted') then 1 else 0 end) as failed from telemetry_runs where json_extract(record, '$.ended') >= ? group by day, seat order by day",
+        since,
+      )
+      .toArray()
+      .map((row) => ({ day: row.day, seat: row.seat || key, runs: row.runs, cost: row.cost ?? 0, failed: row.failed }))
+  }
+
+  /** Its runs that failed or were aborted since a time, newest first: the Ops views' failures. */
+  async failedRuns(since: string, limit = 20): Promise<{ at: number; seat: string; text: string; run: string; thread: string }[]> {
+    return this.sql
+      .exec<{ record: string }>("select record from telemetry_runs where json_extract(record, '$.ended') >= ? and json_extract(record, '$.outcome') in ('failed', 'aborted') order by json_extract(record, '$.ended') desc limit ?", since, limit)
+      .toArray()
+      .map((row) => JSON.parse(row.record) as Run)
+      .map((run) => ({ at: Date.parse(run.ended), seat: run.seat, run: run.id, thread: run.thread, text: run.outcome + (run.error ? ': ' + run.error.slice(0, 200) : '') }))
+  }
+
   async spentSince(since: string): Promise<{ runs: number; cost: number }> {
     const row = this.#one<{ runs: number; cost: number | null }>("select count(*) as runs, sum(cost) as cost from telemetry_runs where json_extract(record, '$.ended') >= ?", since)
     return { runs: row?.runs ?? 0, cost: row?.cost ?? 0 }

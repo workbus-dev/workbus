@@ -78,7 +78,7 @@ export type Problem = { doc: string; path: string; revision: number; why: string
 export type Plan = { seats: SeatRuntime[]; problems: Problem[]; notices: Problem[] }
 
 /** The tools a seat doc may name today (§5.4), and those the design names that aren't built yet. */
-export const TOOLS = ['board', 'computer', 'sandbox', 'web', 'code']
+export const TOOLS = ['board', 'computer', 'sandbox', 'web', 'code', 'telemetry']
 /** An app as a seat's tool (§7.5): app:<name>, the name its spec doc apps/<name> has. */
 export const APP_TOOL = /^app:[a-z][a-z0-9-]{0,27}$/
 export const appsOf = (tools: readonly string[]) => tools.filter((tool) => APP_TOOL.test(tool)).map((tool) => tool.slice('app:'.length))
@@ -376,7 +376,8 @@ function checkSeat(doc: OrgDoc, block: SeatBlock, holds: Record<string, Permissi
     if (LATER.includes(tool) || tool.startsWith('mcp:')) return 'the ' + tool + " tool isn't built yet: today a seat's tools are " + list(TOOLS) + ', and app:<name>'
     if (!TOOLS.includes(tool)) return tool + " isn't a tool: a seat's tools are " + list(TOOLS) + ', and app:<name>'
   }
-  if (block.role === 'operator' && block.tools.some((tool) => tool !== 'board')) return 'the operator only orchestrates: its only tool is board (§5.8)'
+  // telemetry: the weekly loop (§8.5) reads runs and outcomes; it's read-only numbers, not work.
+  if (block.role === 'operator' && block.tools.some((tool) => tool !== 'board' && tool !== 'telemetry')) return 'the operator only orchestrates: its tools are board and telemetry (§5.8)'
   if (block.role === 'advisor' && block.tools.some((tool) => tool !== 'board' && tool !== 'web')) return "the advisor thinks with the principal and doesn't do the work: its tools are board and web (§5.9)"
   for (const [pattern, grant] of Object.entries(block.can)) {
     if (!validPattern(pattern)) return 'its can names ' + pattern + ', which is neither *, a channel, nor a channel and its subtree (eng/)'

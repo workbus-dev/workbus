@@ -357,6 +357,11 @@ export class Watch extends DurableObject<Env> {
     return seatKeyOf(read?.message?.task?.claim?.actor) ?? seatKeyOf(read?.message?.task?.for) ?? null
   }
 
+  /** Tasks failed and claims lapsed since a time (the brief's facts), newest first: the Ops views' failures and lapses. */
+  async lapses(since: number): Promise<{ at: number; kind: 'failed' | 'expired'; seat: string | null; task: string | null; text: string }[]> {
+    return this.sql.exec<{ at: number; kind: 'failed' | 'expired'; seat: string | null; task: string | null; text: string }>("select at, kind, seat, task, text from facts where at >= ? and kind in ('failed', 'expired') order by at desc limit 100", since).toArray()
+  }
+
   /** Outcomes for the Ops views (GET /api/outcomes): a seat's or all, since a time, and by day; with what's unsent and the backfill's state. */
   async readOutcomes(query: { seat?: string | null; since?: number; until?: number; limit?: number }) {
     if (!this.#backfill) {
