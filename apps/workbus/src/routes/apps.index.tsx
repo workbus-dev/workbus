@@ -4,13 +4,13 @@
 // thread pane, to approve or decline. The board's owner alone: GET /api/apps answers others 403.
 // The app's own UI is step 3's.
 import { useCallback, useEffect, useState } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { Button, toast } from '@/components/system'
 import { ListPane } from '@/shell/list-pane'
 import { useOpenThread } from '@/shell/open-thread'
 import { money } from '@/apps/powerbox'
 
-export const Route = createFileRoute('/apps')({ component: Apps })
+export const Route = createFileRoute('/apps/')({ component: Apps })
 
 type Want = { key: string; words: string; state: 'granted' | 'asked' | 'declined' | 'not asked'; card: string | null }
 type App = {
@@ -59,7 +59,11 @@ function Apps() {
         {(apps ?? []).map((app) => (
           <section key={app.name} data-app={app.name} className="flex flex-col gap-2">
             <header className="flex items-baseline gap-3">
-              <h2 className="font-semibold text-text">{app.manifest?.title ?? app.name}</h2>
+              <h2 className="font-semibold text-text">
+                <Link to="/apps/$name" params={{ name: app.name }} data-action="open-app">
+                  {app.manifest?.title ?? app.name}
+                </Link>
+              </h2>
               <span className="font-mono text-mono-label text-muted-foreground">apps/{app.name}</span>
               <span data-testid="app-head" className="font-mono text-mono-label text-muted-foreground">
                 {app.head ? 'head ' + app.head.slice(0, 12) + ' · ' + (app.versions?.length ?? 0) + ' versions' : 'no version at head'}

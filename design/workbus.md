@@ -414,7 +414,15 @@ The app writes as its own actor, `worker:workbus-app+app-<name>`; no seat may ta
 
 ### 7.3 Its UI
 
-The app's page runs in an iframe with an opaque origin: `srcdoc`, sandboxed without `allow-same-origin`, with a CSP of `connect-src 'none'`. It talks Cap'n Web over a `MessageChannel` to the shell, and the shell forwards to the app's `AppHost`. The page can reach nothing else.
+An app version may carry a UI: `ui`, one HTML document with its scripts and styles inline, installed and hashed with the version's modules. It also carries `methods`, the class methods the UI may call. Both change only when head moves. The shell draws head's UI at `/apps/<name>` (`src/routes/apps.$name.tsx`, linked from `/apps`) in an iframe with an opaque origin (`src/apps/frame.ts`):
+
+- **The frame.** It is `srcdoc`, with `sandbox="allow-scripts"` and nothing else: no `allow-same-origin` (so its origin is `null`), no forms, popups, top navigation, downloads, or modals.
+- **Its own CSP.** A `<meta>` that opens its document, before the app's own head: `default-src 'none'`, inline scripts and styles only, `connect-src 'none'`, images and media from `data:` and `blob:`, fonts from `data:`, and `'none'` for frames, workers, forms, base, and manifests.
+- **The shell's CSP.** The shell's documents carry `frame-src 'none'`. A srcdoc frame inherits its parent's policy container, so this applies inside the frame as well as to the frame. A frame's navigation is checked against its parent's `frame-src`, so the frame can't navigate itself to a URL that would carry data out (`location`, a link, a meta refresh). Its own CSP can't stop that. The shell embeds nothing else, and srcdoc isn't fetched, so this costs the shell nothing.
+- **Its look.** The shell injects the design system's `tokens.css` and a small base into the frame, with the shell's theme on its `<html>`, so a plain app looks native in both themes. Its type is the system's, since Geist can't load where fonts come only from `data:`.
+- **Its one way out** is Cap'n Web over a `MessageChannel` the shell hands it on load. Cap'n Web's browser build is inlined, since the frame can load nothing. In the frame it is `workbus.call(method, ...args)` or `workbus.app.<method>(...args)`.
+- **What the shell does with a call.** The shell's end of the channel takes only data (JSON). It sends each call to `POST /api/apps/<name>/call`, which is the owner's alone and refused from other sites, like every app route. The server hands the call to the app's `AppHost`. The `AppHost` calls the method on head's Facet, with the app's grants as its HTTP has them, and gives back data only. An answer that isn't data (a stub, a function, a class instance) is refused, and so are arguments that aren't.
+- **Callable methods.** A method is callable only if head's version names it in `methods`, and never the Durable Object's own (`fetch`, `alarm`, `webSocket*`, `constructor`). The `AppHost` can't list the class's methods: the class lives in another isolate. An explicit list also makes the version's API the same thing the builder will generate types for, and that seats granted `app:<name>` will call (§7.5).
 
 ### 7.4 Building one
 

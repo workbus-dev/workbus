@@ -17,6 +17,7 @@ import { appHostOf, seatOf } from './seats/wake.ts'
 import { reconcileApps } from './apps/reconcile.ts'
 import type { AppStatus } from './apps/host.ts'
 import type { AppCode, Grants } from './apps/manifest.ts'
+import { SHELL_CSP } from './apps/frame.ts'
 import { confine, crossSite, toApp, CROSS_SITE } from './apps/serve.ts'
 import { OPERATOR } from './seats/watch.ts'
 
@@ -58,7 +59,7 @@ export default {
     const served = /^\/apps\/([a-z][a-z0-9-]{0,27})\/api(\/.*)?$/.exec(new URL(request.url).pathname)
     if (served) return serveApp(env, request, served[1]!, served[2] ?? '/')
     // Apps: their versions, head, and grants (the owner sets grants here until the Powerbox, step 2).
-    const apps = /^\/api\/apps(?:\/([a-z][a-z0-9-]{0,27})(?:\/(versions|head|revoke|ask))?)?$/.exec(new URL(request.url).pathname)
+    const apps = /^\/api\/apps(?:\/([a-z][a-z0-9-]{0,27})(?:\/(versions|head|revoke|ask|ui|call))?)?$/.exec(new URL(request.url).pathname)
     if (apps) return appsApi(env, request, apps[1], apps[2])
     const seat = /^\/api\/seats\/([a-z][a-z0-9-]{0,31})$/.exec(new URL(request.url).pathname)?.[1]
     if (seat && request.method === 'GET') return seatStatus(env, seat, new URL(request.url).searchParams.get('file'))
@@ -71,7 +72,8 @@ export default {
     if (new URL(request.url).pathname === '/api/briefs' && request.method === 'GET') return briefPreview(env, request)
     const resend = /^\/api\/seats\/([a-z][a-z0-9-]{0,31})\/runs\/resend$/.exec(new URL(request.url).pathname)?.[1]
     if (resend && request.method === 'POST') return resendRuns(env, resend, new URL(request.url).searchParams.get('since'))
-    return handler.fetch(request)
+    // The shell's documents carry frame-src 'none' (apps/frame.ts SHELL_CSP): an app's frame can't navigate itself anywhere.
+    return withShellCsp(await handler.fetch(request))
   },
 } satisfies ExportedHandler<Env>
 
@@ -97,6 +99,8 @@ type HostStub = {
   install(name: string, code: AppCode): Promise<{ hash: string; created: boolean }>
   setHead(name: string, hash: string): Promise<{ head: string; previous: string | null }>
   revoke(name: string, key: string): Promise<{ revoked: boolean; effective: Grants }>
+  ui(name: string): Promise<{ head: string | null; ui: string | null; methods: string[] }>
+  call(name: string, method: string, args: unknown[]): Promise<{ ok: true; value: unknown } | { ok: false; status: number; error: string }>
   askAgain(name: string, key: string): Promise<{ opened: string[] }>
 }
 
@@ -108,6 +112,8 @@ type HostStub = {
  *   PUT  /api/apps/<name>/head      { hash }: moves head, which restarts the app on that code
  *   POST /api/apps/<name>/revoke    { want }: a grant taken back (the /apps page's Revoke), by its key
  *   POST /api/apps/<name>/ask       { want }: a declined or revoked want asked again, on a new card
+ *   GET  /api/apps/<name>/ui        head's UI and its methods: what /apps/<name> draws in its sandboxed frame
+ *   POST /api/apps/<name>/call      { method, args }: one call from that frame, to a method head names (§7.3)
  * Each reads the spec doc first, so the AppHost has its manifest (and its cards) as the board has it now.
  * There's no route that grants: only an approved card does (design/workbus.md §7.2).
  */
@@ -115,6 +121,14 @@ async function appsApi(env: Env, request: Request, name: string | undefined, wha
   if (crossSite(request)) return Response.json(CROSS_SITE, { status: 403 })
   if ((await roleOf(env, request)) !== 'owner') return Response.json({ error: "only the board's owner manages apps" }, { status: 403 })
   const hostOf = (app: string) => env.APP_HOST.getByName(app) as unknown as HostStub
+  // The frame's two routes go straight to the AppHost: no spec doc read on every call.
+  if (name && what === 'ui' && request.method === 'GET') return Response.json(await hostOf(name).ui(name), { headers: { 'cache-control': 'no-store' } })
+  if (name && what === 'call' && request.method === 'POST') {
+    const input = (await request.json().catch(() => null)) as { method?: unknown; args?: unknown } | null
+    if (!input || typeof input.method !== 'string') return Response.json({ error: 'a call is { method, args }' }, { status: 400 })
+    const answer = await hostOf(name).call(name, input.method, (input.args ?? []) as unknown[])
+    return answer.ok ? Response.json({ value: answer.value }) : Response.json({ error: answer.error }, { status: answer.status })
+  }
   const pass = await reconcileApps(bus(), appHostOf(env), name ? { only: name } : {})
   const describe = async (check: (typeof pass.checked)[number]) => ({ name: check.name, doc: check.doc, revision: check.revision, problem: check.why, ...(check.why ? {} : await hostOf(check.name).status(check.name)) })
   if (!name) {
@@ -129,7 +143,7 @@ async function appsApi(env: Env, request: Request, name: string | undefined, wha
   if (!input || typeof input !== 'object') return Response.json({ error: 'a JSON body' }, { status: 400 })
   const host = hostOf(name)
   try {
-    if (what === 'versions' && request.method === 'POST') return Response.json(await host.install(name, { mainModule: input.mainModule, modules: input.modules, className: input.className ?? check.manifest!.className } as AppCode))
+    if (what === 'versions' && request.method === 'POST') return Response.json(await host.install(name, { mainModule: input.mainModule, modules: input.modules, className: input.className ?? check.manifest!.className, ...(input.ui !== undefined ? { ui: input.ui } : {}), ...(input.methods !== undefined ? { methods: input.methods } : {}) } as AppCode))
     if (what === 'head' && request.method === 'PUT') return Response.json(await host.setHead(name, String(input.hash)))
     if (what === 'revoke' && request.method === 'POST') return Response.json(await host.revoke(name, String(input.want)))
     if (what === 'ask' && request.method === 'POST') return Response.json(await host.askAgain(name, String(input.want)))
@@ -162,6 +176,14 @@ async function letGo(env: Env, key: string, request: Request): Promise<Response>
   if (before.retired) return Response.json({ seat: key, already: true, retired: before.retired })
   await stub.configure(null, 0)
   return Response.json({ seat: key, already: false, retired: (await stub.status()).retired })
+}
+
+/** Every HTML document the shell serves gets SHELL_CSP, added to any policy it already has. */
+function withShellCsp(response: Response): Response {
+  if (!(response.headers.get('content-type') ?? '').includes('text/html') || response.status === 101) return response
+  const headers = new Headers(response.headers)
+  headers.append('content-security-policy', SHELL_CSP)
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 }
 
 /** The role the bus gives the person asking (GET /me as them): their Access assertion, or in vite dev the dev token. */

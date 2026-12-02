@@ -10,12 +10,13 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as AppsRouteImport } from './routes/apps'
 import { Route as ArchivedRouteImport } from './routes/archived'
 import { Route as DocsRouteImport } from './routes/docs'
 import { Route as MyWorkRouteImport } from './routes/my-work'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as TasksRouteImport } from './routes/tasks'
+import { Route as AppsIndexRouteImport } from './routes/apps.index'
+import { Route as AppsNameRouteImport } from './routes/apps.$name'
 import { Route as CSplatRouteImport } from './routes/c.$'
 import { Route as DevSystemRouteImport } from './routes/dev.system'
 import { Route as DocsIdRouteImport } from './routes/docs.$id'
@@ -27,11 +28,6 @@ import { Route as OrgTeamsSlugRouteImport } from './routes/org.teams.$slug'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AppsRoute = AppsRouteImport.update({
-  id: '/apps',
-  path: '/apps',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ArchivedRoute = ArchivedRouteImport.update({
@@ -57,6 +53,16 @@ const SettingsRoute = SettingsRouteImport.update({
 const TasksRoute = TasksRouteImport.update({
   id: '/tasks',
   path: '/tasks',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppsIndexRoute = AppsIndexRouteImport.update({
+  id: '/apps/',
+  path: '/apps/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppsNameRoute = AppsNameRouteImport.update({
+  id: '/apps/$name',
+  path: '/apps/$name',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CSplatRoute = CSplatRouteImport.update({
@@ -97,50 +103,53 @@ const OrgTeamsSlugRoute = OrgTeamsSlugRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/apps': typeof AppsRoute
   '/archived': typeof ArchivedRoute
   '/docs': typeof DocsRouteWithChildren
   '/my-work': typeof MyWorkRoute
   '/settings': typeof SettingsRoute
   '/tasks': typeof TasksRoute
+  '/apps/$name': typeof AppsNameRoute
   '/c/$': typeof CSplatRoute
   '/dev/system': typeof DevSystemRoute
   '/docs/$id': typeof DocsIdRoute
   '/requests/$id': typeof RequestsIdRoute
   '/seats/$key': typeof SeatsKeyRoute
+  '/apps/': typeof AppsIndexRoute
   '/org/': typeof OrgIndexRoute
   '/org/teams/$slug': typeof OrgTeamsSlugRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/apps': typeof AppsRoute
   '/archived': typeof ArchivedRoute
   '/docs': typeof DocsRouteWithChildren
   '/my-work': typeof MyWorkRoute
   '/settings': typeof SettingsRoute
   '/tasks': typeof TasksRoute
+  '/apps/$name': typeof AppsNameRoute
   '/c/$': typeof CSplatRoute
   '/dev/system': typeof DevSystemRoute
   '/docs/$id': typeof DocsIdRoute
   '/requests/$id': typeof RequestsIdRoute
   '/seats/$key': typeof SeatsKeyRoute
+  '/apps': typeof AppsIndexRoute
   '/org': typeof OrgIndexRoute
   '/org/teams/$slug': typeof OrgTeamsSlugRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/apps': typeof AppsRoute
   '/archived': typeof ArchivedRoute
   '/docs': typeof DocsRouteWithChildren
   '/my-work': typeof MyWorkRoute
   '/settings': typeof SettingsRoute
   '/tasks': typeof TasksRoute
+  '/apps/$name': typeof AppsNameRoute
   '/c/$': typeof CSplatRoute
   '/dev/system': typeof DevSystemRoute
   '/docs/$id': typeof DocsIdRoute
   '/requests/$id': typeof RequestsIdRoute
   '/seats/$key': typeof SeatsKeyRoute
+  '/apps/': typeof AppsIndexRoute
   '/org/': typeof OrgIndexRoute
   '/org/teams/$slug': typeof OrgTeamsSlugRoute
 }
@@ -148,65 +157,69 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/apps'
     | '/archived'
     | '/docs'
     | '/my-work'
     | '/settings'
     | '/tasks'
+    | '/apps/$name'
     | '/c/$'
     | '/dev/system'
     | '/docs/$id'
     | '/requests/$id'
     | '/seats/$key'
+    | '/apps/'
     | '/org/'
     | '/org/teams/$slug'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/apps'
     | '/archived'
     | '/docs'
     | '/my-work'
     | '/settings'
     | '/tasks'
+    | '/apps/$name'
     | '/c/$'
     | '/dev/system'
     | '/docs/$id'
     | '/requests/$id'
     | '/seats/$key'
+    | '/apps'
     | '/org'
     | '/org/teams/$slug'
   id:
     | '__root__'
     | '/'
-    | '/apps'
     | '/archived'
     | '/docs'
     | '/my-work'
     | '/settings'
     | '/tasks'
+    | '/apps/$name'
     | '/c/$'
     | '/dev/system'
     | '/docs/$id'
     | '/requests/$id'
     | '/seats/$key'
+    | '/apps/'
     | '/org/'
     | '/org/teams/$slug'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  AppsRoute: typeof AppsRoute
   ArchivedRoute: typeof ArchivedRoute
   DocsRoute: typeof DocsRouteWithChildren
   MyWorkRoute: typeof MyWorkRoute
   SettingsRoute: typeof SettingsRoute
   TasksRoute: typeof TasksRoute
+  AppsNameRoute: typeof AppsNameRoute
   CSplatRoute: typeof CSplatRoute
   DevSystemRoute: typeof DevSystemRoute
   RequestsIdRoute: typeof RequestsIdRoute
   SeatsKeyRoute: typeof SeatsKeyRoute
+  AppsIndexRoute: typeof AppsIndexRoute
   OrgIndexRoute: typeof OrgIndexRoute
   OrgTeamsSlugRoute: typeof OrgTeamsSlugRoute
 }
@@ -218,13 +231,6 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/apps': {
-      id: '/apps'
-      path: '/apps'
-      fullPath: '/apps'
-      preLoaderRoute: typeof AppsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/archived': {
@@ -260,6 +266,20 @@ declare module '@tanstack/react-router' {
       path: '/tasks'
       fullPath: '/tasks'
       preLoaderRoute: typeof TasksRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/apps/': {
+      id: '/apps/'
+      path: '/apps'
+      fullPath: '/apps/'
+      preLoaderRoute: typeof AppsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/apps/$name': {
+      id: '/apps/$name'
+      path: '/apps/$name'
+      fullPath: '/apps/$name'
+      preLoaderRoute: typeof AppsNameRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/c/$': {
@@ -326,16 +346,17 @@ const DocsRouteWithChildren = DocsRoute._addFileChildren(DocsRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  AppsRoute: AppsRoute,
   ArchivedRoute: ArchivedRoute,
   DocsRoute: DocsRouteWithChildren,
   MyWorkRoute: MyWorkRoute,
   SettingsRoute: SettingsRoute,
   TasksRoute: TasksRoute,
+  AppsNameRoute: AppsNameRoute,
   CSplatRoute: CSplatRoute,
   DevSystemRoute: DevSystemRoute,
   RequestsIdRoute: RequestsIdRoute,
   SeatsKeyRoute: SeatsKeyRoute,
+  AppsIndexRoute: AppsIndexRoute,
   OrgIndexRoute: OrgIndexRoute,
   OrgTeamsSlugRoute: OrgTeamsSlugRoute,
 }

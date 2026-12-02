@@ -119,12 +119,15 @@ declined or revoked want. Its env comes from the approved wants alone:
 
 ```bash
 GET  /api/apps[/<name>]                              # the spec docs, checked, each AppHost's status, wants, and AI spend
-POST /api/apps/<name>/versions {mainModule, modules, className?}   # install a version: its hash
+POST /api/apps/<name>/versions {mainModule, modules, className?, ui?, methods?}   # install a version: its hash (ui: one HTML document; methods: what its UI may call)
 PUT  /api/apps/<name>/head {hash}                    # move head: the app restarts on that code, its data kept
 POST /api/apps/<name>/revoke {want}                  # take a grant back (by its key: board:eng/, ai, egress:<host>, schedule)
 POST /api/apps/<name>/ask {want}                     # ask again for a declined or revoked want, on a new card
+GET  /api/apps/<name>/ui                             # head's UI and methods, drawn at /apps/<name> in a sandboxed frame (src/apps/frame.ts)
+POST /api/apps/<name>/call {method, args}            # one call from that frame (Cap'n Web over a MessageChannel to the shell): data in, data out
 ANY  /apps/<name>/api/<path>                         # the app's own HTTP, as /<path>: sandboxed (CSP sandbox, no cookies), no cross-site writes
 node scripts/app-check.ts                            # the manifest, the egress's app mode, and serving, in node
+node scripts/ui-check.ts                             # the frame's document, sandbox, and CSP; the bootstrap over a real MessageChannel; callable methods
 node scripts/powerbox-check.ts                       # the cards a manifest makes and closes, answers, revokes, the words, the AI's price
 TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/app-live-check.mjs http://localhost:8831 http://127.0.0.1:8832 [ai]
 TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/powerbox-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # three Haiku calls
@@ -132,7 +135,7 @@ TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/powerbox-live-check.m
 
 The live checks need `.dev.vars` here with `WORKBUS_DEV_TOKEN` (an owner's token, which vite dev
 reads with in place of Access), and the bus set up with `org-setup.ts`. That registers `json#app@1`
-and `@2`, and gives the app Worker `apps/`. The browser suite's `apps` area answers cards in the
+and `@2`, and gives the app Worker `apps/`. The browser suite's `app-ui` area checks the frame (its opaque origin, what it can't reach, its RPC, a head move), and its `apps` area answers cards in the
 inbox and on `/apps`.
 
 ## Deploy

@@ -166,8 +166,24 @@ export function canonical(value: unknown): string {
 }
 
 /** A version's code, as the owner installs it: a module set, by content. */
-export type AppCode = { mainModule: string; modules: Record<string, string | { js?: string; cjs?: string; text?: string; json?: unknown }>; className: string }
+export type AppCode = {
+  mainModule: string
+  modules: Record<string, string | { js?: string; cjs?: string; text?: string; json?: unknown }>
+  className: string
+  /** Its UI (design/workbus.md §7.3): one HTML document, scripts and styles inline, drawn at /apps/<name> in a sandboxed frame. */
+  ui?: string
+  /** The methods of its class the UI may call (and, in step 6, seats granted app:<name>): its API, named by the version. */
+  methods?: string[]
+}
 export const MAX_CODE_BYTES = 1_000_000
+export const MAX_UI_BYTES = 500_000
+/** A callable method's name: a plain identifier. */
+const METHOD = /^[a-z][A-Za-z0-9_]{0,63}$/
+/** Never callable from a UI: the Durable Object's handlers and what every object has. */
+export const RESERVED_METHODS = new Set(['fetch', 'alarm', 'webSocketMessage', 'webSocketClose', 'webSocketError', 'constructor', 'then', 'toString', 'toJSON', 'valueOf', 'dup', 'ctx', 'env', 'hasOwnProperty', 'isPrototypeOf', 'propertyIsEnumerable', 'toLocaleString'])
+
+/** Whether a version's API includes a method: named in its methods, and not reserved. */
+export const callable = (code: Pick<AppCode, 'methods'>, method: unknown): method is string => typeof method === 'string' && METHOD.test(method) && !RESERVED_METHODS.has(method) && (code.methods ?? []).includes(method)
 
 /** Why code can't be installed, or null. */
 export function codeProblem(code: AppCode): string | null {
@@ -180,6 +196,16 @@ export function codeProblem(code: AppCode): string | null {
     if (typeof module === 'string') {
       if (!/\.(js|mjs)$/.test(path)) return path + ': a module given as a string is JavaScript, named .js'
     } else if (!module || typeof module !== 'object' || Object.keys(module).length !== 1 || !['js', 'cjs', 'text', 'json'].includes(Object.keys(module)[0]!)) return path + ' is a string, or one of { js }, { cjs }, { text }, { json }'
+  }
+  if (code.ui !== undefined && (typeof code.ui !== 'string' || !code.ui.trim())) return 'ui is one HTML document, as a string'
+  if (code.ui !== undefined && new TextEncoder().encode(code.ui).length > MAX_UI_BYTES) return 'the ui is over ' + MAX_UI_BYTES + ' bytes'
+  if (code.methods !== undefined) {
+    if (!Array.isArray(code.methods) || code.methods.length > 64) return 'methods is a list of at most 64 method names'
+    for (const method of code.methods) {
+      if (typeof method !== 'string' || !METHOD.test(method)) return String(method) + " isn't a method name: a lowercase letter, then letters, digits, and _"
+      if (RESERVED_METHODS.has(method)) return method + " can't be called from a UI: it's the Durable Object's own"
+    }
+    if (new Set(code.methods).size !== code.methods.length) return 'methods names one twice'
   }
   if (new TextEncoder().encode(canonical(code)).length > MAX_CODE_BYTES) return 'the code is over ' + MAX_CODE_BYTES + ' bytes'
   return null
