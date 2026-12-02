@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { WAKES_DDL } from '../src/seats/queue.ts'
 import { requestRunsInput, requestRunsSql, runsOfRequest } from '../src/seats/request-runs.ts'
 import { Totals, runOf, type Run, type Sql } from '../src/telemetry/index.ts'
-import { appWorkByRequest, briefText, doneWhat, type AppBrief, type RequestBrief } from '../src/seats/brief.ts'
+import { appWorkByRequest, briefText, doneWhat, plainOf, type AppBrief, type RequestBrief } from '../src/seats/brief.ts'
 import { requestOfCalls } from '../src/apps/request.ts'
 import { untitledOf } from '../src/requests/ask.ts'
 
@@ -83,5 +83,13 @@ check(forRequest.includes('- Apps posted for it: standup 2.') && forRequest.incl
 check(withApps([], [request({ apps: [{ app: 'standup', posts: 0, cost: 0.001, calls: 1 }] })]).includes("- Spent $0.0010 over 1 AI call: standup's AI $0.0010 (1 call).") && !withApps([], [request({})]).includes('- Spent'), 'a request with only app AI: spent on that; with nothing, no Spent line')
 check(withApps([{ ...standup, ai: { cost: 0.0000038, calls: 1, month: 0.0000038, budget: 1 } }]).includes('| <$0.0001 (1) | <$0.0001 | $1 |'), 'an AI cost too small for a hundredth of a cent: "<$0.0001", not "$0.0000"')
 check(requestOfCalls(['2160']) === '2160' && requestOfCalls(['2160', '2160']) === '2160' && requestOfCalls([]) === null && requestOfCalls([null]) === null && requestOfCalls(['2160', '2190']) === null && requestOfCalls(['2160', null]) === null, "an app's AI call serves a request only when the calls running then were all for it")
+// -- 2b: deleted done tasks, proposals by their quote, quotes without mentions, asks no one could read ---------
+const doneOf = (done: RequestBrief['done']) => text(request({ done })).split('\n').find((line) => line.startsWith('- Done')) ?? ''
+check(doneOf([{ task: '2038', seat: 'datecheck', what: '"Check the dates"', deleted: true, uses: [], approvals: [] }]) === '- Done: #2038 (deleted) by datecheck.', 'a done task deleted since: "(deleted)", and not quoted', doneOf([{ task: '2038', seat: 'datecheck', what: '"Check the dates"', deleted: true, uses: [], approvals: [] }]))
+check(doneWhat({ text: 'Proposed new doc [[apps/standup]]: Standup…' }) === 'the proposal of the new doc apps/standup, applied' && doneWhat({ text: 'Proposed change to [[org/seats/ada]]: the charter…' }) === 'the proposal to change org/seats/ada, applied', "a proposal known only by its quote: named as the proposal")
+const quoted = briefText({ date: '2026-12-02', until: Date.parse('2026-12-02T07:00:00Z'), facts: [], raised: [], seats: [], held: [], waiting: [], older: 3_600_000, names: new Map([['access:user:pat', 'pat']]), requests: [request({ done: [{ task: '2140', seat: 'op', what: '"@[worker:workbus-app+op] Write the plan for @[access:user:pat] and @[access:user:jared]"', uses: [], approvals: [] }] })] })
+check(quoted.includes('- Done: #2140, "op Write the plan for pat and a person", by op.'), "a done task's quote carries no mention markup: a seat by its key, a person by handle (the asker too)", quoted.split('\n').find((line) => line.startsWith('- Done')))
+check(plainOf(new Map())('ping @ada and @[worker:other]') === 'ping ada and worker:other', 'a written @handle is its handle; another Worker its ID')
+check(text(request({ title: '', asker: null, channel: null, untitled: 'unreadable' })).includes("Its message couldn't be read."), "an ask no reader could read: says so, not \"has no text\"")
 console.log(failures ? failures + ' failed' : 'all ok')
 if (failures) process.exitCode = 1

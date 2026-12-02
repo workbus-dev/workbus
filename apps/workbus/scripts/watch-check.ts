@@ -259,7 +259,7 @@ check('the brief by request (the 2026-12-01 rerun, #1952): what each did, with w
   assert.match(body, /## Requests\n\n### \[Request #1952\]\(\/requests\/1952\)\n\n"Plan a small check for me: look up the latest versions of date-fns, dayjs and luxon", asked by @\[access:user:jared\] in dm\/advisor\.\n\n- Applied the hire Dana \(@datecheck\), #1961\.\n/)
   assert.match(body, /- Done: #1958 by op; #1965 by datecheck, with web; #1967 by datecheck, with sandbox \(you approved #1990\)\.\n- Held for you: #2009\.\n- Still open: #1971\.\n- Spent \$0\.0268 over 21 runs: datecheck \$0\.0116 \(5\), op \$0\.0101 \(14\), advisor \$0\.0051 \(2\)\.\n/)
   // The rest of the day is still said, once: the request's hire and tasks aren't listed again.
-  assert.match(body, /## Done\n\nBesides the requests above, 1 task completed:\n\n- #1700 in eng \("Tidy the notes pat left, @\[worker:workbus-app\+op\] asked"\) \(ada\)\n/, 'a quoted person by handle, a seat as it was')
+  assert.match(body, /## Done\n\nBesides the requests above, 1 task completed:\n\n- #1700 in eng \("Tidy the notes pat left, op asked"\) \(ada\)\n/, 'a quoted person by handle, a seat by its key: a quote mentions no one')
   assert.equal(body.split('Applied the hire Dana').length, 2, 'the hire, once')
   assert.ok(!body.includes('#1965 in eng/queue'), "a request's task isn't listed again under Done")
   // Only who asked is mentioned: a person quoted in a task's text is written as their handle.

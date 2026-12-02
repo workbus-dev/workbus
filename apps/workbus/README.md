@@ -160,6 +160,7 @@ TOKEN=<owner token> node scripts/proposal-eval-live-check.mjs   # the app's eval
 TOKEN=<owner token> node scripts/brief-apps-live-check.mjs   # the brief's Apps: releases, posts (and the requests they served), AI, with one Haiku call
 TOKEN=<owner token> node scripts/brief-cost-live-check.mjs   # a request's cost in the brief counts every run it caused, with Haiku
 TOKEN=<owner token> node scripts/request-cost-live-check.mjs   # the request page's cost counts every run the request caused, with Haiku
+TOKEN=<owner token> node scripts/brief-polish-live-check.mjs   # what a clean-up deleted reads as deleted, in the brief and on the request page, with Haiku
 TOKEN=<owner token> node scripts/brief-done-live-check.mjs   # the brief names what each done item was, and says why an ask can't be shown, with Haiku
 TOKEN=<owner token> node scripts/outcome-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # outcomes, with Haiku (OUTCOMES_SETTLE_MS=15000 in .dev.vars)
 TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/release-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # previews and releases, no model
