@@ -134,6 +134,7 @@ check(wantOf(after, 'board:eng/')?.state === 'granted' && wantOf(after, 'ai')?.s
 check(JSON.stringify(after?.effective) === JSON.stringify({ board: { 'eng/': ['read', 'post'] }, ai: { model: 'anthropic/claude-haiku-5-5', month: 0.000005 } }), 'and gets exactly the two', after?.effective)
 const ended = await Promise.all(Object.values(cards).map(task))
 check(ended.every((view) => view?.state === 'completed'), 'each card ends, completed with what was decided', ended.map((view) => [view?.state, view?.result]))
+check(ended.every((view) => /^(Approved|Declined) by the principal: /.test(view?.result ?? '') && !/:user:/.test(view?.result ?? '')), 'saying the principal answered it, never an actor ID', ended.map((view) => view?.result))
 check((await status())?.wants?.every((want) => want.key !== 'egress:example.com' || (want.state === 'declined' && !want.card)), 'a declined want is not asked again')
 
 // -- the AI's budget ----------------------------------------------------------------------------------------

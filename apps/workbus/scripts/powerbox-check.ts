@@ -3,7 +3,7 @@
 //   node scripts/powerbox-check.ts
 import { readFileSync } from 'node:fs'
 import { APP_PRICES, costOf, wantsOf, type Manifest } from '../src/apps/manifest.ts'
-import { answer, appOfChannel, card, cardAnswerOf, cardChannel, closing, grantsOf, money, plan, revoke, sentence, type Want } from '../src/apps/powerbox.ts'
+import { answer, answerNote, answeredBy, appOfChannel, card, cardAnswerOf, cardChannel, closing, grantsOf, money, plan, revoke, sentence, type Want } from '../src/apps/powerbox.ts'
 
 let failures = 0
 const check = (ok: boolean, what: string, detail: unknown = '') => {
@@ -76,6 +76,18 @@ const one = card('hello', 'Hello', { kind: 'egress', host: 'api.example.com' }, 
 check(one.reason === sentence('hello', { kind: 'egress', host: 'api.example.com' }) && /^Hello \(apps\/hello\) asks for access: lets the app hello reach/.test(one.text) && /revoked at \/apps/.test(one.text), 'the card: its hold is the sentence, its text who asks and what each answer does', one.text)
 check(one.id === 'powerbox-hello-abcdef0123456789-1' && card('hello', 'Hello', { kind: 'egress', host: 'api.example.com' }, 2, 'abcdef0123456789ffff').id !== one.id, 'one client ID per want and ask')
 check(/no longer asks/.test(closing('hello', 'dropped')) && /changed this want/.test(closing('hello', 'changed')), 'a closed card says why')
+
+// -- who answered, in words ------------------------------------------------------------------------------
+const RAW = /(access|workbus):user:|worker:|access:service:/
+const egress = { kind: 'egress' as const, host: 'example.com' }
+for (const by of ['access:user:d4f8a1b2c3', 'workbus:user:jared']) {
+  const who = answeredBy(by, cardChannel('hello'), null)
+  const notes = [answerNote('hello', egress, true, who), answerNote('hello', egress, false, who)]
+  check(who === 'the principal' && notes.every((note) => /by the principal/.test(note) && !RAW.test(note)), 'a card answered by an owner (' + by.split(':')[0] + ') says "the principal", never the actor ID', notes)
+}
+check(answeredBy('workbus:user:mia', 'apps/hello', 'mia') === '@mia' && answeredBy('workbus:user:mia', 'apps/hello', null) === 'someone on the board', "someone answering outside the app's private channel is named by handle, or generically")
+check(!RAW.test(answeredBy('worker:workbus-app+app-hello', cardChannel('hello'), null)), 'a Worker is never named by its ID either')
+check(!RAW.test(card('hello', 'Hello', egress, 3, 'abcdef0123456789').text) && !RAW.test(closing('hello', 'dropped')) && !RAW.test(closing('hello', 'changed')) && !RAW.test(closing('hello', 'covered')), 'no card, Ask-again card, or closing note names an actor ID')
 
 // -- answers by the wake ---------------------------------------------------------------------------------
 check(json(cardAnswerOf({ type: 'task.unblocked', payload: { id: '41', decision: 'approved', by: { actor: 'workbus:user:jared' } }, message: { channel: 'dm/app-hello' } })) === json({ task: '41', decision: 'approved', by: 'workbus:user:jared', channel: 'dm/app-hello' }), 'a card answered, from its event')
