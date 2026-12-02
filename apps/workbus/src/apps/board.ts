@@ -11,7 +11,8 @@ import { appKey } from './manifest.ts'
 import { REQUEST } from '../harness/stamp.ts'
 import { unrequested } from './request.ts'
 
-export type AppBoardProps = { app: string; name: string; can: Record<string, Permission[]>; schedule: boolean }
+/** handle: the one its profile claims (@app-<name>), when the AppHost found it free. */
+export type AppBoardProps = { app: string; name: string; handle?: string; can: Record<string, Permission[]>; schedule: boolean }
 type Query = Record<string, unknown>
 /** What the bus's Board has beyond bus.ts's hand-written type, called here. */
 type Full = Board & {
@@ -27,8 +28,8 @@ const plain = async (answer: Promise<unknown>) => JSON.parse(JSON.stringify((awa
 
 export class AppBoard extends WorkerEntrypoint<Env, AppBoardProps> {
   get #board(): Full {
-    const { app, name, can } = this.ctx.props
-    return bus().as({ key: appKey(app), name }).narrow(can) as Full
+    const { app, name, handle, can } = this.ctx.props
+    return bus().as({ key: appKey(app), name, ...(handle ? { handle } : {}) }).narrow(can) as Full
   }
 
   #scheduling(): void {

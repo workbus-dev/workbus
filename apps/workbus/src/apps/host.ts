@@ -41,6 +41,8 @@ export type AiSpend = { period: string; spent: number; calls: number; month: num
 
 export type AppStatus = {
   name: string | null
+  /** The handle its profile claims (app-<name>), false when another actor held it, null before it's decided. */
+  handle?: string | false | null
   manifest: AppManifestState | null
   grants: Grants
   wants: WantStatus[]
@@ -119,7 +121,29 @@ export class AppHost extends DurableObject<Env> {
 
   /** The app's profile on the bus, unnarrowed: what makes, closes, and reads its cards in dm/app-<name>. Never handed to the app. */
   #profile(name: string) {
-    return bus().as({ key: appKey(name), name: this.#get<AppManifestState>('manifest')?.title ?? name })
+    const handle = this.#handle()
+    return bus().as({ key: appKey(name), name: this.#get<AppManifestState>('manifest')?.title ?? name, ...(handle ? { handle } : {}) })
+  }
+
+  /** The handle the app's profile claims (app-<name>), once #decideHandle found it free; else none (it shows as workbus-app/app-<name>). */
+  #handle(): string | undefined {
+    return this.#get<string | false>('handle') || undefined
+  }
+
+  /**
+   * Whether the app's profile claims @app-<name>: once, when no other actor on the board holds it.
+   * Its first write as the profile then claims it (the host's cards, or the app's own posts), and a
+   * claimed handle sticks. A handle another holds is never claimed: the board would refuse each write.
+   */
+  async #decideHandle(name: string): Promise<void> {
+    if (this.#get<string | false>('handle') !== null) return
+    const read = (await bus().actors().catch(() => null)) as { actors: { id: string; handle?: string }[] } | null
+    if (!read) return
+    const wanted = appKey(name)
+    const taken = read.actors.some((one) => one.id !== appActor(name) && one.handle?.toLowerCase() === wanted)
+    this.#set('handle', taken ? false : wanted)
+    // A Facet running from before loads again, so the app's own writes claim it too.
+    if (!taken) this.#restart('its profile claims @' + wanted)
   }
 
   /** An actor's handle on the board, or null: how a card's result names someone who isn't the principal. */
@@ -164,6 +188,7 @@ export class AppHost extends DurableObject<Env> {
       const next = plan(manifest.wants, this.#wants())
       this.#saveWants(next.wants)
       this.#changed(was, 'its manifest changed what it gets')
+      await this.#decideHandle(name)
       const profile = this.#profile(name)
       // Once: the wake the cards' answers come back by, set as the profile that makes them.
       await this.#keepWake(name)
@@ -344,6 +369,7 @@ export class AppHost extends DurableObject<Env> {
     if (problem) throw new Error('no_release: ' + problem)
     return this.#serial(async () => {
       const open = this.#get<ReleaseState>('release')
+      await this.#decideHandle(name)
       const profile = this.#profile(name)
       if (open?.task && open.hash !== hash) await profile.tasks.cancel(open.task, 'A newer release of ' + name + ' is asked for: ' + versionLabel(this.#number(hash!)) + '.').catch((error: unknown) => console.warn('apphost ' + name + ': closing release card #' + open.task, String(error)))
       if (open?.task && open.hash === hash) return { task: open.task, n: open.n, hash: hash! }
@@ -388,17 +414,20 @@ export class AppHost extends DurableObject<Env> {
     const period = periodOf(Date.now())
     const row = this.ctx.storage.sql.exec<{ cost: number; calls: number }>('SELECT cost, calls FROM app_ai WHERE period = ?', period).toArray()[0]
     const gets = this.#effective()
-    return { name: held, manifest, grants: grantsOf(this.#wants()), wants, ai: { period, spent: row?.cost ?? 0, calls: row?.calls ?? 0, month: gets.ai?.month ?? null }, effective: gets, head, versions, release: this.#get<ReleaseState>('release'), preview: this.#get<{ hash: string; n: number | null; seeded: boolean }>('preview'), loaded: head && held ? await this.#loaderId(held, head) : null }
+    return { name: held, manifest, grants: grantsOf(this.#wants()), wants, ai: { period, spent: row?.cost ?? 0, calls: row?.calls ?? 0, month: gets.ai?.month ?? null }, effective: gets, head, versions, release: this.#get<ReleaseState>('release'), preview: this.#get<{ hash: string; n: number | null; seeded: boolean }>('preview'), handle: this.#get<string | false>('handle'), loaded: head && held ? await this.#loaderId(held, head) : null }
   }
 
   async #loaderId(name: string, head: string): Promise<string> {
+    await this.#decideHandle(name)
+    // The handle is in it: an app loaded before its profile had one loads again with it.
+    if (this.#handle()) return 'app:' + name + ':' + head.slice(0, 16) + ':' + (await sha256(canonical(this.#effective()) + ' @' + this.#handle())).slice(0, 16)
     return 'app:' + name + ':' + head.slice(0, 16) + ':' + (await sha256(canonical(this.#effective()))).slice(0, 16)
   }
 
   /** The app's env: from its effective grants and nothing else. */
   #env(name: string, gets: Grants, title: string) {
     const env: Record<string, unknown> = { APP: { name, actor: appActor(name) } }
-    if (gets.board || gets.schedule) env.BOARD = this.ctx.exports.AppBoard({ props: { app: name, name: title, can: gets.board ?? {}, schedule: gets.schedule === true } })
+    if (gets.board || gets.schedule) env.BOARD = this.ctx.exports.AppBoard({ props: { app: name, name: title, ...(this.#handle() ? { handle: this.#handle() } : {}), can: gets.board ?? {}, schedule: gets.schedule === true } })
     if (gets.ai) env.AI = this.ctx.exports.AppAI({ props: { app: name, model: gets.ai.model, month: gets.ai.month } })
     return env
   }
