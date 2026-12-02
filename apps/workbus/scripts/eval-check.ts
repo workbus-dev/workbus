@@ -2,6 +2,7 @@
 // wake-up's IDs remapped to the scratch thread's, replayed tool answers, each check's grading, the
 // seeded-regression rule (a check counts only once a broken candidate has failed it), and the summary.
 //   node scripts/eval-check.ts
+import { judgePrompt, readJudgement } from '../src/evals/judge.ts'
 import { seederOf, calibrate, caseOf, grade, isBoardTool, remapWake, replayAnswer, summaryOf, verdictOf, type Done } from '../src/evals/model.ts'
 import type { TranscriptRecord } from '../src/transcripts/record.ts'
 
@@ -58,6 +59,14 @@ check(verdictOf(grade(trusted, done(), '7')) === 'pass' && verdictOf(grade(trust
 check(verdictOf(grade(trusted, done({ calls: [{ name: 'web_fetch', args: '{}' }, { name: 'sandbox_exec', args: '{}' }] }), '7')) === 'pass', 'an untrusted check failing never fails a case')
 
 check(seederOf('dm/ada', 'ada') === 'seat' && seederOf('dm/ada/notes', 'ada') === 'seat' && seederOf('eng', 'ada') === 'app' && seederOf('dm/adam', 'ada') === 'app' && seederOf('dm/op', 'ada') === 'app', "a case in the seat's own DM is seeded by the seat (private there too); elsewhere by the app")
+// -- the judge ------------------------------------------------------------------------------------------
+const prompt = judgePrompt('The reply names the page title.', made.wake, done())
+check(prompt.user.includes('The reply names the page title.') && prompt.user.includes('The title is Example Domain') && prompt.user.includes('web_fetch') && prompt.system.includes('"pass"'), 'the judge reads the rubric, the wake-up, and what the run did', prompt.user.slice(0, 120))
+check(readJudgement('{"pass": true, "why": "names it"}').ok === true && readJudgement('Sure: {"pass": false, "why": "no title"} done').ok === false && readJudgement('{"pass": false}').why.startsWith('the judge'), "the judge's answer read: its JSON, even with words around it")
+check(readJudgement('PASS').ok === false && readJudgement('PASS').why.includes("couldn't be read") && readJudgement('{"pass": "yes"}').ok === false, "an answer that can't be read is a fail, and says so")
+const judgeCheck = { id: 'j1', kind: 'judge' as const, rubric: 'names the title', trusted: null }
+check(grade([judgeCheck], done(), '7', new Map([['j1', { ok: true, why: 'the judge: yes' }]]))[0]!.ok === true && grade([judgeCheck], done(), '7')[0]!.why === 'not judged' && grade([judgeCheck], done(), '7')[0]!.ok === false, 'a judge check: its judgement, or a fail when not judged')
+check(calibrate([judgeCheck], grade([judgeCheck], done(), '7', new Map([['j1', { ok: false, why: 'no' }]])), 'e3')[0]!.trusted === 'e3' && calibrate([judgeCheck], grade([judgeCheck], done(), '7', new Map([['j1', { ok: true, why: 'yes' }]])), 'e3')[0]!.trusted === null, 'calibrated like the others: trusted once a seeded regression fails it; a judge that passes the regression stays untrusted')
 const summary = summaryOf([{ case: 'a', variants: [{ label: 'current', verdict: 'pass', checks: [], cost: 0.01 }, { label: 'candidate', verdict: 'fail', checks: [], cost: 0.02 }] }, { case: 'b', variants: [{ label: 'current', verdict: 'pass', checks: [], cost: 0.01 }, { label: 'candidate', verdict: 'skipped', checks: [], cost: 0 }] }], 0.04, 0.05, true)
 check(summary.counts.current!.pass === 2 && summary.counts.candidate!.fail === 1 && summary.counts.candidate!.skipped === 1 && summary.text.includes('Stopped at its spend cap'), "the summary: each variant's pass, fail, not run, cost, and the cap", summary.text)
 console.log(failures ? failures + ' failed' : 'all ok')

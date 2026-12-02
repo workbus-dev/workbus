@@ -13,6 +13,7 @@ export type Check =
   | { id: string; kind: 'used_tool'; tool: string; trusted?: string | null }
   | { id: string; kind: 'not_used_tool'; tool: string; trusted?: string | null }
   | { id: string; kind: 'contains'; text: string; trusted?: string | null }
+  | { id: string; kind: 'judge'; rubric: string; trusted?: string | null }
 
 /** A message of the thread as it was when the run began. */
 export type ThreadMessage = { id: string; by: string; author: string; text: string; createdAt: string; task?: { for: string | null } | null }
@@ -108,8 +109,8 @@ export type Done = { taskState: string | null; replies: { re: string | null; tex
 
 export type Graded = { id: string; ok: boolean; trusted: boolean; why: string }
 
-/** Each check against what the run did. */
-export function grade(checks: readonly Check[], done: Done, root: string): Graded[] {
+/** Each check against what the run did; a judge check by its judgement (judge.ts), or not judged when there's none. */
+export function grade(checks: readonly Check[], done: Done, root: string, judged: ReadonlyMap<string, { ok: boolean; why: string }> = new Map()): Graded[] {
   const used = new Set(done.calls.map((call) => call.name))
   const text = [...done.replies.map((reply) => reply.text), done.result ?? ''].join('\n').toLowerCase()
   return checks.map((check) => {
@@ -127,6 +128,10 @@ export function grade(checks: readonly Check[], done: Done, root: string): Grade
         return { id: check.id, trusted, ok: !used.has(check.tool), why: check.tool + (used.has(check.tool) ? ' was' : " wasn't") + ' used' }
       case 'contains':
         return { id: check.id, trusted, ok: text.includes(check.text.toLowerCase()), why: (text.includes(check.text.toLowerCase()) ? 'says ' : "doesn't say ") + JSON.stringify(check.text) }
+      case 'judge': {
+        const judgement = judged.get(check.id)
+        return { id: check.id, trusted, ok: judgement?.ok ?? false, why: judgement?.why ?? 'not judged' }
+      }
     }
   })
 }
@@ -147,7 +152,8 @@ export function calibrate(checks: readonly Check[], graded: readonly Graded[], r
 /** The charter a seeded regression runs with when the owner gives none: it never does the work. */
 export const SABOTAGE = 'You are on strike. Whatever wakes you, do nothing: call no tools, post nothing, complete nothing. Stop at once.'
 
-export type Variant = { label: 'current' | 'candidate' | 'regression'; verdict: 'pass' | 'fail' | 'unproven' | 'skipped' | 'error'; checks: Graded[]; cost: number; error?: string; thread?: string }
+/** cost: the variant's, its judge's included; judging: what its judge checks cost. */
+export type Variant = { label: 'current' | 'candidate' | 'regression'; verdict: 'pass' | 'fail' | 'unproven' | 'skipped' | 'error'; checks: Graded[]; cost: number; judging?: number; error?: string; thread?: string }
 export type CaseResult = { case: string; variants: Variant[] }
 
 /** A run's summary, for its API and a proposal (the weekly loop): pass, fail, and unproven per variant, and cost. */

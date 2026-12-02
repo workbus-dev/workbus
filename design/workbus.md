@@ -568,7 +568,7 @@ The set is built from what went well: tasks the seat completed that were never r
 - a tool used, or not used;
 - the reply or result contains some text.
 
-A judge seat comes in a later step.
+A `judge` check has the owner's rubric. A model (Haiku, through the org's gateway, `{ seat: 'evals-judge' }`) reads what woke the seat and what the run did: its replies, the task's result, its tool calls, and what it said. It answers `{"pass", "why"}`, and an answer it can't read is a fail. A judge check is calibrated like the others: it counts only once a seeded regression has failed it. Its cost is the variant's. The owner's evals page (`/evals`, in the sidebar) shows each seat's set and runs.
 
 **A variant** is one case under one charter and model, run on the scratch board `evals` on the same bus, never the org's:
 
