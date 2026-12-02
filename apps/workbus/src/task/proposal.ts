@@ -96,6 +96,31 @@ export function seatChanges(before: Record<string, any> | null, after: Record<st
   return out
 }
 
+/** A seat doc's charter as lines: its prose with the seat block left out, trimmed, blank ones dropped. */
+const charterLines = (body: string) => body.replace(BLOCK('seat'), '').split('\n').map((line) => line.trim()).filter(Boolean)
+const quoted = (line: string) => '"' + (line.length > 140 ? line.slice(0, 139) + '…' : line) + '"'
+
+/**
+ * The charter lines a seat doc's proposal removes and adds, in order: what applying it does to the
+ * charter, whatever its note says (phase 5's run: the operator's note said it removed a line its body
+ * replaced with a rule of its own). Past most, a count of the rest.
+ */
+export function charterChanges(before: string | null | undefined, after: string | null | undefined, most = 6): string[] {
+  if (!before || !after) return []
+  const [a, b] = [charterLines(before), charterLines(after)]
+  const notIn = (from: string[], other: string[]) => {
+    const left = new Map<string, number>()
+    for (const line of other) left.set(line, (left.get(line) ?? 0) + 1)
+    return from.filter((line) => {
+      const n = left.get(line) ?? 0
+      if (n > 0) left.set(line, n - 1)
+      return n === 0
+    })
+  }
+  const out = [...notIn(a, b).map((line) => 'removes the charter line ' + quoted(line)), ...notIn(b, a).map((line) => 'adds the charter line ' + quoted(line))]
+  return out.length > most ? [...out.slice(0, most), 'and ' + (out.length - most) + ' more charter lines'] : out
+}
+
 /** Sections a body adds, removes, or changes, by heading. */
 function sectionChanges(before: string, after: string): string[] {
   const sections = (body: string) => {
@@ -129,7 +154,7 @@ export function describe(task: Message, preview?: Preview | null): Proposal | nu
   if (path.startsWith('org/seats/') && !path.slice(10).includes('/')) {
     const seat = blockData(proposed, 'seat')
     if (isNew) return { kind: 'hire', mode: 'new', path, title: seat ? 'Creates the seat ' + seatWords(slug, seat) : 'Creates the seat ' + slug, changes: [], note, link: { to: 'seat', key: slug } }
-    const changes = seat ? seatChanges(blockData(preview?.current, 'seat'), seat) : []
+    const changes = [...(seat ? seatChanges(blockData(preview?.current, 'seat'), seat) : []), ...charterChanges(preview?.current, proposed)]
     return { kind: 'seat', mode: 'edit', path, title: 'Changes the seat ' + slug + (changes.length ? ': ' + changes[0] : ''), changes: changes.slice(1), note, link: { to: 'seat', key: slug } }
   }
   if (path.startsWith('org/teams/') && !path.slice(10).includes('/')) {

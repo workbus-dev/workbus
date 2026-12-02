@@ -46,6 +46,7 @@ const table = weekTable(weeks)
 check(table.includes('| @ada | 5 | 2 | 1 | 1 | 2 (oldest 4 h) | 1 | 1 | 1 |'), 'the table the operator reads first', table)
 const prompt = weeklyPrompt({ thread: '42', since: '2026-11-25T12:00:00.000Z', until: '2026-12-02T12:00:00.000Z', weeks, started: 'principal' })
 check(prompt.includes('started by the principal') && prompt.includes('thread #42') && prompt.includes(table) && prompt.includes('telemetry_sql') && prompt.includes('propose: true') && prompt.includes('ONE change') && prompt.includes('copied verbatim') && prompt.includes('propose nothing') && prompt.includes("TIMESTAMP '2026-11-25T12:00:00.000Z'"), 'the wake-up: who started it, where, the table, telemetry_sql over the week, one proposal with its queries, or none', prompt.slice(0, 200))
+check(prompt.includes('Change only the lines that cause it') && prompt.includes('leave it out') && prompt.includes('line by line'), 'and to change only the lines at fault, saying exactly which (the principal sees the change line by line)')
 
 const block = (data: unknown) => '```json#seat@2\n' + JSON.stringify(data, null, 2) + '\n```'
 const seatData = { name: 'Ada', occupant: { harness: 'pi', model: 'anthropic/claude-haiku-5-5' }, budget: { month: 5 } }

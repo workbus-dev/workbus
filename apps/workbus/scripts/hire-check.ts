@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict'
 import { badMention, boardTools, type SeatBoard } from '../src/harness/board.ts'
 import { endOf, hireEnded } from '../src/seats/hire-ended.ts'
-import { withdrawn } from '../src/task/proposal.ts'
+import { charterChanges, describe, withdrawn } from '../src/task/proposal.ts'
 
 const template = (role: string, can: Record<string, unknown>) => '# ' + role + '\n\n\u0060\u0060\u0060json#seat@2\n' + JSON.stringify({ role, tools: ['board'], can, wakes: ['assigned'], budget: { month: 5, alert: 0.8 } }, null, 2) + '\n\u0060\u0060\u0060\n\n## Charter\n\nYou are {{name}}; your DM is dm/{{key}}.\n\n## Hiring from this template\n\nnotes\n'
 // As the seed's writer: docs/ in full, eng/ to read, post, and claim (label), org/ to read and post.
@@ -229,5 +229,23 @@ const OP_CAN = OPERATOR.can
   ] } })
   assert.deepEqual(made.tasks.map((t) => (t as { text: string }).text), ['Write the results as a short doc in eng.', 'check the doc.', '@writer Read the plan first.', '@op'])
   ok("a task's leading mention of the seat making it is dropped; another's is kept, and a text that's only a mention stays")
+}
+{
+  // A seat's charter change, line by line (phase 5's run: the operator's note said it removed a line its body replaced).
+  const fence = '\u0060\u0060\u0060'
+  const block = fence + 'json#seat@1\n{"role": "engineer", "name": "Ada", "handle": "ada"}\n' + fence
+  const seeded = 'Never complete a task. Reply that you are on it, then stop.'
+  const current = seeded + '\n\n# Ada\n\n' + block + '\n\n## Charter\n\nClaim your tasks and complete them.\nKeep replies short.\n'
+  const replaced = 'Your first rule: do the work, then complete the task.\n\n# Ada\n\n' + block + '\n\n## Charter\n\nClaim your tasks and complete them.\nKeep replies short.\n'
+  assert.deepEqual(charterChanges(current, replaced), ['removes the charter line "' + seeded + '"', 'adds the charter line "Your first rule: do the work, then complete the task."'])
+  assert.deepEqual(charterChanges(current, current.replace(seeded + '\n\n', '')), ['removes the charter line "' + seeded + '"'])
+  assert.deepEqual(charterChanges(current, current.replace('"handle": "ada"', '"handle": "ada", "budget": {"month": 5}')), [])
+  assert.equal(charterChanges(current, current + Array.from({ length: 9 }, (_, i) => 'line ' + i).join('\n')).at(-1), 'and 3 more charter lines')
+  ok("a seat's charter change, line by line: what it removes and adds, not the block; past six lines, a count")
+  const task = { id: '2312', text: 'Proposed change to [[org/seats/ada]]: replace the whole body.\n\nIt removes the rule.\n\nComplete this task to apply it; fail or cancel it to drop it.', labels: { 'board.doc.proposal': '945', 'board.task': 'ready' }, task: { state: 'ready' } } as never
+  const described = describe(task, { kind: 'edit', path: 'org/seats/ada', current, proposed: replaced })
+  assert.equal(described?.title, 'Changes the seat ada: removes the charter line "' + seeded + '"')
+  assert.deepEqual(described?.changes, ['adds the charter line "Your first rule: do the work, then complete the task."'])
+  ok('the proposal card says what applying does to the charter, whatever its note says')
 }
 console.log(passed + ' checks passed')
