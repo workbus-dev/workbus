@@ -3,7 +3,7 @@
 // a seat changes (its charter, its model, or something an eval can't tell apart), the reply in its
 // thread, and each seat before and after a charter change.
 //   node scripts/weekly-check.ts
-import { nextWeekly, weekOf, weekTable, weeklyPrompt } from '../src/seats/weekly.ts'
+import { charterTable, nextWeekly, weekOf, weekTable, weeklyPrompt } from '../src/seats/weekly.ts'
 import { candidateOf, proposalReply, unmention } from '../src/evals/proposal.ts'
 import { chartersOf } from '../src/ops/model.ts'
 
@@ -77,5 +77,10 @@ const charters = chartersOf(
   ],
 )
 check(charters.map((row) => row.charter + ':' + row.completed + ':' + row.perTask).join() === '20:2:0.002,21:0:null,22:1:0.002', 'by charter: before (rev 20, 2 done), the seeded (rev 21, none done), and after (rev 22), each with cost per completed task (tasks only)', charters)
+// The wake-up carries the week by charter from the app's own records, current where Basin trails (phase 5's run: op's telemetry hadn't the last minutes' runs and outcomes).
+const byCharter = charterTable(charters)
+check(byCharter.includes('| @ada | 21 | 2026-12-02 10:00 | 3 | 0 | 0 | $0.0020 | — |') && byCharter.includes('| @ada | 20 | 2026-12-02 09:00 | 4 | 2 | 0 | $0.0040 | $0.0020 |') && charterTable([]) === 'No runs this week.', 'the by-charter table: each seat and revision, its runs, tasks completed and failed, cost, and per completed task', byCharter)
+const withCharters = weeklyPrompt({ thread: '42', since: '2026-11-25T12:00:00.000Z', until: '2026-12-02T12:00:00.000Z', weeks, started: 'schedule', charters })
+check(withCharters.includes(byCharter) && withCharters.includes('current to the minute') && withCharters.includes('trails the board by a few minutes') && withCharters.includes('the tables are current'), "the wake-up: the week by charter from the app's records, and that Basin trails them (where they disagree, the tables are current)")
 console.log(failures ? failures + ' failed' : 'all ok')
 if (failures) process.exitCode = 1

@@ -6,6 +6,8 @@
 // A charter proposal it makes is evaluated by the app before the principal decides (evals/proposal.ts).
 // Pure, so it's checked in node (scripts/weekly-check.ts).
 
+import type { ByCharter } from '../ops/model.ts'
+
 /** The weekly review's channel, and when it runs: Mondays at 08:00 UTC. */
 export const WEEKLY = 'ops/weekly'
 export const nextWeekly = (now: number) => {
@@ -51,6 +53,17 @@ export function weekOf(input: { seats: string[]; now: number; outcomes: readonly
   })
 }
 
+/** Runs and tasks per seat by charter (its doc's revision) this week, from the app's own records, current to the minute (Ops' by charter). */
+export function charterTable(rows: readonly ByCharter[]): string {
+  if (!rows.length) return 'No runs this week.'
+  const usd = (amount: number) => '$' + amount.toFixed(4)
+  return [
+    '| seat | charter (rev) | from | runs | tasks completed | tasks failed | cost | per completed task |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- |',
+    ...rows.map((r) => '| @' + r.seat + ' | ' + (r.charter ?? '—') + ' | ' + r.first.slice(0, 16).replace('T', ' ') + ' | ' + r.runs + ' | ' + r.completed + ' | ' + r.failedTasks + ' | ' + usd(r.cost) + ' | ' + (r.perTask === null ? '—' : usd(r.perTask)) + ' |'),
+  ].join('\n')
+}
+
 /** The week as a table the operator reads first. */
 export function weekTable(weeks: readonly SeatWeek[]): string {
   const rows = weeks.map((w) => '| @' + w.seat + ' | ' + w.given + ' | ' + w.completed + ' | ' + w.failed + ' | ' + w.reopened + ' | ' + w.open + (w.oldestOpenHours !== null ? ' (oldest ' + w.oldestOpenHours + ' h)' : '') + ' | ' + w.stuck + ' | ' + w.lapsed + ' | ' + w.stalled + ' |')
@@ -58,14 +71,15 @@ export function weekTable(weeks: readonly SeatWeek[]): string {
 }
 
 /** The wake-up the operator gets for the weekly review, in its thread. */
-export function weeklyPrompt(input: { thread: string; since: string; until: string; weeks: readonly SeatWeek[]; started: 'schedule' | 'principal' }): string {
+export function weeklyPrompt(input: { thread: string; since: string; until: string; weeks: readonly SeatWeek[]; started: 'schedule' | 'principal'; charters?: readonly ByCharter[] }): string {
   return [
     'The weekly review (design §8.5), ' + (input.started === 'principal' ? 'started by the principal' : 'on its schedule') + ', for ' + input.since.slice(0, 10) + ' to ' + input.until.slice(0, 10) + '. You are in thread #' + input.thread + ' of ' + WEEKLY + '.',
     'The week per seat, counted by code from the board and the watchdog (tasks for each seat in that time):',
     weekTable(input.weeks),
+    ...(input.charters ? ["Runs and tasks by charter (the seat doc's revision each ran on), from the app's own records, current to the minute:", charterTable(input.charters)] : []),
     '"Answered but left open" counts tasks the seat replied in and then didn\'t finish: work it took and didn\'t do. Any of those, or failed and reopened tasks, is a seat struggling, whatever the totals say.',
     'Your job: find the seat that struggles most this week, if any, and propose ONE change that would fix it, with the evidence.',
-    '1. Read the numbers with telemetry_sql (scope "all"): per seat, completed against failed, reopened, and canceled outcomes, and cost per completed task, in telemetry.outcomes_v1 (kind = \'task\', at >= TIMESTAMP \'' + input.since + '\'); and runs, their outcome, and cost in telemetry.runs_v1, grouped by seat and charter (the seat doc\'s revision), to see what changed since its last charter revision. A seat whose tasks stay open (given but not completed) struggles even when nothing failed: read its open tasks and their threads with your board tools to see what it did.',
+    '1. Read the numbers with telemetry_sql (scope "all"): per seat, completed against failed, reopened, and canceled outcomes, and cost per completed task, in telemetry.outcomes_v1 (kind = \'task\', at >= TIMESTAMP \'' + input.since + '\'); and runs, their outcome, and cost in telemetry.runs_v1, grouped by seat and charter (the seat doc\'s revision), to see what changed since its last charter revision. telemetry_sql reads Basin, which trails the board by a few minutes: runs and outcomes from the last minutes may not be there yet. Where its numbers and the tables above disagree, the tables are current: go by them, and say so in your note. A seat whose tasks stay open (given but not completed) struggles even when nothing failed: read its open tasks and their threads with your board tools to see what it did.',
     '2. If a seat struggles, read its seat doc (doc_read on org/seats/<seat>) and find the cause: often a line in its charter. Propose one change with doc_edit and propose: true on that doc: a charter revision (fix or remove the lines that cause it; keep the json block as it is), or a model, or a budget, in its block. Change only the lines that cause it: to drop a rule, leave it out, rather than writing another in its place. The principal sees your change line by line beside your note, so the note says exactly which lines you removed or added. Its note says what you found, then has a section "Queries" listing each telemetry_sql query you ran, copied verbatim (the SQL itself), each with the numbers it gave. The principal reads the evidence there.',
     '3. Then reply in this thread: which seat, why, and the proposal (#id). The app runs the proposed charter against the seat\'s eval set and replies with the result in the proposal\'s thread before the principal decides.',
     'If no seat struggles, reply in this thread saying so, with the numbers, and propose nothing. Propose at most one change.',
