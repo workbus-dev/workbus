@@ -304,7 +304,7 @@ export class AppHost extends DurableObject<Env> {
     const problem = codeProblem(code)
     if (problem) throw new Error('invalid_code: ' + problem)
     // A version's UI and API are part of it, hashed with its modules (a version without them hashes as before).
-    const text = canonical({ mainModule: code.mainModule, modules: code.modules, className: code.className, ...(code.ui !== undefined ? { ui: code.ui } : {}), ...(code.methods !== undefined ? { methods: code.methods } : {}) })
+    const text = canonical({ mainModule: code.mainModule, modules: code.modules, className: code.className, ...(code.ui !== undefined ? { ui: code.ui } : {}), ...(code.methods !== undefined ? { methods: code.methods } : {}), ...(code.types !== undefined ? { types: code.types } : {}), ...(code.context !== undefined ? { context: code.context } : {}) })
     const hash = await sha256(text)
     const there = this.ctx.storage.sql.exec('SELECT 1 FROM app_versions WHERE hash = ?', hash).toArray().length > 0
     if (!there) this.ctx.storage.sql.exec('INSERT INTO app_versions (hash, code, at, n) VALUES (?, ?, ?, (SELECT coalesce(max(n), 0) + 1 FROM app_versions))', hash, text, Date.now())
@@ -482,13 +482,13 @@ export class AppHost extends DurableObject<Env> {
   }
 
   /** A version's UI (design/workbus.md §7.3): head's, or a previewed version's, with its methods. Head's changes only when head moves. */
-  async ui(name: string, preview?: string | number | null): Promise<{ head: string | null; ui: string | null; methods: string[]; version: { hash: string; n: number | null; preview: boolean } | null }> {
+  async ui(name: string, preview?: string | number | null): Promise<{ head: string | null; ui: string | null; methods: string[]; types: Record<string, string>; version: { hash: string; n: number | null; preview: boolean } | null }> {
     this.#claim(name)
     const head = this.#get<string>('head')
     const which = this.#which(preview)
-    if (!which.hash) return { head, ui: null, methods: [], version: null }
+    if (!which.hash) return { head, ui: null, methods: [], types: {}, version: null }
     const code = this.#code(which.hash)
-    return { head, ui: code.ui ?? null, methods: code.methods ?? [], version: { hash: which.hash, n: this.#number(which.hash), preview: which.preview } }
+    return { head, ui: code.ui ?? null, methods: code.methods ?? [], types: code.types ?? {}, version: { hash: which.hash, n: this.#number(which.hash), preview: which.preview } }
   }
 
   /**
@@ -496,13 +496,15 @@ export class AppHost extends DurableObject<Env> {
    * method head's version names in its methods, on the Facet, with the app's grants as its HTTP has
    * them. Arguments and the answer are data, never stubs: anything else is refused.
    */
-  async call(name: string, method: string, args: unknown[], preview?: string | number | null): Promise<{ ok: true; value: unknown } | { ok: false; status: number; error: string }> {
+  async call(name: string, method: string, args: unknown[], preview?: string | number | null, caller?: { actor: string | null; kind: 'seat' | 'person' }): Promise<{ ok: true; value: unknown } | { ok: false; status: number; error: string }> {
     this.#claim(name)
     const which = this.#which(preview)
     if (!which.hash) return { ok: false, status: 404, error: which.preview ? 'no such version of ' + name + ' to preview' : name + ' has no version at head' }
     const code = this.#code(which.hash)
     if (!callable(code, method)) return { ok: false, status: 403, error: String(method) + " isn't one of " + name + "'s methods" + (code.methods?.length ? ' (' + code.methods.join(', ') + ')' : ': its version names none') }
     if (!Array.isArray(args) || !isData(args) || JSON.stringify(args).length > MAX_CALL_BYTES) return { ok: false, status: 400, error: 'arguments are a list of data (JSON), under ' + MAX_CALL_BYTES + ' bytes' }
+    // Who's calling, as data the app may read: its version asks for it (context), and gets it as each call's last argument.
+    if (code.context) args = [...args, { caller: caller ?? { actor: null, kind: 'person' } }]
     const facet = (which.preview ? await this.#previewFacet(name, which.hash) : await this.#facet(name, which.hash)) as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>
     let value: unknown
     try {

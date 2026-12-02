@@ -6,11 +6,29 @@
 import { WorkerEntrypoint } from 'cloudflare:workers'
 
 import { bus } from '../bus.ts'
+import type { AppsLookup } from '../org/reconcile.ts'
+import type { AppFacts } from '../org/rules.ts'
 import { reconcile, ORG_WAKE, SEAT_PREFIX, WATCHDOG_WAKE, SCHEDULES_PREFIX, type SeatStub } from '../org/reconcile.ts'
 import type { Delivered, DeliveredContext } from './seat.ts'
 import { APPS_WAKE, appOfChannel, cardAnswerOf, reconcileApps, type AppHostStub } from '../apps/reconcile.ts'
 import { POWERBOX_PREFIX } from '../apps/host.ts'
 import { appActor } from '../apps/manifest.ts'
+
+/**
+ * The apps seats name as tools (§7.5), as the org's reconciler checks them: an app exists when its
+ * spec doc applies (read again here, so an app applied a moment ago counts), and is live when a
+ * version is at head.
+ */
+export const appsLookup = (env: Env): AppsLookup => async (names) => {
+  const out = new Map<string, AppFacts>()
+  for (const name of names) {
+    const pass = await reconcileApps(bus(), appHostOf(env), { only: name }).catch(() => null)
+    const exists = Boolean(pass?.checked[0]?.manifest)
+    const head = exists ? ((await (env.APP_HOST.getByName(name) as unknown as { status(name: string): Promise<{ head: string | null }> }).status(name).catch(() => null))?.head ?? null) : null
+    out.set(name, { exists, live: head !== null })
+  }
+  return out
+}
 
 export const appHostOf = (env: Env) => (name: string) => env.APP_HOST.getByName(name) as unknown as AppHostStub
 
@@ -24,7 +42,7 @@ export class Wake extends WorkerEntrypoint<Env> {
     if (context.wake === ORG_WAKE) {
       if (context.actor !== APP) throw new Error("wake: the org's wake is the app's own, not " + context.actor + "'s")
       const doc = event.message ? (event.message.re ?? event.message.id) : (event.payload?.id ?? undefined)
-      const pass = await reconcile(bus(), seatOf(this.env), doc === undefined ? undefined : String(doc))
+      const pass = await reconcile(bus(), seatOf(this.env), doc === undefined ? undefined : String(doc), appsLookup(this.env))
       console.log('wake: org ' + event.type + ' at ' + event.cursor + ': ' + pass.applied.map((seat) => seat.seat + ' ' + seat.wake).join(', ') + (pass.replies.length ? '; replied in ' + pass.replies.join(', ') : ''))
       return { reconciled: pass.applied, problems: pass.plan.problems.length, replies: pass.replies }
     }

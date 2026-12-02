@@ -14,7 +14,7 @@ import { bus } from './bus.ts'
 import { sessionName, type SessionStub } from './harness/pi.ts'
 import { boot } from './org/boot.ts'
 import { reconcile } from './org/reconcile.ts'
-import { appHostOf, seatOf } from './seats/wake.ts'
+import { appHostOf, appsLookup, seatOf } from './seats/wake.ts'
 import { reconcileApps } from './apps/reconcile.ts'
 import type { AppStatus } from './apps/host.ts'
 import type { AppCode, Grants } from './apps/manifest.ts'
@@ -32,11 +32,12 @@ export { AppHost } from './apps/host.ts'
 export { AppBoard } from './apps/board.ts'
 export { AppAI } from './apps/ai.ts'
 export { CodeBoard } from './harness/code-board.ts'
+export { CodeApps } from './harness/code-apps.ts'
 
 /** Once per isolate: the org seeded, the reconciler's wake set, and a first pass (org/boot.ts). */
 let booting: Promise<unknown> | null = null
 function bootOnce(env: Env) {
-  booting ??= boot(bus(), seatOf(env)).then(
+  booting ??= boot(bus(), seatOf(env), appsLookup(env)).then(
     (booted) => console.log('org: seeded ' + (booted.seeded.join(', ') || 'nothing') + '; reconciler ' + booted.reconciler + '; ' + booted.pass.applied.map((seat) => seat.seat + ' ' + seat.wake).join(', ')),
     (error) => {
       booting = null
@@ -103,7 +104,7 @@ type HostStub = {
   requestRelease(name: string, ref: string, notes?: string): Promise<{ task: string | null; n: number | null; hash: string }>
   revoke(name: string, key: string): Promise<{ revoked: boolean; effective: Grants }>
   ui(name: string, preview?: string | null): Promise<{ head: string | null; ui: string | null; methods: string[]; version: { hash: string; n: number | null; preview: boolean } | null }>
-  call(name: string, method: string, args: unknown[], preview?: string | number | null): Promise<{ ok: true; value: unknown } | { ok: false; status: number; error: string }>
+  call(name: string, method: string, args: unknown[], preview?: string | number | null, caller?: { actor: string | null; kind: 'seat' | 'person' }): Promise<{ ok: true; value: unknown } | { ok: false; status: number; error: string }>
   askAgain(name: string, key: string): Promise<{ opened: string[] }>
 }
 
@@ -124,7 +125,8 @@ type HostStub = {
  */
 async function appsApi(env: Env, request: Request, name: string | undefined, what: string | undefined): Promise<Response> {
   if (crossSite(request)) return Response.json(CROSS_SITE, { status: 403 })
-  if ((await roleOf(env, request)) !== 'owner') return Response.json({ error: "only the board's owner manages apps" }, { status: 403 })
+  const me = await meOf(env, request)
+  if (me?.role !== 'owner') return Response.json({ error: "only the board's owner manages apps" }, { status: 403 })
   const hostOf = (app: string) => env.APP_HOST.getByName(app) as unknown as HostStub
   // The frame's two routes go straight to the AppHost: no spec doc read on every call.
   try {
@@ -133,7 +135,7 @@ async function appsApi(env: Env, request: Request, name: string | undefined, wha
       const input = (await request.json().catch(() => null)) as { method?: unknown; args?: unknown; preview?: unknown } | null
       if (!input || typeof input.method !== 'string') return Response.json({ error: 'a call is { method, args, preview? }' }, { status: 400 })
       const preview = typeof input.preview === 'string' || typeof input.preview === 'number' ? input.preview : null
-      const answer = await hostOf(name).call(name, input.method, (input.args ?? []) as unknown[], preview)
+      const answer = await hostOf(name).call(name, input.method, (input.args ?? []) as unknown[], preview, { actor: me.actor ?? null, kind: 'person' })
       return answer.ok ? Response.json({ value: answer.value }) : Response.json({ error: answer.error }, { status: answer.status })
     }
   } catch (error) {
@@ -153,7 +155,7 @@ async function appsApi(env: Env, request: Request, name: string | undefined, wha
   if (!input || typeof input !== 'object') return Response.json({ error: 'a JSON body' }, { status: 400 })
   const host = hostOf(name)
   try {
-    if (what === 'versions' && request.method === 'POST') return Response.json(await host.install(name, { mainModule: input.mainModule, modules: input.modules, className: input.className ?? check.manifest!.className, ...(input.ui !== undefined ? { ui: input.ui } : {}), ...(input.methods !== undefined ? { methods: input.methods } : {}) } as AppCode))
+    if (what === 'versions' && request.method === 'POST') return Response.json(await host.install(name, { mainModule: input.mainModule, modules: input.modules, className: input.className ?? check.manifest!.className, ...(input.ui !== undefined ? { ui: input.ui } : {}), ...(input.methods !== undefined ? { methods: input.methods } : {}), ...(input.types !== undefined ? { types: input.types } : {}), ...(input.context !== undefined ? { context: input.context } : {}) } as AppCode))
     if (what === 'releases' && request.method === 'POST') return Response.json(await host.requestRelease(name, String(input.version ?? input.hash ?? ''), typeof input.notes === 'string' ? input.notes : ''))
     if (what === 'revoke' && request.method === 'POST') return Response.json(await host.revoke(name, String(input.want)))
     if (what === 'ask' && request.method === 'POST') return Response.json(await host.askAgain(name, String(input.want)))
@@ -198,6 +200,11 @@ function withShellCsp(response: Response): Response {
 
 /** The role the bus gives the person asking (GET /me as them): their Access assertion, or in vite dev the dev token. */
 async function roleOf(env: Env, request: Request): Promise<string | null> {
+  return (await meOf(env, request))?.role ?? null
+}
+
+/** Who's asking, as the bus has them (GET /me as them): their actor and role, or null. */
+async function meOf(env: Env, request: Request): Promise<{ actor?: string; role?: string } | null> {
   const headers = new Headers()
   const assertion = request.headers.get('cf-access-jwt-assertion')
   if (assertion) headers.set('cf-access-jwt-assertion', assertion)
@@ -205,7 +212,7 @@ async function roleOf(env: Env, request: Request): Promise<string | null> {
   else return null
   const response = await env.BUS.fetch(new Request('https://bus.internal/b/' + BOARD + '/me', { headers }))
   if (!response.ok) return null
-  return ((await response.json()) as { role?: string }).role ?? null
+  return (await response.json()) as { actor?: string; role?: string }
 }
 
 /**
@@ -246,11 +253,11 @@ async function devEgress(request: Request, ctx: ExecutionContext): Promise<Respo
   return Response.json({ status: response.status, location: response.headers.get('location'), refused: response.headers.get('x-workbus-egress') === 'refused', body: body.slice(0, 300), bytes: body.length })
 }
 
-/** vite dev only: the code tool's run, as a seat's session runs it, without a model. POST { seat: { key, name, handle, can }, code, timeoutMs?, lingerMs?, request? }. */
+/** vite dev only: the code tool's run, as a seat's session runs it, without a model. POST { seat: { key, name, handle, can }, code, timeoutMs?, lingerMs?, request?, apps? }. */
 async function devCode(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-  const { seat, code, timeoutMs, lingerMs, request: asked } = (await request.json()) as { seat: { key: string; name: string; handle: string; can: Record<string, string[]> }; code: string; timeoutMs?: number; lingerMs?: number; request?: string }
+  const { seat, code, timeoutMs, lingerMs, request: asked, apps = [] } = (await request.json()) as { seat: { key: string; name: string; handle: string; can: Record<string, string[]> }; code: string; timeoutMs?: number; lingerMs?: number; request?: string; apps?: string[] }
   const started = Date.now()
-  const outcome = await runCode({ loader: env.LOADER as never, board: (deadline) => ctx.exports.CodeBoard({ props: { seat, deadline, request: asked ?? null } }), ...(timeoutMs ? { timeoutMs } : {}) }, code)
+  const outcome = await runCode({ loader: env.LOADER as never, board: (deadline) => ctx.exports.CodeBoard({ props: { seat, deadline, request: asked ?? null } }), ...(apps.length ? { apps: { names: apps, binding: (deadline: number) => ctx.exports.CodeApps({ props: { seat: { key: seat.key }, apps, deadline } }) } } : {}), ...(timeoutMs ? { timeoutMs } : {}) }, code)
   // As a session does, the caller can live on after the script's time (a Session is a Durable Object): the script mustn't.
   if (lingerMs) await new Promise((resolve) => setTimeout(resolve, Math.min(lingerMs, 10_000)))
   return Response.json({ ms: Date.now() - started, ...outcome, answer: codeAnswer(outcome) })
@@ -271,8 +278,8 @@ async function devWeb(request: Request, env: Env, ctx: ExecutionContext): Promis
 async function devSeat(request: Request, env: Env): Promise<Response> {
   const { seat, call, args = [] } = (await request.json()) as { seat?: string; call: string; args?: unknown[] }
   try {
-    if (call === 'reconcile') return Response.json(await reconcile(bus(), seatOf(env), args[0] as string | undefined))
-    if (call === 'boot') return Response.json(await boot(bus(), seatOf(env)))
+    if (call === 'reconcile') return Response.json(await reconcile(bus(), seatOf(env), args[0] as string | undefined, appsLookup(env)))
+    if (call === 'boot') return Response.json(await boot(bus(), seatOf(env), appsLookup(env)))
     if (call.startsWith('watch.')) return Response.json((await (env.WATCH.getByName('bus') as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>)[call.slice('watch.'.length)]!(...args)) ?? null)
     const stub = env.SEAT.getByName(seat!) as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>
     return Response.json((await stub[call]!(...args)) ?? null)

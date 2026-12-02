@@ -20,6 +20,8 @@ import { READY_DDL, UNCLAIMED_MS, WAITING_MS, cut, dueRows, hireOf, mark, nextDu
 
 /** What a run's tools say it used, for the brief: the web, the sandbox, running code. */
 const USES: Record<string, string> = { web_fetch: 'web', web_search: 'web', sandbox_exec: 'sandbox', exec: 'code', code: 'code' }
+/** What a run used, for the brief: its tools' tiers, and an app called from a script (app:<name>) as "app". */
+const useOf = (name: string) => USES[name] ?? (name.startsWith('app:') ? 'app' : undefined)
 
 /** The operator's key: it stays op when the operator is renamed (§5.8). */
 export const OPERATOR = 'op'
@@ -360,7 +362,7 @@ export class Watch extends DurableObject<Env> {
       .filter((fact) => fact.kind === 'completed' && fact.request === id && fact.task)
       .map((fact) => {
         const its = runs.filter((run) => run.task === fact.task || run.thread === fact.task)
-        const uses = [...new Set(its.flatMap((run) => run.tools.map((tool) => USES[tool.name]).filter((use): use is string => !!use)))]
+        const uses = [...new Set(its.flatMap((run) => run.tools.map((tool) => useOf(tool.name)).filter((use): use is string => !!use)))]
         const approvals = seats
           .flatMap((seat) => ((seat.status.holds ?? []) as { task: string; thread: string }[]).filter((hold) => hold.thread === fact.task))
           .map((hold) => ({ task: hold.task, decision: tasks.get(hold.task)?.task.answer?.decision ?? 'answered' }))

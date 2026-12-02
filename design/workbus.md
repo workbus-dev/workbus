@@ -444,7 +444,17 @@ An edit to the spec doc is a change request: the builder wakes on it (`{ docs: '
 
 ### 7.5 Apps as tools
 
-An app's class methods are its API, with types generated at build. A seat granted `app:<name>` calls them from Code Mode, so an app built for the principal is also a tool for the org.
+An app's class methods are its API. A seat whose doc names `app:<name>` in its tools (with `code`: an app is called from scripts) gets the app in its scripts as `apps.<name>.<method>(...)`, through the `CodeApps` loopback (props: the seat, the apps its doc names, the script's deadline). So an app built for the principal is also a tool for the org.
+- **What a call reaches.** Each call goes to the app's `AppHost`, and only there:
+  - only on head, never a preview;
+  - only to a method head's version lists in `methods`, never `seed`;
+  - with data in and out, as the UI's calls are.
+- **The reconciler checks the apps.** A seat doc naming an app with no spec doc that applies is refused, with a reply in its thread. An app with no live version applies, with a notice: its calls fail until a release is applied.
+- **Whose rights.** The app runs as itself, with its own grants, not the seat's. The seat reaches only what the app's methods choose to do: a seat that may not post in ops/ can still call an app method that does, because the principal granted the app that, and the app's code (reviewed at each release) decides when. That's the point of an app as a tool.
+- **Who's calling.** The app is told who's calling, as data it may read. A version whose `app.json` says `"context": true` gets `{ caller: { actor, kind } }` as each call's last argument: the seat's actor from a script, the person's from the UI. So an app can record who did what. It's opt-in, so a method's own arguments mean what they say for an app that doesn't ask.
+- **Types.** The model is told each granted app's methods, typed, in the code tool's description. The types come from `app.json`'s `types` (`"add": "(by?: number) => Promise<number>"`), which the builder writes and the starter has. A method with none is `(...args: unknown[]) => Promise<unknown>`. They're read from the live version when the seat is configured.
+- **Records.** A script that called an app records `app:<name>` in its run's tools, once per app. The brief reads that as "app".
+- **Approvals.** `approve: { 'app:<name>': … }` isn't built. A script's app calls happen inside one `code` call, so holding one would mean holding the whole script. `approve: { code: 'approval' }` holds every script, app calls included.
 
 ### 7.6 Webhooks
 

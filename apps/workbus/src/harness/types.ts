@@ -4,7 +4,7 @@
 import type { z } from 'zod'
 
 /** The tool tiers a seat doc grants (§5.4). Phase 2 builds board and computer; phase 3, web and sandbox; phase 4, code. */
-export type ToolTier = 'board' | 'computer' | 'sandbox' | 'web' | 'code'
+export type ToolTier = 'board' | 'computer' | 'sandbox' | 'web' | 'code' | `app:${string}`
 
 /** A seat, as a session needs it: who it is, what it may do, and what its prompt is made of. */
 export type SeatRef = {

@@ -172,8 +172,12 @@ export type AppCode = {
   className: string
   /** Its UI (design/workbus.md §7.3): one HTML document, scripts and styles inline, drawn at /apps/<name> in a sandboxed frame. */
   ui?: string
-  /** The methods of its class the UI may call (and, in step 6, seats granted app:<name>): its API, named by the version. */
+  /** The methods of its class the UI may call, and seats granted app:<name> (§7.5): its API, named by the version. */
   methods?: string[]
+  /** Each method's type, as the builder writes it in app.json ("(by?: number) => Promise<number>"): what a seat's model is told. */
+  types?: Record<string, string>
+  /** Whether each call's last argument is { caller: { actor, kind } }: who's calling, for an app that records who did what. */
+  context?: boolean
 }
 export const MAX_CODE_BYTES = 1_000_000
 export const MAX_UI_BYTES = 500_000
@@ -207,6 +211,14 @@ export function codeProblem(code: AppCode): string | null {
     }
     if (new Set(code.methods).size !== code.methods.length) return 'methods names one twice'
   }
+  if (code.types !== undefined) {
+    if (!code.types || typeof code.types !== 'object' || Array.isArray(code.types)) return 'types is { method: "(…) => Promise<…>" }'
+    for (const [method, type] of Object.entries(code.types)) {
+      if (!(code.methods ?? []).includes(method)) return 'types names ' + method + ", which isn't one of its methods"
+      if (typeof type !== 'string' || type.length > 300 || /[\n\r]/.test(type)) return 'the type of ' + method + ' is one line, at most 300 characters'
+    }
+  }
+  if (code.context !== undefined && typeof code.context !== 'boolean') return 'context is true or false'
   if (new TextEncoder().encode(canonical(code)).length > MAX_CODE_BYTES) return 'the code is over ' + MAX_CODE_BYTES + ' bytes'
   return null
 }
