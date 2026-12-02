@@ -673,7 +673,20 @@ Each phase ends with a real run recorded in STATUS.md.
    7. The principal edits the spec doc, and accepts the new version the builder makes.
 
    Done on 2026-12-02: request #2160 on workbus.dev reached every step (STATUS.md).
-5. **Improvement:** K2 session recording and replay, eval sets, the weekly loop, and the Ops views.
+5. **Improvement:** K2 session recording and replay, eval sets, the weekly loop, and the Ops views (§8). One PR per step, in order:
+   1. **Outcomes** (§8.3): what happened to the work (a task completed, failed, or reopened; a proposal or release applied or declined; the principal's reactions on seats' messages), with time to done and cost per completed task, joined to runs by thread and task, and sent to Basin as `outcomes_v1` beside `runs_v1`.
+   2. **Session recording** (§8.1): each Session's events (its prompt, the model's output, each tool call and answer) produced to a K2 stream by session, kept 30 days; a run on a seat's page opens its transcript (`runs.get`, `session.replay`).
+   3. **The Ops views** (§8.7, §9.3): Ops in the sidebar, with runs, spend, and outcomes per seat over time, failures, and apps' AI spend; and a read-only `telemetry` tool for seats over Basin SQL.
+   4. **Evals** (§8.4): a seat's eval set from its past tasks that went well, replayed from K2 (the wake-up, the thread as it was, the tools' answers); a candidate (a charter revision, a model) run against it on a scratch board, never the org's; deterministic checks where they can be, a judge seat where they can't, and a check counts only if it fails on a seeded regression.
+   5. **The weekly loop** (§8.5): a weekly schedule wakes the operator to read outcomes and runs with the telemetry tool, find where a seat struggles, and propose a change (a charter revision, a model, a budget) with its queries, numbers, and eval result; the principal applies or drops it, and Ops compares before and after by `charter`.
+
+   The principal approved (2026-12-02) creating its Cloudflare resources as their steps need them (the K2 stream and its subscription; the Basin stream, sink, and table for outcomes), each named in its PR; the read-only Basin SQL token (Basin SQL Read, Basin Catalog Read, R2 Storage Read, scoped to the account) is made by the principal. It's verified by one run:
+   1. Seats do a day's ordinary work, with one seeded regression: a charter change that makes Ada mishandle one kind of task.
+   2. The principal opens one of Ada's failed runs and reads its session.
+   3. Ops shows each seat's runs, spend, and outcomes, and Ada's failures.
+   4. The weekly loop runs (started by hand for the run), and the operator proposes fixing Ada's charter, with its evidence.
+   5. The proposal carries an eval: the fixed charter against Ada's eval set on the scratch board, passing where the seeded one fails.
+   6. The principal applies it, and Ops compares Ada before and after.
 
 ## 13. Risks
 
