@@ -43,8 +43,12 @@ export class Transcripts extends DurableObject<Env> {
   #consumer(): Consumer | null {
     const env = this.#env
     if (env.TRANSCRIPTS) {
-      if (!env.K2_CONSUME_TOKEN || !env.K2_TRANSCRIPTS_STREAM || !env.K2_TRANSCRIPTS_SUBSCRIPTION) return null
-      return httpConsumer({ stream: env.K2_TRANSCRIPTS_STREAM, subscription: env.K2_TRANSCRIPTS_SUBSCRIPTION, token: env.K2_CONSUME_TOKEN })
+      // Not set yet (wrangler.jsonc's K2_SUBSCRIPTION_ID placeholder, a missing secret): nothing is read, and records wait in K2.
+      const id = (value: string | undefined) => (value && /^[0-9a-f]{32}$/.test(value) ? value : null)
+      const stream = id(env.K2_TRANSCRIPTS_STREAM)
+      const subscription = id(env.K2_TRANSCRIPTS_SUBSCRIPTION)
+      if (!env.K2_CONSUME_TOKEN || !stream || !subscription) return null
+      return httpConsumer({ stream, subscription, token: env.K2_CONSUME_TOKEN })
     }
     if (!import.meta.env.DEV) return null
     return { consume: async (max) => this.#localConsume(max), ack: async (batch) => this.#localAck(batch) }
