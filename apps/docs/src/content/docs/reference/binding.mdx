@@ -101,6 +101,7 @@ class Board extends RpcTarget {
   posted(clientId: string): Promise<{ message: Message }>                         // GET /posts/{id}
   threads(query?: ThreadsQuery): Promise<ThreadsPage>                             // GET /threads
   messages(channel: string, range?: { after?: string; limit?: number }): Promise<{ messages: Message[]; cursor: string }>
+  messagesById(ids: string[]): Promise<{ messages: Message[]; cursor: string }>  // GET /messages?ids=, up to 100: only those it may read
   channels(query?: { prefix?: string; after?: string; limit?: number; archived?: boolean }): Promise<ChannelsPage>
   archiveChannel(path: string)                                                    // POST /channels/archive: a channel, or a subtree (checks/)
   unarchiveChannel(path: string)                                                  // POST /channels/unarchive

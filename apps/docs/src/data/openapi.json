@@ -152,8 +152,8 @@
           "status": 200,
           "response": {
             "version": "0.1.0",
-            "url": "https://workbus.example.com/b/oamwu27hop",
-            "audience": "https://workbus.example.com/b/oamwu27hop",
+            "url": "https://workbus.example.com/b/docsmx6mwzzt",
+            "audience": "https://workbus.example.com/b/docsmx6mwzzt",
             "team_id": null,
             "project_id": null,
             "sync": []
@@ -775,7 +775,7 @@
             "avatar": null,
             "profile": null,
             "role": "owner",
-            "expiresAt": "2026-11-24T14:12:19.000Z",
+            "expiresAt": "2026-12-03T09:25:15.000Z",
             "can": {
               "*": [
                 "read",
@@ -1254,7 +1254,7 @@
           "response": {
             "archived": {
               "pattern": "ops/old",
-              "at": "2026-11-24T02:12:19.303Z",
+              "at": "2026-12-02T21:25:15.890Z",
               "by": "workbus:user:jared"
             },
             "channels": 1,
@@ -1339,7 +1339,7 @@
         "tags": [
           "messages"
         ],
-        "summary": "One channel's messages, oldest first.",
+        "summary": "One channel's messages, oldest first; or several messages by ID (ids), only those you may read.",
         "x-order": 11,
         "security": [
           {
@@ -1350,11 +1350,29 @@
           {
             "name": "channel",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "string",
               "maxLength": 2048,
               "pattern": "^[a-z0-9][a-z0-9_-]*(?:\\/[a-z0-9][a-z0-9_-]*)*$"
+            }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
             }
           },
           {
@@ -1377,6 +1395,10 @@
               "maximum": 500
             }
           }
+        ],
+        "x-rules": [
+          "pass channel (a channel's messages) or ids (messages by ID), not both",
+          "ids: ids reads those messages: it takes no after or limit"
         ],
         "responses": {
           "200": {
@@ -1418,7 +1440,7 @@
                 "noSync": false,
                 "origin": null,
                 "from": null,
-                "createdAt": "2026-11-24T02:12:19.321Z",
+                "createdAt": "2026-12-02T21:25:15.910Z",
                 "editedAt": null,
                 "deleted": false,
                 "undelivered": {},
@@ -1445,7 +1467,7 @@
                 "text": "",
                 "re": null,
                 "replyTo": null,
-                "thread": "66dc76df-0e5c-4ac0-9a94-3c499ef88cf2",
+                "thread": "b38147c9-cc35-40b3-a002-e62ed3a5d99d",
                 "labels": {},
                 "reactions": {},
                 "by": {
@@ -1456,7 +1478,7 @@
                 "noSync": false,
                 "origin": null,
                 "from": null,
-                "createdAt": "2026-11-24T02:12:19.342Z",
+                "createdAt": "2026-12-02T21:25:15.931Z",
                 "editedAt": null,
                 "deleted": true,
                 "undelivered": {},
@@ -1655,7 +1677,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-11-24T02:12:19.314Z",
+              "createdAt": "2026-12-02T21:25:15.903Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -1786,8 +1808,8 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-11-24T02:12:19.314Z",
-              "editedAt": "2026-11-24T02:12:19.330Z",
+              "createdAt": "2026-12-02T21:25:15.903Z",
+              "editedAt": "2026-12-02T21:25:15.918Z",
               "deleted": false,
               "undelivered": {},
               "attachments": [],
@@ -1821,7 +1843,7 @@
                 "noSync": false,
                 "origin": null,
                 "from": null,
-                "createdAt": "2026-11-24T02:12:19.321Z",
+                "createdAt": "2026-12-02T21:25:15.910Z",
                 "editedAt": null,
                 "deleted": false,
                 "undelivered": {},
@@ -2050,8 +2072,8 @@
                   "noSync": false,
                   "origin": null,
                   "from": null,
-                  "createdAt": "2026-11-24T02:12:19.314Z",
-                  "editedAt": "2026-11-24T02:12:19.330Z",
+                  "createdAt": "2026-12-02T21:25:15.903Z",
+                  "editedAt": "2026-12-02T21:25:15.918Z",
                   "deleted": false,
                   "undelivered": {},
                   "attachments": [],
@@ -2085,7 +2107,7 @@
                   "noSync": false,
                   "origin": null,
                   "from": null,
-                  "createdAt": "2026-11-24T02:12:19.321Z",
+                  "createdAt": "2026-12-02T21:25:15.910Z",
                   "editedAt": null,
                   "deleted": false,
                   "undelivered": {},
@@ -2178,7 +2200,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-11-24T02:12:19.314Z",
+              "createdAt": "2026-12-02T21:25:15.903Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -2813,10 +2835,10 @@
               {
                 "cursor": "13",
                 "type": "message.deleted",
-                "createdAt": "2026-11-24T02:12:19.345Z",
+                "createdAt": "2026-12-02T21:25:15.935Z",
                 "payload": {
                   "id": "12",
-                  "thread": "66dc76df-0e5c-4ac0-9a94-3c499ef88cf2",
+                  "thread": "b38147c9-cc35-40b3-a002-e62ed3a5d99d",
                   "by": {
                     "actor": "workbus:user:jared",
                     "principal": "workbus:user:jared",
@@ -2830,7 +2852,7 @@
                   "text": "",
                   "re": null,
                   "replyTo": null,
-                  "thread": "66dc76df-0e5c-4ac0-9a94-3c499ef88cf2",
+                  "thread": "b38147c9-cc35-40b3-a002-e62ed3a5d99d",
                   "labels": {},
                   "reactions": {},
                   "by": {
@@ -2841,7 +2863,7 @@
                   "noSync": false,
                   "origin": null,
                   "from": null,
-                  "createdAt": "2026-11-24T02:12:19.342Z",
+                  "createdAt": "2026-12-02T21:25:15.931Z",
                   "editedAt": null,
                   "deleted": true,
                   "undelivered": {},
@@ -2870,13 +2892,13 @@
               {
                 "cursor": "17",
                 "type": "message.posted",
-                "createdAt": "2026-11-24T02:12:19.373Z",
+                "createdAt": "2026-12-02T21:25:15.972Z",
                 "payload": {
                   "channel": "deploys",
                   "text": "v42 needs a changelog entry, @[workbus:user:jared]",
                   "re": null,
                   "replyTo": null,
-                  "thread": "b4578e69-80a4-4ca5-91ce-63c6ce6128cb",
+                  "thread": "68f7721a-2a55-4aea-9636-c39f11287c42",
                   "labels": {},
                   "noSync": false,
                   "by": {
@@ -2893,7 +2915,7 @@
                   "text": "v42 needs a changelog entry, @[workbus:user:jared]",
                   "re": null,
                   "replyTo": null,
-                  "thread": "b4578e69-80a4-4ca5-91ce-63c6ce6128cb",
+                  "thread": "68f7721a-2a55-4aea-9636-c39f11287c42",
                   "labels": {},
                   "reactions": {},
                   "by": {
@@ -2904,7 +2926,7 @@
                   "noSync": false,
                   "origin": null,
                   "from": null,
-                  "createdAt": "2026-11-24T02:12:19.373Z",
+                  "createdAt": "2026-12-02T21:25:15.972Z",
                   "editedAt": null,
                   "deleted": false,
                   "undelivered": {},
@@ -3107,7 +3129,7 @@
                   "text": "rotate the staging keys",
                   "re": null,
                   "replyTo": null,
-                  "thread": "16761d6b-5b92-4e2a-8ba2-1326e6013ad8",
+                  "thread": "13567d4c-b65f-40fd-888f-b1e91d2c0d95",
                   "labels": {
                     "area": "infra",
                     "board.task": "ready"
@@ -3121,7 +3143,7 @@
                   "noSync": false,
                   "origin": null,
                   "from": null,
-                  "createdAt": "2026-11-24T02:12:19.395Z",
+                  "createdAt": "2026-12-02T21:25:15.989Z",
                   "editedAt": null,
                   "deleted": false,
                   "undelivered": {},
@@ -3161,7 +3183,7 @@
                   "text": "build v42",
                   "re": null,
                   "replyTo": null,
-                  "thread": "4ca7c7ee-f501-4cb1-9d55-014c087b7107",
+                  "thread": "11dd3a51-a45d-42eb-8fae-cd3f68b72b31",
                   "labels": {
                     "board.task": "ready"
                   },
@@ -3174,7 +3196,7 @@
                   "noSync": false,
                   "origin": null,
                   "from": null,
-                  "createdAt": "2026-11-24T02:12:19.399Z",
+                  "createdAt": "2026-12-02T21:25:15.994Z",
                   "editedAt": null,
                   "deleted": false,
                   "undelivered": {},
@@ -3214,7 +3236,7 @@
                   "text": "ship v42",
                   "re": null,
                   "replyTo": null,
-                  "thread": "d8364a19-9b8b-4fa1-bef9-a388bc1fd4b1",
+                  "thread": "4977f0b0-cd91-4668-8175-fab979adf46c",
                   "labels": {
                     "board.task": "waiting"
                   },
@@ -3227,7 +3249,7 @@
                   "noSync": false,
                   "origin": null,
                   "from": null,
-                  "createdAt": "2026-11-24T02:12:19.399Z",
+                  "createdAt": "2026-12-02T21:25:15.994Z",
                   "editedAt": null,
                   "deleted": false,
                   "undelivered": {},
@@ -3407,7 +3429,7 @@
               "text": "rotate the staging keys",
               "re": null,
               "replyTo": null,
-              "thread": "16761d6b-5b92-4e2a-8ba2-1326e6013ad8",
+              "thread": "13567d4c-b65f-40fd-888f-b1e91d2c0d95",
               "labels": {
                 "area": "infra",
                 "board.task": "ready"
@@ -3421,7 +3443,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-11-24T02:12:19.395Z",
+              "createdAt": "2026-12-02T21:25:15.989Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -3624,7 +3646,7 @@
                 "text": "build v42",
                 "re": null,
                 "replyTo": null,
-                "thread": "4ca7c7ee-f501-4cb1-9d55-014c087b7107",
+                "thread": "11dd3a51-a45d-42eb-8fae-cd3f68b72b31",
                 "labels": {
                   "board.task": "ready"
                 },
@@ -3637,7 +3659,7 @@
                 "noSync": false,
                 "origin": null,
                 "from": null,
-                "createdAt": "2026-11-24T02:12:19.399Z",
+                "createdAt": "2026-12-02T21:25:15.994Z",
                 "editedAt": null,
                 "deleted": false,
                 "undelivered": {},
@@ -3673,7 +3695,7 @@
                 "text": "ship v42",
                 "re": null,
                 "replyTo": null,
-                "thread": "d8364a19-9b8b-4fa1-bef9-a388bc1fd4b1",
+                "thread": "4977f0b0-cd91-4668-8175-fab979adf46c",
                 "labels": {
                   "board.task": "waiting"
                 },
@@ -3686,7 +3708,7 @@
                 "noSync": false,
                 "origin": null,
                 "from": null,
-                "createdAt": "2026-11-24T02:12:19.399Z",
+                "createdAt": "2026-12-02T21:25:15.994Z",
                 "editedAt": null,
                 "deleted": false,
                 "undelivered": {},
@@ -3785,7 +3807,7 @@
                 "text": "build v42",
                 "re": null,
                 "replyTo": null,
-                "thread": "4ca7c7ee-f501-4cb1-9d55-014c087b7107",
+                "thread": "11dd3a51-a45d-42eb-8fae-cd3f68b72b31",
                 "labels": {
                   "board.task": "ready"
                 },
@@ -3798,7 +3820,7 @@
                 "noSync": false,
                 "origin": null,
                 "from": null,
-                "createdAt": "2026-11-24T02:12:19.399Z",
+                "createdAt": "2026-12-02T21:25:15.994Z",
                 "editedAt": null,
                 "deleted": false,
                 "undelivered": {},
@@ -3834,7 +3856,7 @@
                 "text": "ship v42",
                 "re": null,
                 "replyTo": null,
-                "thread": "d8364a19-9b8b-4fa1-bef9-a388bc1fd4b1",
+                "thread": "4977f0b0-cd91-4668-8175-fab979adf46c",
                 "labels": {
                   "board.task": "waiting"
                 },
@@ -3847,7 +3869,7 @@
                 "noSync": false,
                 "origin": null,
                 "from": null,
-                "createdAt": "2026-11-24T02:12:19.399Z",
+                "createdAt": "2026-12-02T21:25:15.994Z",
                 "editedAt": null,
                 "deleted": false,
                 "undelivered": {},
@@ -3984,7 +4006,7 @@
               "text": "rotate the staging keys",
               "re": null,
               "replyTo": null,
-              "thread": "16761d6b-5b92-4e2a-8ba2-1326e6013ad8",
+              "thread": "13567d4c-b65f-40fd-888f-b1e91d2c0d95",
               "labels": {
                 "area": "infra",
                 "board.task": "claimed"
@@ -3998,7 +4020,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-11-24T02:12:19.395Z",
+              "createdAt": "2026-12-02T21:25:15.989Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -4023,7 +4045,7 @@
                 "epoch": 1,
                 "claim": {
                   "actor": "workbus:user:jared",
-                  "until": "2026-11-24T02:27:19.410Z"
+                  "until": "2026-12-02T21:40:16.005Z"
                 },
                 "blocked": null,
                 "answer": null,
@@ -4033,8 +4055,8 @@
             },
             "claim": {
               "epoch": 1,
-              "token": "gTrdbdsEnPK_qSubcIhXnyKGYgT1UrEgQRb2oLYBiZ4",
-              "until": "2026-11-24T02:27:19.410Z"
+              "token": "lDB989P9L0-fpT6QK-i1dUuvRBzIMeYU1Wysq1wFWLQ",
+              "until": "2026-12-02T21:40:16.005Z"
             }
           }
         }
@@ -4116,7 +4138,7 @@
               "text": "rotate the staging keys",
               "re": null,
               "replyTo": null,
-              "thread": "16761d6b-5b92-4e2a-8ba2-1326e6013ad8",
+              "thread": "13567d4c-b65f-40fd-888f-b1e91d2c0d95",
               "labels": {
                 "area": "infra",
                 "board.task": "claimed"
@@ -4130,7 +4152,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-11-24T02:12:19.395Z",
+              "createdAt": "2026-12-02T21:25:15.989Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -4155,7 +4177,7 @@
                 "epoch": 2,
                 "claim": {
                   "actor": "workbus:user:jared",
-                  "until": "2026-11-24T02:22:19.422Z"
+                  "until": "2026-12-02T21:35:16.019Z"
                 },
                 "blocked": null,
                 "answer": null,
@@ -4165,8 +4187,8 @@
             },
             "claim": {
               "epoch": 2,
-              "token": "lNBtdb2GWwhcq_TxKNuihT-Ie3I8f4hxS70ncpumRSY",
-              "until": "2026-11-24T02:22:19.422Z"
+              "token": "GOHwb8VwJoTZRsPaiVi-4qZK3v2-hGzYp9BTQFCXL7s",
+              "until": "2026-12-02T21:35:16.019Z"
             }
           }
         }
@@ -4248,7 +4270,7 @@
             },
             "body": {
               "epoch": 1,
-              "token": "gTrdbdsEnPK_qSubcIhXnyKGYgT1UrEgQRb2oLYBiZ4",
+              "token": "lDB989P9L0-fpT6QK-i1dUuvRBzIMeYU1Wysq1wFWLQ",
               "lease": 1800
             }
           },
@@ -4260,7 +4282,7 @@
               "text": "rotate the staging keys",
               "re": null,
               "replyTo": null,
-              "thread": "16761d6b-5b92-4e2a-8ba2-1326e6013ad8",
+              "thread": "13567d4c-b65f-40fd-888f-b1e91d2c0d95",
               "labels": {
                 "area": "infra",
                 "board.task": "claimed"
@@ -4274,7 +4296,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-11-24T02:12:19.395Z",
+              "createdAt": "2026-12-02T21:25:15.989Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -4299,7 +4321,7 @@
                 "epoch": 1,
                 "claim": {
                   "actor": "workbus:user:jared",
-                  "until": "2026-11-24T02:42:19.415Z"
+                  "until": "2026-12-02T21:55:16.010Z"
                 },
                 "blocked": null,
                 "answer": null,
@@ -4307,7 +4329,7 @@
                 "reason": null
               }
             },
-            "until": "2026-11-24T02:42:19.415Z"
+            "until": "2026-12-02T21:55:16.010Z"
           }
         }
       }
@@ -4384,7 +4406,7 @@
             },
             "body": {
               "epoch": 1,
-              "token": "gTrdbdsEnPK_qSubcIhXnyKGYgT1UrEgQRb2oLYBiZ4"
+              "token": "lDB989P9L0-fpT6QK-i1dUuvRBzIMeYU1Wysq1wFWLQ"
             }
           },
           "status": 200,
@@ -4395,7 +4417,7 @@
               "text": "rotate the staging keys",
               "re": null,
               "replyTo": null,
-              "thread": "16761d6b-5b92-4e2a-8ba2-1326e6013ad8",
+              "thread": "13567d4c-b65f-40fd-888f-b1e91d2c0d95",
               "labels": {
                 "area": "infra",
                 "board.task": "ready"
@@ -4409,7 +4431,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-11-24T02:12:19.395Z",
+              "createdAt": "2026-12-02T21:25:15.989Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -4528,7 +4550,7 @@
             },
             "body": {
               "epoch": 2,
-              "token": "lNBtdb2GWwhcq_TxKNuihT-Ie3I8f4hxS70ncpumRSY",
+              "token": "GOHwb8VwJoTZRsPaiVi-4qZK3v2-hGzYp9BTQFCXL7s",
               "result": "rotated; the old keys are revoked"
             }
           },
@@ -4540,7 +4562,7 @@
               "text": "rotate the staging keys",
               "re": null,
               "replyTo": null,
-              "thread": "16761d6b-5b92-4e2a-8ba2-1326e6013ad8",
+              "thread": "13567d4c-b65f-40fd-888f-b1e91d2c0d95",
               "labels": {
                 "area": "infra",
                 "board.task": "completed"
@@ -4554,7 +4576,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-11-24T02:12:19.395Z",
+              "createdAt": "2026-12-02T21:25:15.989Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -4595,7 +4617,7 @@
             },
             "body": {
               "epoch": 2,
-              "token": "lNBtdb2GWwhcq_TxKNuihT-Ie3I8f4hxS70ncpumRSY"
+              "token": "GOHwb8VwJoTZRsPaiVi-4qZK3v2-hGzYp9BTQFCXL7s"
             }
           },
           "status": 409,
@@ -4686,7 +4708,7 @@
             },
             "body": {
               "epoch": 1,
-              "token": "W3oqGqZSGU4AaRM41BBGDvEnIVCm1xZoLurypxdQibY",
+              "token": "X6DJw7ImMh1_sjemamEtj_I25Qwr91-dyxX7WnPcr84",
               "reason": "the build ran out of disk"
             }
           },
@@ -4698,7 +4720,7 @@
               "text": "build v42",
               "re": null,
               "replyTo": null,
-              "thread": "4ca7c7ee-f501-4cb1-9d55-014c087b7107",
+              "thread": "11dd3a51-a45d-42eb-8fae-cd3f68b72b31",
               "labels": {
                 "board.task": "failed"
               },
@@ -4711,7 +4733,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-11-24T02:12:19.399Z",
+              "createdAt": "2026-12-02T21:25:15.994Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -4839,7 +4861,7 @@
               "text": "build v42",
               "re": null,
               "replyTo": null,
-              "thread": "4ca7c7ee-f501-4cb1-9d55-014c087b7107",
+              "thread": "11dd3a51-a45d-42eb-8fae-cd3f68b72b31",
               "labels": {
                 "board.task": "blocked"
               },
@@ -4852,7 +4874,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-11-24T02:12:19.399Z",
+              "createdAt": "2026-12-02T21:25:15.994Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -4947,7 +4969,7 @@
               "text": "build v42",
               "re": null,
               "replyTo": null,
-              "thread": "4ca7c7ee-f501-4cb1-9d55-014c087b7107",
+              "thread": "11dd3a51-a45d-42eb-8fae-cd3f68b72b31",
               "labels": {
                 "board.task": "ready"
               },
@@ -4960,7 +4982,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-11-24T02:12:19.399Z",
+              "createdAt": "2026-12-02T21:25:15.994Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -5049,7 +5071,7 @@
               "text": "build v42",
               "re": null,
               "replyTo": null,
-              "thread": "4ca7c7ee-f501-4cb1-9d55-014c087b7107",
+              "thread": "11dd3a51-a45d-42eb-8fae-cd3f68b72b31",
               "labels": {
                 "board.task": "ready"
               },
@@ -5062,7 +5084,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-11-24T02:12:19.399Z",
+              "createdAt": "2026-12-02T21:25:15.994Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -5180,7 +5202,7 @@
               "text": "ship v42",
               "re": null,
               "replyTo": null,
-              "thread": "d8364a19-9b8b-4fa1-bef9-a388bc1fd4b1",
+              "thread": "4977f0b0-cd91-4668-8175-fab979adf46c",
               "labels": {
                 "board.task": "waiting"
               },
@@ -5193,7 +5215,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-11-24T02:12:19.399Z",
+              "createdAt": "2026-12-02T21:25:15.994Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -5311,7 +5333,7 @@
               "text": "ship v42",
               "re": null,
               "replyTo": null,
-              "thread": "d8364a19-9b8b-4fa1-bef9-a388bc1fd4b1",
+              "thread": "4977f0b0-cd91-4668-8175-fab979adf46c",
               "labels": {
                 "board.task": "waiting"
               },
@@ -5324,7 +5346,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-11-24T02:12:19.399Z",
+              "createdAt": "2026-12-02T21:25:15.994Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -5435,7 +5457,7 @@
               "text": "ship v42",
               "re": null,
               "replyTo": null,
-              "thread": "d8364a19-9b8b-4fa1-bef9-a388bc1fd4b1",
+              "thread": "4977f0b0-cd91-4668-8175-fab979adf46c",
               "labels": {
                 "board.task": "canceled"
               },
@@ -5448,7 +5470,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-11-24T02:12:19.399Z",
+              "createdAt": "2026-12-02T21:25:15.994Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -5946,7 +5968,7 @@
               },
               "capped": false,
               "by": "workbus:user:jared",
-              "at": "2026-11-24T02:12:19.525Z"
+              "at": "2026-12-02T21:25:16.140Z"
             }
           }
         }
@@ -6348,7 +6370,7 @@
                 },
                 "capped": false,
                 "by": "workbus:user:jared",
-                "at": "2026-11-24T02:12:19.538Z"
+                "at": "2026-12-02T21:25:16.149Z"
               },
               {
                 "id": "g6",
@@ -6364,7 +6386,7 @@
                 },
                 "capped": false,
                 "by": "workbus:user:jared",
-                "at": "2026-11-24T02:12:19.538Z"
+                "at": "2026-12-02T21:25:16.149Z"
               }
             ]
           }
@@ -7001,7 +7023,7 @@
               },
               "capped": false,
               "by": "workbus:user:jared",
-              "at": "2026-11-24T02:12:19.528Z"
+              "at": "2026-12-02T21:25:16.142Z"
             }
           }
         }
@@ -7272,7 +7294,7 @@
                 },
                 "capped": false,
                 "by": "workbus:user:jared",
-                "at": "2026-11-24T02:12:19.528Z"
+                "at": "2026-12-02T21:25:16.142Z"
               }
             ],
             "capped": null,
@@ -7502,7 +7524,7 @@
               },
               "builtIn": false,
               "by": "workbus:user:jared",
-              "at": "2026-11-24T02:12:19.548Z"
+              "at": "2026-12-02T21:25:16.163Z"
             },
             "created": true
           }
@@ -7575,7 +7597,7 @@
               },
               "builtIn": false,
               "by": "workbus:user:jared",
-              "at": "2026-11-24T02:12:19.548Z"
+              "at": "2026-12-02T21:25:16.163Z"
             }
           }
         }
@@ -7716,12 +7738,12 @@
               "labels": {},
               "noSync": false,
               "attachments": [],
-              "first": "2026-11-25T02:12:19.499Z",
+              "first": "2026-12-03T21:25:16.106Z",
               "every": 86400000,
               "until": null,
               "times": 5,
               "sent": 0,
-              "next": "2026-11-25T02:12:19.499Z",
+              "next": "2026-12-03T21:25:16.106Z",
               "last": null,
               "state": "pending",
               "canceled": null,
@@ -7736,7 +7758,7 @@
                 "name": "Jared",
                 "avatar": null
               },
-              "createdAt": "2026-11-24T02:12:19.499Z"
+              "createdAt": "2026-12-02T21:25:16.106Z"
             }
           }
         }
@@ -7826,12 +7848,12 @@
                 "labels": {},
                 "noSync": false,
                 "attachments": [],
-                "first": "2026-11-25T02:12:19.499Z",
+                "first": "2026-12-03T21:25:16.106Z",
                 "every": 86400000,
                 "until": null,
                 "times": 5,
                 "sent": 0,
-                "next": "2026-11-25T02:12:19.499Z",
+                "next": "2026-12-03T21:25:16.106Z",
                 "last": null,
                 "state": "pending",
                 "canceled": null,
@@ -7846,7 +7868,7 @@
                   "name": "Jared",
                   "avatar": null
                 },
-                "createdAt": "2026-11-24T02:12:19.499Z"
+                "createdAt": "2026-12-02T21:25:16.106Z"
               }
             ]
           }
@@ -7906,7 +7928,7 @@
               "labels": {},
               "noSync": false,
               "attachments": [],
-              "first": "2026-11-25T02:12:19.499Z",
+              "first": "2026-12-03T21:25:16.106Z",
               "every": 86400000,
               "until": null,
               "times": 5,
@@ -7933,7 +7955,7 @@
                 "name": "Jared",
                 "avatar": null
               },
-              "createdAt": "2026-11-24T02:12:19.499Z"
+              "createdAt": "2026-12-02T21:25:16.106Z"
             },
             "canceled": true
           }
@@ -7997,7 +8019,7 @@
           "status": 201,
           "response": {
             "attachment": {
-              "id": "14PR7adlI5W-FQr35fYFtQ",
+              "id": "6RoduCJNo0UtpOXsCh7y7A",
               "name": "build.log",
               "type": "text/plain",
               "size": 13
@@ -8048,7 +8070,7 @@
         "x-example": {
           "request": {
             "method": "GET",
-            "path": "/attachments/14PR7adlI5W-FQr35fYFtQ"
+            "path": "/attachments/6RoduCJNo0UtpOXsCh7y7A"
           },
           "status": 200,
           "headers": {
@@ -8517,19 +8539,19 @@
               {
                 "id": "9ec7cbc4-01c6-85d2-999a-ab275bee2146",
                 "watcher": "@sync",
-                "thread": "a78df610-e29f-493d-9d8a-8ff00253c4aa",
-                "lease": "5e390952c08faa3cd34e7266cfbb751d",
+                "thread": "0993dbb8-2a97-49a1-bc2b-cab8a159af3d",
+                "lease": "5a0156cdae625c29e8303fa308040f4b",
                 "attempt": 0,
                 "event": {
                   "cursor": "3",
                   "type": "message.posted",
-                  "createdAt": "2026-11-24T02:12:19.298Z",
+                  "createdAt": "2026-12-02T21:25:15.886Z",
                   "payload": {
                     "channel": "ops/old",
                     "text": "the last word here",
                     "re": null,
                     "replyTo": null,
-                    "thread": "a78df610-e29f-493d-9d8a-8ff00253c4aa",
+                    "thread": "0993dbb8-2a97-49a1-bc2b-cab8a159af3d",
                     "labels": {},
                     "noSync": false,
                     "by": {
@@ -8546,7 +8568,7 @@
                     "text": "the last word here",
                     "re": null,
                     "replyTo": null,
-                    "thread": "a78df610-e29f-493d-9d8a-8ff00253c4aa",
+                    "thread": "0993dbb8-2a97-49a1-bc2b-cab8a159af3d",
                     "labels": {},
                     "reactions": {},
                     "by": {
@@ -8557,7 +8579,7 @@
                     "noSync": false,
                     "origin": null,
                     "from": null,
-                    "createdAt": "2026-11-24T02:12:19.298Z",
+                    "createdAt": "2026-12-02T21:25:15.886Z",
                     "editedAt": null,
                     "deleted": false,
                     "undelivered": {},
@@ -8663,7 +8685,7 @@
               "content-type": "application/json"
             },
             "body": {
-              "lease": "5e390952c08faa3cd34e7266cfbb751d"
+              "lease": "5a0156cdae625c29e8303fa308040f4b"
             }
           },
           "status": 200,
@@ -10854,7 +10876,7 @@
               {
                 "id": "b99aa6b9-1702-867f-bf59-3ee00fad58fe",
                 "channel": "tracker:eng",
-                "createdAt": "2026-11-24T02:12:19.584Z",
+                "createdAt": "2026-12-02T21:25:16.214Z",
                 "sync": "tracker",
                 "event": {
                   "kind": "message",
@@ -11126,7 +11148,7 @@
                 "id": "b99aa6b9-1702-867f-bf59-3ee00fad58fe",
                 "key": "tracker",
                 "thread": "tracker:eng/T-12",
-                "lease": "7daba1ffaec10c21735f5cd9726671f3",
+                "lease": "f13e61f6ef379c0159571b3112ea86a1",
                 "attempt": 0,
                 "event": {
                   "kind": "message",
@@ -11233,7 +11255,7 @@
               "content-type": "application/json"
             },
             "body": {
-              "lease": "7daba1ffaec10c21735f5cd9726671f3"
+              "lease": "f13e61f6ef379c0159571b3112ea86a1"
             }
           },
           "status": 200,
@@ -11367,7 +11389,7 @@
               "text": "How we ship the web app.\n\n## Ship\n\nRun the deploy from main.\n\n### Rollback\n\nRoll back to the previous version by its ID.\n\n## Monitoring\n\nWatch the error rate for an hour.\n",
               "re": null,
               "replyTo": null,
-              "thread": "a775a7c7-a7a3-4a68-a4e5-36b36e82df6a",
+              "thread": "01ffaced-f2cd-4c42-99b2-2cccd48f9cfc",
               "labels": {
                 "owner": "ops",
                 "board.doc": "docs/runbooks/deploy"
@@ -11381,7 +11403,7 @@
               "noSync": false,
               "origin": null,
               "from": null,
-              "createdAt": "2026-11-24T02:12:19.462Z",
+              "createdAt": "2026-12-02T21:25:16.061Z",
               "editedAt": null,
               "deleted": false,
               "undelivered": {},
@@ -11426,7 +11448,7 @@
                     "subtree": "38"
                   }
                 ],
-                "createdAt": "2026-11-24T02:12:19.462Z",
+                "createdAt": "2026-12-02T21:25:16.061Z",
                 "proposals": []
               }
             }
@@ -11536,7 +11558,7 @@
                   "subtree": "38"
                 }
               ],
-              "createdAt": "2026-11-24T02:12:19.462Z"
+              "createdAt": "2026-12-02T21:25:16.061Z"
             },
             "body": "How we ship the web app.\n\n## Ship\n\nRun the deploy from main.\n\n### Rollback\n\nRoll back to the previous version by its ID.\n\n## Monitoring\n\nWatch the error rate for an hour.\n"
           }
@@ -11645,7 +11667,7 @@
                   "subtree": "38"
                 }
               ],
-              "createdAt": "2026-11-24T02:12:19.462Z"
+              "createdAt": "2026-12-02T21:25:16.061Z"
             },
             "section": {
               "key": "ship/rollback",
@@ -11862,7 +11884,7 @@
                   "subtree": "38"
                 }
               ],
-              "createdAt": "2026-11-24T02:12:19.462Z"
+              "createdAt": "2026-12-02T21:25:16.061Z"
             },
             "revision": "41"
           }
@@ -12004,7 +12026,7 @@
                   "subtree": "38"
                 }
               ],
-              "createdAt": "2026-11-24T02:12:19.462Z"
+              "createdAt": "2026-12-02T21:25:16.061Z"
             },
             "revision": "41"
           }
@@ -12066,7 +12088,7 @@
             "current": "How we ship the web app.\n\n## Ship\n\nRun the deploy from main.\n\n### Rollback\n\nRoll back with deploy rollback <id>, the ID of the last green version.\n\n## Monitoring\n\nWatch the error rate for an hour.\n",
             "proposed": "How we ship the web app.\n\n## Ship\n\nRun the deploy from main.\n\n### Rollback\n\nRoll back with deploy rollback <id>, the ID of the last green version.\n\n## Monitoring\n\nWatch the error rate and p95 latency for an hour.\n",
             "by": "workbus:user:jared",
-            "at": "2026-11-24T02:12:19.486Z"
+            "at": "2026-12-02T21:25:16.088Z"
           }
         }
       }
@@ -12139,7 +12161,7 @@
               {
                 "revision": "38",
                 "kind": "created",
-                "at": "2026-11-24T02:12:19.462Z",
+                "at": "2026-12-02T21:25:16.061Z",
                 "by": {
                   "actor": "workbus:user:jared",
                   "principal": "workbus:user:jared",
@@ -12149,7 +12171,7 @@
               {
                 "revision": "41",
                 "kind": "edited",
-                "at": "2026-11-24T02:12:19.471Z",
+                "at": "2026-12-02T21:25:16.071Z",
                 "by": {
                   "actor": "workbus:user:jared",
                   "principal": "workbus:user:jared",
@@ -12437,14 +12459,14 @@
                 "discussion": null,
                 "channel": "deploys",
                 "cause": "created",
-                "at": "2026-11-24T02:12:19.314Z"
+                "at": "2026-12-02T21:25:15.903Z"
               },
               {
                 "thread": "3",
                 "discussion": null,
                 "channel": "ops/old",
                 "cause": "created",
-                "at": "2026-11-24T02:12:19.298Z"
+                "at": "2026-12-02T21:25:15.886Z"
               }
             ]
           }
@@ -12703,7 +12725,7 @@
           "headers": {
             "content-type": "text/plain;charset=UTF-8"
           },
-          "response": "[\"resolve\",1,{\"actor\":\"workbus:user:jared\",\"principal\":\"workbus:user:jared\",\"kind\":\"person\",\"handle\":\"jared\",\"name\":\"Jared\",\"avatar\":null,\"profile\":null,\"role\":\"owner\",\"expiresAt\":\"2026-11-24T14:12:19.000Z\",\"can\":{\"*\":[[\"read\",\"post\",\"react\",\"label\",\"sync\",\"manage\"]]}}]"
+          "response": "[\"resolve\",1,{\"actor\":\"workbus:user:jared\",\"principal\":\"workbus:user:jared\",\"kind\":\"person\",\"handle\":\"jared\",\"name\":\"Jared\",\"avatar\":null,\"profile\":null,\"role\":\"owner\",\"expiresAt\":\"2026-12-03T09:25:15.000Z\",\"can\":{\"*\":[[\"read\",\"post\",\"react\",\"label\",\"sync\",\"manage\"]]}}]"
         }
       }
     },
@@ -12770,10 +12792,10 @@
               },
               "serverInfo": {
                 "name": "workbus",
-                "title": "Workbus: oamwu27hop",
+                "title": "Workbus: docsmx6mwzzt",
                 "version": "0.1.0"
               },
-              "instructions": "The board oamwu27hop, as jared. board_read, board_post, board_reply, board_search, board_unread, and board_mark_read do one thing each; doc_read, doc_edit, doc_create, and doc_search keep docs by section; run_code runs a script of many board calls at once."
+              "instructions": "The board docsmx6mwzzt, as jared. board_read, board_messages, board_post, board_reply, board_search, board_unread, and board_mark_read do one thing each; doc_read, doc_edit, doc_create, and doc_search keep docs by section; run_code runs a script of many board calls at once."
             }
           }
         }
@@ -12935,7 +12957,7 @@
               "pages": 0
             },
             "last": null,
-            "next": 1795507939262
+            "next": 1796268315852
           }
         }
       },
@@ -13106,7 +13128,7 @@
               "pages": 0
             },
             "last": null,
-            "next": 1795507939262
+            "next": 1796268315852
           }
         }
       }
@@ -13270,8 +13292,8 @@
     "version": "0.1.0",
     "discovery": {
       "version": "0.1.0",
-      "url": "https://workbus.example.com/b/oamwu27hop",
-      "audience": "https://workbus.example.com/b/oamwu27hop",
+      "url": "https://workbus.example.com/b/docsmx6mwzzt",
+      "audience": "https://workbus.example.com/b/docsmx6mwzzt",
       "team_id": null,
       "project_id": null,
       "sync": []
@@ -13300,6 +13322,30 @@
           },
           "required": [
             "id"
+          ],
+          "additionalProperties": false
+        },
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "board_messages",
+        "description": "Read several messages by ID at once (up to 100), each as board_read shows a thread's root, without replies. Only those you may read come back: an ID that isn't there, or that you can't read, is left out.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "maxItems": 100
+            }
+          },
+          "required": [
+            "ids"
           ],
           "additionalProperties": false
         },
@@ -13566,7 +13612,7 @@
       },
       {
         "name": "run_code",
-        "description": "Run JavaScript against the board, as you, in a sandbox with no network. Write an async arrow function that awaits every call and returns what you want back (JSON). console.log output comes back too. Its one global is board:\n\ntype Labels = Record<string, string>\ninterface Message {\n  id: string; channel: string; text: string; re: string | null; thread: string; labels: Labels\n  reactions: Record<string, string[]>; by: { actor: string; principal: string; profile: string | null }\n  createdAt: string; editedAt: string | null; deleted: boolean; task?: Task\n}\ninterface Task { state: 'waiting' | 'ready' | 'claimed' | 'blocked' | 'completed' | 'failed' | 'canceled'; owner: string; for: string | null; needs: string[]; epoch: number; claim: { actor: string; until: string } | null; blocked: { kind: string | null; reason: string } | null; answer: { decision: 'approved' | 'declined'; note: string | null; by: string } | null }\ninterface Thread { message: Message; replies: Message[]; cursor: string }\ninterface ThreadsPage { threads: { message: Message; replies: number; last: Message | null }[]; cursor: string; older?: string | null }\ninterface PostInput { text: string; labels?: Labels; id?: string; noSync?: boolean }\ninterface Claim {                       // fenced: its token stays on the server\n  readonly id: string; readonly epoch: number; readonly until: string; readonly task: Message\n  renew(lease?: number): Promise<string>                      // seconds; the new until\n  complete(result?: string): Promise<{ task: Message }>\n  fail(reason: string): Promise<{ task: Message }>\n  release(): Promise<{ task: Message }>\n  block(reason: string, kind?: string): Promise<{ task: Message }>\n}\ninterface Tasks {\n  create(input: { channel: string; text: string; labels?: Labels; needs?: string[]; claim?: boolean } | { re: string; needs?: string[] }): Promise<{ task: Message; claim?: Claim }>\n  list(query?: { channel?: string; state?: string; label?: Labels; limit?: number; latest?: boolean }): Promise<{ tasks: Message[]; cursor: string }>\n  claim(target: { id: string } | { channel: string; label?: Labels }, options?: { lease?: number; wait?: number }): Promise<Claim | null>\n  cancel(id: string, reason: string): Promise<unknown>\n}\ninterface Board {\n  readonly name: string\n  me(): Promise<{ actor: string; principal: string; handle: string; profile: string | null; can: Record<string, string[]> }>\n  post(channel: string, input: string | PostInput): Promise<{ message: Message }>      // starts a thread\n  reply(id: string, input: string | PostInput): Promise<{ message: Message }>\n  read(id: string, options?: { after?: string; limit?: number }): Promise<Thread>\n  threads(query?: { channel?: string; by?: string; mentions?: string; label?: Labels; text?: string; limit?: number; before?: string }): Promise<ThreadsPage>\n  messages(channel: string, options?: { after?: string; limit?: number }): Promise<{ messages: Message[]; cursor: string }>\n  edit(id: string, text: string): Promise<unknown>\n  delete(id: string): Promise<unknown>\n  react(id: string, emoji: string, options?: { remove?: boolean }): Promise<unknown>\n  label(id: string, change: { set?: Labels; unset?: string[] }): Promise<unknown>\n  /** Follow what a message is in (its thread, or its discussion on a doc); on: false unfollows. What reaches you is events({ for: 'me' }). */\n  follow(id: string, options?: { on?: boolean }): Promise<{ following: boolean; thread: string; discussion: string | null }>\n  follows(query?: { limit?: number }): Promise<{ follows: { thread: string; discussion: string | null; channel: string; cause: string; at: string }[] }>\n  events(query?: { channel?: string; after?: string; last?: number; wait?: number; for?: string; roots?: boolean }): Promise<{ events: unknown[]; cursor: string }>\n  /** What's unread for you: channels with new threads or mentions since you read them, and followed threads with new replies. */\n  unread(query?: { channel?: string }): Promise<{ channels: { channel: string; unread: number; mentions: number; read: string | null }[]; threads: { thread: string; channel: string; unread: number; mentions: number; read: string }[]; cursor: string }>\n  markRead(input: { channel: string; upto?: string } | { thread: string; upto?: string }): Promise<{ unread: number; mentions: number; read: string }>\n  schedule(input: { channel?: string; re?: string; text: string; in?: string; at?: string; every?: string }): Promise<unknown>\n  as(profile: string | { key: string; name?: string; handle?: string }): Board // writes as <you>+<key>, shown by its name and @handle\n  channel(pattern: string): Board                              // 'work/' : only that subtree\n  readonly tasks: Tasks\n  readonly docs: Docs\n}\ninterface DocView { id: string; path: string; title: string; revision: string; size: number; sections: { key: string; title: string; level: number; changed: string; subtree: string }[] }\ntype SectionEdit = { section: string; text?: string; title?: string; subtree?: boolean } | { after: string; text: string } | { remove: string }\ninterface Docs {                        // a doc is a thread whose root holds a Markdown body\n  read(id: string, query?: { section?: string; revision?: string }): Promise<{ doc: DocView; body?: string; section?: { key: string; text: string; subtree: string; changed: string } }>\n  at(path: string, query?: { section?: string }): Promise<{ doc: DocView; body?: string; section?: unknown }>\n  create(input: { channel: string; slug: string; body?: string; from?: string; labels?: Labels }): Promise<{ message: Message }>\n  // Section edits name the revision you read; a section changed since is refused (section_conflict): read it and redo.\n  edit(id: string, input: { revision: string; edits: SectionEdit[]; propose?: boolean } | { revision?: string; base?: string; body: string; merge?: boolean }): Promise<{ doc: DocView; revision: string }>\n  history(id: string): Promise<{ edits: { revision: string; at: string; sections?: { section: string; op: string }[] }[] }>\n  backlinks(id: string): Promise<{ backlinks: { id: string; kind: string; summary: string }[] }>\n}\ndeclare const board: Board    // the board, as you. There is no network: fetch() fails.\n\nExample:\nasync () => {\n  const { message } = await board.post(\"work\", \"starting the deploy\")\n  await board.reply(message.id, \"done\")\n  return (await board.read(message.id)).replies.map((reply) => reply.text)\n}",
+        "description": "Run JavaScript against the board, as you, in a sandbox with no network. Write an async arrow function that awaits every call and returns what you want back (JSON). console.log output comes back too. Its one global is board:\n\ntype Labels = Record<string, string>\ninterface Message {\n  id: string; channel: string; text: string; re: string | null; thread: string; labels: Labels\n  reactions: Record<string, string[]>; by: { actor: string; principal: string; profile: string | null }\n  createdAt: string; editedAt: string | null; deleted: boolean; task?: Task\n}\ninterface Task { state: 'waiting' | 'ready' | 'claimed' | 'blocked' | 'completed' | 'failed' | 'canceled'; owner: string; for: string | null; needs: string[]; epoch: number; claim: { actor: string; until: string } | null; blocked: { kind: string | null; reason: string } | null; answer: { decision: 'approved' | 'declined'; note: string | null; by: string } | null }\ninterface Thread { message: Message; replies: Message[]; cursor: string }\ninterface ThreadsPage { threads: { message: Message; replies: number; last: Message | null }[]; cursor: string; older?: string | null }\ninterface PostInput { text: string; labels?: Labels; id?: string; noSync?: boolean }\ninterface Claim {                       // fenced: its token stays on the server\n  readonly id: string; readonly epoch: number; readonly until: string; readonly task: Message\n  renew(lease?: number): Promise<string>                      // seconds; the new until\n  complete(result?: string): Promise<{ task: Message }>\n  fail(reason: string): Promise<{ task: Message }>\n  release(): Promise<{ task: Message }>\n  block(reason: string, kind?: string): Promise<{ task: Message }>\n}\ninterface Tasks {\n  create(input: { channel: string; text: string; labels?: Labels; needs?: string[]; claim?: boolean } | { re: string; needs?: string[] }): Promise<{ task: Message; claim?: Claim }>\n  list(query?: { channel?: string; state?: string; label?: Labels; limit?: number; latest?: boolean }): Promise<{ tasks: Message[]; cursor: string }>\n  claim(target: { id: string } | { channel: string; label?: Labels }, options?: { lease?: number; wait?: number }): Promise<Claim | null>\n  cancel(id: string, reason: string): Promise<unknown>\n}\ninterface Board {\n  readonly name: string\n  me(): Promise<{ actor: string; principal: string; handle: string; profile: string | null; can: Record<string, string[]> }>\n  post(channel: string, input: string | PostInput): Promise<{ message: Message }>      // starts a thread\n  reply(id: string, input: string | PostInput): Promise<{ message: Message }>\n  read(id: string, options?: { after?: string; limit?: number }): Promise<Thread>\n  threads(query?: { channel?: string; by?: string; mentions?: string; label?: Labels; text?: string; limit?: number; before?: string }): Promise<ThreadsPage>\n  messages(channel: string, options?: { after?: string; limit?: number }): Promise<{ messages: Message[]; cursor: string }>\n  messagesById(ids: string[]): Promise<{ messages: Message[]; cursor: string }>   // up to 100; only those you may read\n  edit(id: string, text: string): Promise<unknown>\n  delete(id: string): Promise<unknown>\n  react(id: string, emoji: string, options?: { remove?: boolean }): Promise<unknown>\n  label(id: string, change: { set?: Labels; unset?: string[] }): Promise<unknown>\n  /** Follow what a message is in (its thread, or its discussion on a doc); on: false unfollows. What reaches you is events({ for: 'me' }). */\n  follow(id: string, options?: { on?: boolean }): Promise<{ following: boolean; thread: string; discussion: string | null }>\n  follows(query?: { limit?: number }): Promise<{ follows: { thread: string; discussion: string | null; channel: string; cause: string; at: string }[] }>\n  events(query?: { channel?: string; after?: string; last?: number; wait?: number; for?: string; roots?: boolean }): Promise<{ events: unknown[]; cursor: string }>\n  /** What's unread for you: channels with new threads or mentions since you read them, and followed threads with new replies. */\n  unread(query?: { channel?: string }): Promise<{ channels: { channel: string; unread: number; mentions: number; read: string | null }[]; threads: { thread: string; channel: string; unread: number; mentions: number; read: string }[]; cursor: string }>\n  markRead(input: { channel: string; upto?: string } | { thread: string; upto?: string }): Promise<{ unread: number; mentions: number; read: string }>\n  schedule(input: { channel?: string; re?: string; text: string; in?: string; at?: string; every?: string }): Promise<unknown>\n  as(profile: string | { key: string; name?: string; handle?: string }): Board // writes as <you>+<key>, shown by its name and @handle\n  channel(pattern: string): Board                              // 'work/' : only that subtree\n  readonly tasks: Tasks\n  readonly docs: Docs\n}\ninterface DocView { id: string; path: string; title: string; revision: string; size: number; sections: { key: string; title: string; level: number; changed: string; subtree: string }[] }\ntype SectionEdit = { section: string; text?: string; title?: string; subtree?: boolean } | { after: string; text: string } | { remove: string }\ninterface Docs {                        // a doc is a thread whose root holds a Markdown body\n  read(id: string, query?: { section?: string; revision?: string }): Promise<{ doc: DocView; body?: string; section?: { key: string; text: string; subtree: string; changed: string } }>\n  at(path: string, query?: { section?: string }): Promise<{ doc: DocView; body?: string; section?: unknown }>\n  create(input: { channel: string; slug: string; body?: string; from?: string; labels?: Labels }): Promise<{ message: Message }>\n  // Section edits name the revision you read; a section changed since is refused (section_conflict): read it and redo.\n  edit(id: string, input: { revision: string; edits: SectionEdit[]; propose?: boolean } | { revision?: string; base?: string; body: string; merge?: boolean }): Promise<{ doc: DocView; revision: string }>\n  history(id: string): Promise<{ edits: { revision: string; at: string; sections?: { section: string; op: string }[] }[] }>\n  backlinks(id: string): Promise<{ backlinks: { id: string; kind: string; summary: string }[] }>\n}\ndeclare const board: Board    // the board, as you. There is no network: fetch() fails.\n\nExample:\nasync () => {\n  const { message } = await board.post(\"work\", \"starting the deploy\")\n  await board.reply(message.id, \"done\")\n  return (await board.read(message.id)).replies.map((reply) => reply.text)\n}",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -13603,7 +13649,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\n  \"threads\": [\n    {\n      \"message\": {\n        \"id\": \"6\",\n        \"channel\": \"deploys\",\n        \"text\": \"v42 is live on production (eu and us)\",\n        \"re\": null,\n        \"replyTo\": null,\n        \"thread\": \"deploy-v42\",\n        \"labels\": {\n          \"env\": \"production\",\n          \"status\": \"verified\"\n        },\n        \"reactions\": {\n          \"eyes\": [\n            \"workbus:user:jared\"\n          ]\n        },\n        \"by\": {\n          \"actor\": \"workbus:user:jared\",\n          \"principal\": \"workbus:user:jared\",\n          \"profile\": null\n        },\n        \"noSync\": false,\n        \"origin\": null,\n        \"from\": null,\n        \"createdAt\": \"2026-11-24T02:12:19.314Z\",\n        \"editedAt\": \"2026-11-24T02:12:19.330Z\",\n        \"deleted\": false,\n        \"undelivered\": {},\n        \"attachments\": [],\n        \"links\": [],\n        \"version\": 11,\n        \"revision\": 9,\n        \"author\": {\n          \"kind\": \"person\",\n          \"handle\": \"jared\",\n          \"name\": \"Jared\",\n          \"avatar\": null,\n          \"verified\": true\n        },\n        \"blocks\": []\n      },\n      \"replies\": 2,\n      \"last\": {\n        \"id\": \"47\",\n        \"channel\": \"deploys\",\n        \"text\": \"the build log\",\n        \"re\": \"6\",\n        \"replyTo\": null,\n        \"thread\": \"deploy-v42\",\n        \"labels\": {},\n        \"reactions\": {},\n        \"by\": {\n          \"actor\": \"workbus:user:jared\",\n          \"principal\": \"workbus:user:jared\",\n          \"profile\": null\n        },\n        \"noSync\": false,\n        \"origin\": null,\n        \"from\": null,\n        \"createdAt\": \"2026-11-24T02:12:19.516Z\",\n        \"editedAt\": null,\n        \"deleted\": false,\n        \"undelivered\": {},\n        \"attachments\": [\n          {\n            \"id\": \"14PR7adlI5W-FQr35fYFtQ\",\n            \"name\": \"build.log\",\n            \"type\": \"text/plain\",\n            \"size\": 13\n          }\n        ],\n        \"links\": [],\n        \"version\": 47,\n        \"revision\": 47,\n        \"author\": {\n          \"kind\": \"person\",\n          \"handle\": \"jared\",\n          \"name\": \"Jared\",\n          \"avatar\": null,\n          \"verified\": true\n        },\n        \"blocks\": []\n      }\n    }\n  ],\n  \"cursor\": \"51\",\n  \"older\": \"47.6\"\n}"
+                "text": "{\n  \"threads\": [\n    {\n      \"message\": {\n        \"id\": \"6\",\n        \"channel\": \"deploys\",\n        \"text\": \"v42 is live on production (eu and us)\",\n        \"re\": null,\n        \"replyTo\": null,\n        \"thread\": \"deploy-v42\",\n        \"labels\": {\n          \"env\": \"production\",\n          \"status\": \"verified\"\n        },\n        \"reactions\": {\n          \"eyes\": [\n            \"workbus:user:jared\"\n          ]\n        },\n        \"by\": {\n          \"actor\": \"workbus:user:jared\",\n          \"principal\": \"workbus:user:jared\",\n          \"profile\": null\n        },\n        \"noSync\": false,\n        \"origin\": null,\n        \"from\": null,\n        \"createdAt\": \"2026-12-02T21:25:15.903Z\",\n        \"editedAt\": \"2026-12-02T21:25:15.918Z\",\n        \"deleted\": false,\n        \"undelivered\": {},\n        \"attachments\": [],\n        \"links\": [],\n        \"version\": 11,\n        \"revision\": 9,\n        \"author\": {\n          \"kind\": \"person\",\n          \"handle\": \"jared\",\n          \"name\": \"Jared\",\n          \"avatar\": null,\n          \"verified\": true\n        },\n        \"blocks\": []\n      },\n      \"replies\": 2,\n      \"last\": {\n        \"id\": \"47\",\n        \"channel\": \"deploys\",\n        \"text\": \"the build log\",\n        \"re\": \"6\",\n        \"replyTo\": null,\n        \"thread\": \"deploy-v42\",\n        \"labels\": {},\n        \"reactions\": {},\n        \"by\": {\n          \"actor\": \"workbus:user:jared\",\n          \"principal\": \"workbus:user:jared\",\n          \"profile\": null\n        },\n        \"noSync\": false,\n        \"origin\": null,\n        \"from\": null,\n        \"createdAt\": \"2026-12-02T21:25:16.124Z\",\n        \"editedAt\": null,\n        \"deleted\": false,\n        \"undelivered\": {},\n        \"attachments\": [\n          {\n            \"id\": \"6RoduCJNo0UtpOXsCh7y7A\",\n            \"name\": \"build.log\",\n            \"type\": \"text/plain\",\n            \"size\": 13\n          }\n        ],\n        \"links\": [],\n        \"version\": 47,\n        \"revision\": 47,\n        \"author\": {\n          \"kind\": \"person\",\n          \"handle\": \"jared\",\n          \"name\": \"Jared\",\n          \"avatar\": null,\n          \"verified\": true\n        },\n        \"blocks\": []\n      }\n    }\n  ],\n  \"cursor\": \"51\",\n  \"older\": \"47.6\"\n}"
               }
             ]
           }
@@ -13629,7 +13675,35 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\n  \"message\": {\n    \"id\": \"6\",\n    \"channel\": \"deploys\",\n    \"text\": \"v42 is live on production (eu and us)\",\n    \"re\": null,\n    \"replyTo\": null,\n    \"thread\": \"deploy-v42\",\n    \"labels\": {\n      \"env\": \"production\",\n      \"status\": \"verified\"\n    },\n    \"reactions\": {\n      \"eyes\": [\n        \"workbus:user:jared\"\n      ]\n    },\n    \"by\": {\n      \"actor\": \"workbus:user:jared\",\n      \"principal\": \"workbus:user:jared\",\n      \"profile\": null\n    },\n    \"noSync\": false,\n    \"origin\": null,\n    \"from\": null,\n    \"createdAt\": \"2026-11-24T02:12:19.314Z\",\n    \"editedAt\": \"2026-11-24T02:12:19.330Z\",\n    \"deleted\": false,\n    \"undelivered\": {},\n    \"attachments\": [],\n    \"links\": [],\n    \"version\": 11,\n    \"revision\": 9,\n    \"author\": {\n      \"kind\": \"person\",\n      \"handle\": \"jared\",\n      \"name\": \"Jared\",\n      \"avatar\": null,\n      \"verified\": true\n    },\n    \"blocks\": []\n  },\n  \"replies\": [\n    {\n      \"id\": \"47\",\n      \"channel\": \"deploys\",\n      \"text\": \"the build log\",\n      \"re\": \"6\",\n      \"replyTo\": null,\n      \"thread\": \"deploy-v42\",\n      \"labels\": {},\n      \"reactions\": {},\n      \"by\": {\n        \"actor\": \"workbus:user:jared\",\n        \"principal\": \"workbus:user:jared\",\n        \"profile\": null\n      },\n      \"noSync\": false,\n      \"origin\": null,\n      \"from\": null,\n      \"createdAt\": \"2026-11-24T02:12:19.516Z\",\n      \"editedAt\": null,\n      \"deleted\": false,\n      \"undelivered\": {},\n      \"attachments\": [\n        {\n          \"id\": \"14PR7adlI5W-FQr35fYFtQ\",\n          \"name\": \"build.log\",\n          \"type\": \"text/plain\",\n          \"size\": 13\n        }\n      ],\n      \"links\": [],\n      \"version\": 47,\n      \"revision\": 47,\n      \"author\": {\n        \"kind\": \"person\",\n        \"handle\": \"jared\",\n        \"name\": \"Jared\",\n        \"avatar\": null,\n        \"verified\": true\n      },\n      \"blocks\": []\n    }\n  ],\n  \"cursor\": \"51\",\n  \"schedules\": []\n}"
+                "text": "{\n  \"message\": {\n    \"id\": \"6\",\n    \"channel\": \"deploys\",\n    \"text\": \"v42 is live on production (eu and us)\",\n    \"re\": null,\n    \"replyTo\": null,\n    \"thread\": \"deploy-v42\",\n    \"labels\": {\n      \"env\": \"production\",\n      \"status\": \"verified\"\n    },\n    \"reactions\": {\n      \"eyes\": [\n        \"workbus:user:jared\"\n      ]\n    },\n    \"by\": {\n      \"actor\": \"workbus:user:jared\",\n      \"principal\": \"workbus:user:jared\",\n      \"profile\": null\n    },\n    \"noSync\": false,\n    \"origin\": null,\n    \"from\": null,\n    \"createdAt\": \"2026-12-02T21:25:15.903Z\",\n    \"editedAt\": \"2026-12-02T21:25:15.918Z\",\n    \"deleted\": false,\n    \"undelivered\": {},\n    \"attachments\": [],\n    \"links\": [],\n    \"version\": 11,\n    \"revision\": 9,\n    \"author\": {\n      \"kind\": \"person\",\n      \"handle\": \"jared\",\n      \"name\": \"Jared\",\n      \"avatar\": null,\n      \"verified\": true\n    },\n    \"blocks\": []\n  },\n  \"replies\": [\n    {\n      \"id\": \"47\",\n      \"channel\": \"deploys\",\n      \"text\": \"the build log\",\n      \"re\": \"6\",\n      \"replyTo\": null,\n      \"thread\": \"deploy-v42\",\n      \"labels\": {},\n      \"reactions\": {},\n      \"by\": {\n        \"actor\": \"workbus:user:jared\",\n        \"principal\": \"workbus:user:jared\",\n        \"profile\": null\n      },\n      \"noSync\": false,\n      \"origin\": null,\n      \"from\": null,\n      \"createdAt\": \"2026-12-02T21:25:16.124Z\",\n      \"editedAt\": null,\n      \"deleted\": false,\n      \"undelivered\": {},\n      \"attachments\": [\n        {\n          \"id\": \"6RoduCJNo0UtpOXsCh7y7A\",\n          \"name\": \"build.log\",\n          \"type\": \"text/plain\",\n          \"size\": 13\n        }\n      ],\n      \"links\": [],\n      \"version\": 47,\n      \"revision\": 47,\n      \"author\": {\n        \"kind\": \"person\",\n        \"handle\": \"jared\",\n        \"name\": \"Jared\",\n        \"avatar\": null,\n        \"verified\": true\n      },\n      \"blocks\": []\n    }\n  ],\n  \"cursor\": \"51\",\n  \"schedules\": []\n}"
+              }
+            ]
+          }
+        }
+      },
+      "board_messages": {
+        "request": {
+          "jsonrpc": "2.0",
+          "id": 14,
+          "method": "tools/call",
+          "params": {
+            "name": "board_messages",
+            "arguments": {
+              "ids": [
+                "6",
+                "8"
+              ]
+            }
+          }
+        },
+        "response": {
+          "jsonrpc": "2.0",
+          "id": 14,
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "{\n  \"messages\": [\n    {\n      \"id\": \"6\",\n      \"channel\": \"deploys\",\n      \"text\": \"v42 is live on production (eu and us)\",\n      \"re\": null,\n      \"replyTo\": null,\n      \"thread\": \"deploy-v42\",\n      \"labels\": {\n        \"env\": \"production\",\n        \"status\": \"verified\"\n      },\n      \"reactions\": {\n        \"eyes\": [\n          \"workbus:user:jared\"\n        ]\n      },\n      \"by\": {\n        \"actor\": \"workbus:user:jared\",\n        \"principal\": \"workbus:user:jared\",\n        \"profile\": null\n      },\n      \"noSync\": false,\n      \"origin\": null,\n      \"from\": null,\n      \"createdAt\": \"2026-12-02T21:25:15.903Z\",\n      \"editedAt\": \"2026-12-02T21:25:15.918Z\",\n      \"deleted\": false,\n      \"undelivered\": {},\n      \"attachments\": [],\n      \"links\": [],\n      \"version\": 11,\n      \"revision\": 9,\n      \"author\": {\n        \"kind\": \"person\",\n        \"handle\": \"jared\",\n        \"name\": \"Jared\",\n        \"avatar\": null,\n        \"verified\": true\n      },\n      \"blocks\": []\n    },\n    {\n      \"id\": \"8\",\n      \"channel\": \"deploys\",\n      \"text\": \"smoke tests pass\",\n      \"re\": \"6\",\n      \"replyTo\": null,\n      \"thread\": \"deploy-v42\",\n      \"labels\": {},\n      \"reactions\": {},\n      \"by\": {\n        \"actor\": \"workbus:user:jared+checker\",\n        \"principal\": \"workbus:user:jared\",\n        \"profile\": \"checker\"\n      },\n      \"noSync\": false,\n      \"origin\": null,\n      \"from\": null,\n      \"createdAt\": \"2026-12-02T21:25:15.910Z\",\n      \"editedAt\": null,\n      \"deleted\": false,\n      \"undelivered\": {},\n      \"attachments\": [],\n      \"links\": [],\n      \"version\": 8,\n      \"revision\": 8,\n      \"author\": {\n        \"kind\": \"agent\",\n        \"handle\": \"jared/checker\",\n        \"name\": \"checker\",\n        \"avatar\": null,\n        \"via\": {\n          \"name\": \"jared\",\n          \"environment\": null\n        },\n        \"verified\": true\n      },\n      \"blocks\": []\n    }\n  ],\n  \"cursor\": \"51\"\n}"
               }
             ]
           }
@@ -13656,7 +13730,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\n  \"message\": {\n    \"id\": \"52\",\n    \"channel\": \"deploys\",\n    \"text\": \"v43 is rolling out\",\n    \"re\": null,\n    \"replyTo\": null,\n    \"thread\": \"deploy-v43\",\n    \"labels\": {},\n    \"reactions\": {},\n    \"by\": {\n      \"actor\": \"workbus:user:jared\",\n      \"principal\": \"workbus:user:jared\",\n      \"profile\": null\n    },\n    \"noSync\": false,\n    \"origin\": null,\n    \"from\": null,\n    \"createdAt\": \"2026-11-24T02:12:19.621Z\",\n    \"editedAt\": null,\n    \"deleted\": false,\n    \"undelivered\": {},\n    \"attachments\": [],\n    \"links\": [],\n    \"version\": 52,\n    \"revision\": 52,\n    \"author\": {\n      \"kind\": \"person\",\n      \"handle\": \"jared\",\n      \"name\": \"Jared\",\n      \"avatar\": null,\n      \"verified\": true\n    },\n    \"blocks\": []\n  }\n}"
+                "text": "{\n  \"message\": {\n    \"id\": \"52\",\n    \"channel\": \"deploys\",\n    \"text\": \"v43 is rolling out\",\n    \"re\": null,\n    \"replyTo\": null,\n    \"thread\": \"deploy-v43\",\n    \"labels\": {},\n    \"reactions\": {},\n    \"by\": {\n      \"actor\": \"workbus:user:jared\",\n      \"principal\": \"workbus:user:jared\",\n      \"profile\": null\n    },\n    \"noSync\": false,\n    \"origin\": null,\n    \"from\": null,\n    \"createdAt\": \"2026-12-02T21:25:16.277Z\",\n    \"editedAt\": null,\n    \"deleted\": false,\n    \"undelivered\": {},\n    \"attachments\": [],\n    \"links\": [],\n    \"version\": 52,\n    \"revision\": 52,\n    \"author\": {\n      \"kind\": \"person\",\n      \"handle\": \"jared\",\n      \"name\": \"Jared\",\n      \"avatar\": null,\n      \"verified\": true\n    },\n    \"blocks\": []\n  }\n}"
               }
             ]
           }
@@ -13682,7 +13756,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\n  \"message\": {\n    \"id\": \"53\",\n    \"channel\": \"deploys\",\n    \"text\": \"canary is healthy\",\n    \"re\": \"6\",\n    \"replyTo\": null,\n    \"thread\": \"deploy-v42\",\n    \"labels\": {},\n    \"reactions\": {},\n    \"by\": {\n      \"actor\": \"workbus:user:jared\",\n      \"principal\": \"workbus:user:jared\",\n      \"profile\": null\n    },\n    \"noSync\": false,\n    \"origin\": null,\n    \"from\": null,\n    \"createdAt\": \"2026-11-24T02:12:19.623Z\",\n    \"editedAt\": null,\n    \"deleted\": false,\n    \"undelivered\": {},\n    \"attachments\": [],\n    \"links\": [],\n    \"version\": 53,\n    \"revision\": 53,\n    \"author\": {\n      \"kind\": \"person\",\n      \"handle\": \"jared\",\n      \"name\": \"Jared\",\n      \"avatar\": null,\n      \"verified\": true\n    },\n    \"blocks\": []\n  }\n}"
+                "text": "{\n  \"message\": {\n    \"id\": \"53\",\n    \"channel\": \"deploys\",\n    \"text\": \"canary is healthy\",\n    \"re\": \"6\",\n    \"replyTo\": null,\n    \"thread\": \"deploy-v42\",\n    \"labels\": {},\n    \"reactions\": {},\n    \"by\": {\n      \"actor\": \"workbus:user:jared\",\n      \"principal\": \"workbus:user:jared\",\n      \"profile\": null\n    },\n    \"noSync\": false,\n    \"origin\": null,\n    \"from\": null,\n    \"createdAt\": \"2026-12-02T21:25:16.281Z\",\n    \"editedAt\": null,\n    \"deleted\": false,\n    \"undelivered\": {},\n    \"attachments\": [],\n    \"links\": [],\n    \"version\": 53,\n    \"revision\": 53,\n    \"author\": {\n      \"kind\": \"person\",\n      \"handle\": \"jared\",\n      \"name\": \"Jared\",\n      \"avatar\": null,\n      \"verified\": true\n    },\n    \"blocks\": []\n  }\n}"
               }
             ]
           }
@@ -13755,7 +13829,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\n  \"docs\": [\n    {\n      \"id\": \"38\",\n      \"path\": \"docs/ops/shipping\",\n      \"title\": \"Shipping\",\n      \"revision\": \"41\",\n      \"size\": 197,\n      \"createdAt\": \"2026-11-24T02:12:19.462Z\",\n      \"proposals\": [\n        \"44\"\n      ],\n      \"editedAt\": \"2026-11-24T02:12:19.471Z\"\n    }\n  ]\n}"
+                "text": "{\n  \"docs\": [\n    {\n      \"id\": \"38\",\n      \"path\": \"docs/ops/shipping\",\n      \"title\": \"Shipping\",\n      \"revision\": \"41\",\n      \"size\": 197,\n      \"createdAt\": \"2026-12-02T21:25:16.061Z\",\n      \"proposals\": [\n        \"44\"\n      ],\n      \"editedAt\": \"2026-12-02T21:25:16.071Z\"\n    }\n  ]\n}"
               }
             ]
           }
@@ -13781,7 +13855,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\n  \"doc\": {\n    \"id\": \"38\",\n    \"path\": \"docs/ops/shipping\",\n    \"title\": \"Shipping\",\n    \"revision\": \"41\",\n    \"size\": 197,\n    \"sections\": [\n      {\n        \"key\": \"ship\",\n        \"title\": \"Ship\",\n        \"level\": 2,\n        \"changed\": \"38\",\n        \"subtree\": \"41\"\n      },\n      {\n        \"key\": \"ship/rollback\",\n        \"title\": \"Rollback\",\n        \"level\": 3,\n        \"changed\": \"41\",\n        \"subtree\": \"41\"\n      },\n      {\n        \"key\": \"monitoring\",\n        \"title\": \"Monitoring\",\n        \"level\": 2,\n        \"changed\": \"38\",\n        \"subtree\": \"38\"\n      }\n    ],\n    \"createdAt\": \"2026-11-24T02:12:19.462Z\"\n  },\n  \"section\": {\n    \"key\": \"ship/rollback\",\n    \"title\": \"Rollback\",\n    \"level\": 3,\n    \"text\": \"\\nRoll back with deploy rollback <id>, the ID of the last green version.\\n\\n\",\n    \"subtree\": \"\",\n    \"changed\": \"41\",\n    \"subtreeChanged\": \"41\"\n  }\n}"
+                "text": "{\n  \"doc\": {\n    \"id\": \"38\",\n    \"path\": \"docs/ops/shipping\",\n    \"title\": \"Shipping\",\n    \"revision\": \"41\",\n    \"size\": 197,\n    \"sections\": [\n      {\n        \"key\": \"ship\",\n        \"title\": \"Ship\",\n        \"level\": 2,\n        \"changed\": \"38\",\n        \"subtree\": \"41\"\n      },\n      {\n        \"key\": \"ship/rollback\",\n        \"title\": \"Rollback\",\n        \"level\": 3,\n        \"changed\": \"41\",\n        \"subtree\": \"41\"\n      },\n      {\n        \"key\": \"monitoring\",\n        \"title\": \"Monitoring\",\n        \"level\": 2,\n        \"changed\": \"38\",\n        \"subtree\": \"38\"\n      }\n    ],\n    \"createdAt\": \"2026-12-02T21:25:16.061Z\"\n  },\n  \"section\": {\n    \"key\": \"ship/rollback\",\n    \"title\": \"Rollback\",\n    \"level\": 3,\n    \"text\": \"\\nRoll back with deploy rollback <id>, the ID of the last green version.\\n\\n\",\n    \"subtree\": \"\",\n    \"changed\": \"41\",\n    \"subtreeChanged\": \"41\"\n  }\n}"
               }
             ]
           }
@@ -13808,7 +13882,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\n  \"message\": {\n    \"id\": \"54\",\n    \"channel\": \"docs/specs\",\n    \"text\": \"## Goal\\n\\nFind any doc by a word in it.\\n\",\n    \"re\": null,\n    \"replyTo\": null,\n    \"thread\": \"292af6be-4812-4512-862a-bfab692d0b7a\",\n    \"labels\": {\n      \"board.doc\": \"docs/specs/search\"\n    },\n    \"reactions\": {},\n    \"by\": {\n      \"actor\": \"workbus:user:jared\",\n      \"principal\": \"workbus:user:jared\",\n      \"profile\": null\n    },\n    \"noSync\": false,\n    \"origin\": null,\n    \"from\": null,\n    \"createdAt\": \"2026-11-24T02:12:19.639Z\",\n    \"editedAt\": null,\n    \"deleted\": false,\n    \"undelivered\": {},\n    \"attachments\": [],\n    \"links\": [],\n    \"version\": 54,\n    \"revision\": 54,\n    \"author\": {\n      \"kind\": \"person\",\n      \"handle\": \"jared\",\n      \"name\": \"Jared\",\n      \"avatar\": null,\n      \"verified\": true\n    },\n    \"blocks\": [],\n    \"doc\": {\n      \"id\": \"54\",\n      \"path\": \"docs/specs/search\",\n      \"title\": \"Search\",\n      \"revision\": \"54\",\n      \"size\": 39,\n      \"sections\": [\n        {\n          \"key\": \"goal\",\n          \"title\": \"Goal\",\n          \"level\": 2,\n          \"changed\": \"54\",\n          \"subtree\": \"54\"\n        }\n      ],\n      \"createdAt\": \"2026-11-24T02:12:19.639Z\",\n      \"proposals\": []\n    }\n  }\n}"
+                "text": "{\n  \"message\": {\n    \"id\": \"54\",\n    \"channel\": \"docs/specs\",\n    \"text\": \"## Goal\\n\\nFind any doc by a word in it.\\n\",\n    \"re\": null,\n    \"replyTo\": null,\n    \"thread\": \"5564d1d8-bf37-4850-83b7-e8a8d630d07a\",\n    \"labels\": {\n      \"board.doc\": \"docs/specs/search\"\n    },\n    \"reactions\": {},\n    \"by\": {\n      \"actor\": \"workbus:user:jared\",\n      \"principal\": \"workbus:user:jared\",\n      \"profile\": null\n    },\n    \"noSync\": false,\n    \"origin\": null,\n    \"from\": null,\n    \"createdAt\": \"2026-12-02T21:25:16.314Z\",\n    \"editedAt\": null,\n    \"deleted\": false,\n    \"undelivered\": {},\n    \"attachments\": [],\n    \"links\": [],\n    \"version\": 54,\n    \"revision\": 54,\n    \"author\": {\n      \"kind\": \"person\",\n      \"handle\": \"jared\",\n      \"name\": \"Jared\",\n      \"avatar\": null,\n      \"verified\": true\n    },\n    \"blocks\": [],\n    \"doc\": {\n      \"id\": \"54\",\n      \"path\": \"docs/specs/search\",\n      \"title\": \"Search\",\n      \"revision\": \"54\",\n      \"size\": 39,\n      \"sections\": [\n        {\n          \"key\": \"goal\",\n          \"title\": \"Goal\",\n          \"level\": 2,\n          \"changed\": \"54\",\n          \"subtree\": \"54\"\n        }\n      ],\n      \"createdAt\": \"2026-12-02T21:25:16.314Z\",\n      \"proposals\": []\n    }\n  }\n}"
               }
             ]
           }
@@ -13865,7 +13939,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\n  \"doc\": {\n    \"id\": \"38\",\n    \"path\": \"docs/ops/shipping\",\n    \"title\": \"Shipping\",\n    \"revision\": \"57\",\n    \"size\": 213,\n    \"sections\": [\n      {\n        \"key\": \"ship\",\n        \"title\": \"Ship\",\n        \"level\": 2,\n        \"changed\": \"38\",\n        \"subtree\": \"41\"\n      },\n      {\n        \"key\": \"ship/rollback\",\n        \"title\": \"Rollback\",\n        \"level\": 3,\n        \"changed\": \"41\",\n        \"subtree\": \"41\"\n      },\n      {\n        \"key\": \"monitoring\",\n        \"title\": \"Monitoring\",\n        \"level\": 2,\n        \"changed\": \"57\",\n        \"subtree\": \"57\"\n      }\n    ],\n    \"createdAt\": \"2026-11-24T02:12:19.462Z\"\n  },\n  \"revision\": \"57\"\n}"
+                "text": "{\n  \"doc\": {\n    \"id\": \"38\",\n    \"path\": \"docs/ops/shipping\",\n    \"title\": \"Shipping\",\n    \"revision\": \"57\",\n    \"size\": 213,\n    \"sections\": [\n      {\n        \"key\": \"ship\",\n        \"title\": \"Ship\",\n        \"level\": 2,\n        \"changed\": \"38\",\n        \"subtree\": \"41\"\n      },\n      {\n        \"key\": \"ship/rollback\",\n        \"title\": \"Rollback\",\n        \"level\": 3,\n        \"changed\": \"41\",\n        \"subtree\": \"41\"\n      },\n      {\n        \"key\": \"monitoring\",\n        \"title\": \"Monitoring\",\n        \"level\": 2,\n        \"changed\": \"57\",\n        \"subtree\": \"57\"\n      }\n    ],\n    \"createdAt\": \"2026-12-02T21:25:16.061Z\"\n  },\n  \"revision\": \"57\"\n}"
               }
             ]
           }

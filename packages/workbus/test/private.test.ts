@@ -80,6 +80,8 @@ async function reads(name: string, s: Setup, headers: Headers): Promise<Record<s
     channel: await get('/messages?channel=dm/ada'),
     subtree: await get('/threads?channel=dm/'),
     thread: await get('/messages/' + s.dm),
+    // Several by ID: the DM's root and its doc, beside a public doc (no zebra in it).
+    byIds: await get('/messages?ids=' + [s.dm, s.doc, s.handbook].join(',')),
     threads: await get('/threads'),
     search: await get('/threads?text=zebra'),
     mentions: await get('/threads?mentions=workbus:user:mallory'),
@@ -102,6 +104,7 @@ async function reads(name: string, s: Setup, headers: Headers): Promise<Record<s
     matches: await get('/watchers/matches'),
     mcpSearch: await tool('board_search', { text: 'zebra' }),
     mcpRead: await tool('board_read', { id: s.dm }),
+    mcpByIds: await tool('board_messages', { ids: [s.dm, s.handbook] }),
     mcpDocs: await tool('doc_search', { text: 'zebra' }),
     mcpDoc: await tool('doc_read', { path: 'dm/ada/plan' }),
     runCode: await tool('run_code', { code: 'async () => [await board.threads({ text: "zebra" }), await board.channels()]' }),
@@ -121,7 +124,7 @@ const echoOnly = (value: unknown) => {
 function expectNothing(seen: Record<string, unknown>) {
   for (const [path, value] of Object.entries(seen)) expect({ path, value: JSON.stringify(echoOnly(value) ?? null).match(/zebra|dm\/ada/)?.[0] ?? null }).toEqual({ path, value: null })
 }
-const PARTY_PATHS = ['unread', 'unreadDm', 'channels', 'channel', 'subtree', 'thread', 'threads', 'search', 'mentions', 'feed', 'last', 'tasks', 'doc', 'docById', 'backlinks', 'file', 'follows', 'schedules', 'mcpSearch', 'mcpRead', 'mcpDocs', 'mcpDoc', 'runCode']
+const PARTY_PATHS = ['unread', 'unreadDm', 'channels', 'channel', 'subtree', 'thread', 'byIds', 'threads', 'search', 'mentions', 'feed', 'last', 'tasks', 'doc', 'docById', 'backlinks', 'file', 'follows', 'schedules', 'mcpSearch', 'mcpRead', 'mcpByIds', 'mcpDocs', 'mcpDoc', 'runCode']
 
 describe('private channels', () => {
   it('a DM is seen by its two parties on every read path, and by no one else', async () => {
@@ -137,7 +140,7 @@ describe('private channels', () => {
     expect(JSON.stringify(owner.feed)).toMatch(/"type":"channel.created","createdAt":"[^"]+","payload":\{"channel":"dm\/ada\/notes"/)
     expect(JSON.stringify(owner.feed)).toContain('"type":"doc.snapshot"')
     const ada = await reads(name, s, s.who.ada)
-    expectSees(ada, ['channels', 'channel', 'thread', 'search', 'feed', 'tasks', 'doc', 'file', 'mcpSearch', 'runCode'])
+    expectSees(ada, ['channels', 'channel', 'thread', 'byIds', 'search', 'feed', 'tasks', 'doc', 'file', 'mcpSearch', 'runCode'])
     for (const who of ['member', 'bob', 'app'] as const) {
       const seen = await reads(name, s, s.who[who])
       expectNothing(seen)

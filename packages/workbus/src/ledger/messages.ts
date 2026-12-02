@@ -484,7 +484,25 @@ op('message', (ctx, query: { id: string; after?: string; limit?: number }) => {
   return { message: ctx.board.view(root, options), replies: replies.map((reply) => ctx.board.view(reply, options)), cursor: ref(ctx.board.head), ...(schedules ? { schedules } : {}) }
 }, { read: true })
 
-op('channelMessages', (ctx, query: { channel: string; after?: string; limit?: number }) => {
+/**
+ * Several messages by ID (GET /messages?ids=), in the order asked, each once, each as GET /messages/:id
+ * shows it (no replies). Only what the caller may read: an ID that isn't there and one it can't read
+ * are both left out, alike. A read like any listing: a cold thread's messages are read in place, never
+ * put back (archive.ts).
+ */
+function messagesById(ctx: Ctx, ids: string[]) {
+  const options = viewOptions(ctx)
+  const messages: Record<string, unknown>[] = []
+  for (const id of new Set(ids)) {
+    const row = /^[1-9]\d{0,15}$/.test(id) ? ctx.board.message(Number(id)) : null
+    if (row && ctx.access.readable(row.channel)) messages.push(ctx.board.view(row, options))
+  }
+  return { messages, cursor: ref(ctx.board.head) }
+}
+
+op('channelMessages', (ctx, query: { channel?: string; ids?: string[]; after?: string; limit?: number }) => {
+  if (query.ids !== undefined) return messagesById(ctx, query.ids)
+  if (query.channel === undefined) throw badRequest("channel: pass channel (a channel's messages) or ids (messages by ID)")
   const limit = query.limit ?? 50
   if (!ctx.access.readable(query.channel)) return { messages: [], cursor: ref(ctx.board.head) }
   let rows: MessageRow[]

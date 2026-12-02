@@ -237,6 +237,16 @@ export class Board extends RpcTarget {
     return call(this.#seat, 'threads', checked('threads', query))
   }
 
+  /**
+   * Several messages by ID (at most 100), in the order asked, each as message(id) shows its message
+   * (no replies): GET /messages?ids=. Only those this caller may read: an ID that isn't there and one
+   * it can't read are both left out, alike.
+   */
+  messagesById(ids: string[]) {
+    if (!Array.isArray(ids)) throw refuse(400, 'invalid_request', "pass a list of message IDs, like ['42', '43']")
+    return call(this.#seat, 'channelMessages', checked('channelMessages', { ids }))
+  }
+
   /** One channel's messages, oldest first: GET /messages?channel=. */
   messages(channel: string, range?: { after?: string; limit?: number }) {
     return call(this.#seat, 'channelMessages', checked('channelMessages', { ...options(range), channel }))

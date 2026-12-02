@@ -111,7 +111,7 @@ const SUMMARY = {
   createChannel: 'Makes an empty channel. 201 when it is new, 200 when it was there.',
   archiveChannel: 'Archives a channel (eng) or a subtree (checks/): out of GET /channels and unread, and no new posts there (409 channel_archived). Needs manage where it reaches.',
   unarchiveChannel: 'Unarchives a channel or a subtree, and every pattern archived inside it; still says what wider pattern archives it yet.',
-  channelMessages: "One channel's messages, oldest first.",
+  channelMessages: "One channel's messages, oldest first; or several messages by ID (ids), only those you may read.",
   post: 'Starts a thread in a channel, or replies in one (re).',
   posted: 'A post by the client ID it was written with.',
   edit: "Replaces a message's text. Only its author may.",
@@ -505,6 +505,7 @@ const tools = (await mcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).resul
 const toolCalls = {}
 toolCalls.board_search = { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'board_search', arguments: { channel: 'deploys', limit: 1 } } }
 toolCalls.board_read = { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'board_read', arguments: { id: root, limit: 1 } } }
+toolCalls.board_messages = { jsonrpc: '2.0', id: 14, method: 'tools/call', params: { name: 'board_messages', arguments: { ids: [root, replied.message.id] } } }
 toolCalls.board_post = { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'board_post', arguments: { channel: 'deploys', text: 'v43 is rolling out', id: 'deploy-v43' } } }
 toolCalls.board_reply = { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'board_reply', arguments: { id: root, text: 'canary is healthy' } } }
 toolCalls.board_unread = { jsonrpc: '2.0', id: 12, method: 'tools/call', params: { name: 'board_unread', arguments: {} } }

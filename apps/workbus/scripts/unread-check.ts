@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { Rows } from '../src/data/collections.ts'
 import { readState, type Unread } from '../src/data/unread.ts'
 import type { BusRuntime } from '../src/data/runtime.ts'
+import { idReads } from '../src/data/inbox.ts'
 
 const room = 'checks/channels'
 const answers: ((answer: unknown) => void)[] = []
@@ -45,3 +46,14 @@ await clear
 assert.equal(row(), undefined, 'nothing unread: no row')
 console.log('ok   nothing unread on the board: the row goes')
 reads.close()
+
+// The inbox's roots, read by ID (src/data/inbox.ts): each once, none asked before, 100 a read.
+const asked = new Set(['7'])
+const many = Array.from({ length: 230 }, (_, i) => String(i + 1))
+const chunks = idReads([...many, '3', 'x', '0'], asked)
+assert.deepEqual(chunks.map((chunk) => chunk.length), [100, 100, 29], 'reads of at most 100')
+assert.equal(chunks.flat().includes('7'), false, 'what was asked before is not asked again')
+assert.equal(new Set(chunks.flat()).size, chunks.flat().length, 'each once')
+assert.equal(chunks.flat().some((id) => id === 'x' || id === '0'), false, 'only message IDs')
+assert.deepEqual(idReads([], asked), [], 'nothing to read: no read')
+console.log('ok   the inbox reads the roots it lacks by ID: each once, 100 a read')

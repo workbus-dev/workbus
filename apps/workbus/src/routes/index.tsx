@@ -40,6 +40,9 @@ function Inbox() {
   const { items: all, ready, markRead } = useInbox()
   // What reached me (each item's newest reply): one read, here, not for the sidebar.
   useEffect(() => void bus.openInbox().catch(() => {}), [bus])
+  // The roots it lacks, read together by ID, so every item is titled by its root.
+  const lacking = all.filter((one) => !one.root).map((one) => one.thread).sort().join(',')
+  useEffect(() => void (lacking ? bus.readRoots(lacking.split(',')).catch(() => {}) : undefined), [bus, lacking])
   const name = useActorNames()
   const { seats } = useSeats()
   const previewOf = usePreviews(all.flatMap((one) => (one.task ? [one.task] : [])))
@@ -159,7 +162,7 @@ function Inbox() {
   )
 }
 
-/** Its thread's first line: the root's, or, when the root isn't in memory, the newest reply's (opening it reads the thread). */
+/** Its thread's first line: the root's (read by ID when it isn't in memory), or, until then or when it can't be read, the newest reply's. */
 type Actors = ReturnType<typeof named>
 const title = (one: InboxItem, actors: Actors) => summaryOf(one.root?.text ?? latestOf(one)?.text ?? '', actors).replace(/\[\[([^\]]+)\]\]/g, '$1') || 'Thread #' + one.thread
 
