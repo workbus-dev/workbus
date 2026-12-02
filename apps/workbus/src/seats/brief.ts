@@ -22,7 +22,8 @@ export type RequestBrief = {
   /** Why its message has no first line to show: deleted (a clean-up's moderation), or nothing but attachments. */
   untitled?: Untitled | null
   /** Its tasks done in the window: who did each, what it used (web, sandbox, code), and the approvals the principal answered for it. */
-  done: { task: string; seat: string | null; what?: string | null; uses: string[]; approvals: { task: string; decision: string }[] }[]
+  /** deleted: the task's message was deleted (a clean-up's moderation), so what it was isn't quoted. */
+  done: { task: string; seat: string | null; what?: string | null; deleted?: boolean; uses: string[]; approvals: { task: string; decision: string }[] }[]
   /** Its tasks held for the principal now, and those still open (waiting, ready, claimed). */
   held: string[]
   open: string[]
@@ -49,6 +50,7 @@ export type AppBrief = {
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const MENTION = /@\[([^\]\s]{1,256})\]/g
+const SEAT_PREFIX = 'worker:workbus-app+'
 
 /** The brief's window: the 24 hours to until (since included, until not). */
 export const windowOf = (until: number) => ({ since: until - DAY_MS, until })
@@ -58,8 +60,9 @@ const usd = (cost: number) => (cost > 0 && cost < 0.00005 ? '<$0.0001' : '$' + c
 
 /**
  * What a done task was, in words: a proposal by what it changed ("the proposal to change apps/standup,
- * applied", "the proposal of the new doc org/seats/writer, applied"), anything else by its first line,
- * quoted and cut. Null when there's nothing to say.
+ * applied", "the proposal of the new doc org/seats/writer, applied"), by its label or, for a quote of
+ * its first line, by the words the board writes for one; anything else by its first line, quoted and
+ * cut (the brief takes its mentions out: plainOf). Null when there's nothing to say.
  */
 export function doneWhat(message: { text?: string | null; labels?: Record<string, string> | null } | null | undefined): string | null {
   if (!message) return null
@@ -70,19 +73,37 @@ export function doneWhat(message: { text?: string | null; labels?: Record<string
     const path = /\[\[([^\]]+)\]\]/.exec(text)?.[1]
     return 'the proposal to change ' + (path ?? 'doc #' + proposal) + ', applied'
   }
+  // A proposal known only by its first line (the board's words: ledger/docs.ts).
+  const created = /^Proposed new doc \[\[([^\]]+)\]\]/.exec(text.trim())
+  if (created) return 'the proposal of the new doc ' + created[1] + ', applied'
+  const changed = /^Proposed change to \[\[([^\]]+)\]\]/.exec(text.trim())
+  if (changed) return 'the proposal to change ' + changed[1] + ', applied'
   const first = (text.split('\n').find((line) => line.trim()) ?? '').replace(/^#+\s*/, '').trim()
   if (!first) return null
   return '"' + (first.length > 80 ? first.slice(0, 79) + '…' : first) + '"'
 }
 
+/**
+ * A quote with no mention markup, so quoting notifies no one: a seat's mention is its key ("op"), a
+ * person's their handle (or "a person"), another Worker's its ID, and a written @handle the handle.
+ */
+export const plainOf = (names: Map<string, string>) => (text: string) =>
+  text
+    .replace(MENTION, (_all, id: string) => (id.startsWith(SEAT_PREFIX) ? id.slice(SEAT_PREFIX.length) : id.startsWith('worker:') ? id : (names.get(id) ?? 'a person')))
+    .replace(/(^|[^\w.@])@([a-z][a-z0-9-]*)/gi, '$1$2')
+
+/** A fact's text with each quote in it ("…") plain: '#12 ("@[worker:workbus-app+op] Write it")' → '#12 ("op Write it")'. */
+const unquote = (text: string, plain: (text: string) => string) => text.replace(/\("([^"]*)"\)/g, (_all, quote: string) => '("' + plain(quote) + '")')
+
 /** A task the request got done: '#1967, "Check the date libraries", by datecheck, with sandbox (you approved #1990)'. */
-function doneText(done: RequestBrief['done'][number]): string {
+function doneText(done: RequestBrief['done'][number], plain: (text: string) => string): string {
   const approvals = done.approvals.map((one) => (one.decision === 'approved' || one.decision === 'declined' ? 'you ' + one.decision : 'you answered') + ' #' + one.task)
-  return '#' + done.task + (done.what ? ', ' + done.what + (done.seat ? ',' : '') : '') + (done.seat ? ' by ' + done.seat : '') + (done.uses.length ? ', with ' + done.uses.join(' and ') : '') + (approvals.length ? ' (' + approvals.join(', ') + ')' : '')
+  const what = done.deleted || !done.what ? null : plain(done.what)
+  return '#' + done.task + (done.deleted ? ' (deleted)' : '') + (what ? ', ' + what + (done.seat ? ',' : '') : '') + (done.seat ? ' by ' + done.seat : '') + (done.uses.length ? ', with ' + done.uses.join(' and ') : '') + (approvals.length ? ' (' + approvals.join(', ') + ')' : '')
 }
 
 /** One request: a link to its page, who asked and where, what it got done, what waits, and what it cost. */
-function requestText(request: RequestBrief, applied: Fact[]): string {
+function requestText(request: RequestBrief, applied: Fact[], plain: (text: string) => string): string {
   const runs = request.bySeat.reduce((sum, seat) => sum + seat.runs, 0)
   const apps = request.apps ?? []
   const calls = apps.reduce((sum, app) => sum + app.calls, 0)
@@ -103,8 +124,8 @@ function requestText(request: RequestBrief, applied: Fact[]): string {
     '',
     asked,
     '',
-    ...applied.map((fact) => '- ' + fact.text + '.'),
-    ...(request.done.length ? ['- Done: ' + request.done.map(doneText).join('; ') + '.'] : []),
+    ...applied.map((fact) => '- ' + unquote(fact.text, plain) + '.'),
+    ...(request.done.length ? ['- Done: ' + request.done.map((one) => doneText(one, plain)).join('; ') + '.'] : []),
     ...(request.held.length ? ['- Held for you: ' + request.held.map((id) => '#' + id).join(', ') + '.'] : []),
     ...(request.open.length ? ['- Still open: ' + request.open.map((id) => '#' + id).join(', ') + '.'] : []),
     ...(posted.length ? ['- Apps posted for it: ' + posted.map((app) => app.app + ' ' + app.posts).join(', ') + '.'] : []),
@@ -152,12 +173,15 @@ function appRow(app: AppBrief): string {
 export function briefText(input: { date: string; until: number; facts: Fact[]; raised: { kind: string; thread: string; text: string }[]; seats: BriefSeat[]; held: string[]; waiting: string[] | null; older: number; requests?: RequestBrief[]; names?: Map<string, string>; apps?: AppBrief[] | null }): string {
   const { date, until, raised, seats, held, waiting, older } = input
   const requests = input.requests ?? []
+  const names = input.names ?? new Map<string, string>()
+  // What the brief quotes (a task's first line) mentions no one: seats by key, people by handle.
+  const plain = plainOf(names)
   const { since } = windowOf(until)
   const facts = input.facts.filter((fact) => fact.at >= since && fact.at < until)
   const listed = new Set(requests.map((request) => request.id))
   const forRequest = (fact: Fact) => !!fact.request && listed.has(fact.request)
   const of = (kind: string) => facts.filter((fact) => fact.kind === kind)
-  const list = (rows: Fact[], empty: string) => (rows.length ? rows.map((row) => '- ' + row.text + (row.seat ? ' (' + row.seat + ')' : '')).join('\n') : empty)
+  const list = (rows: Fact[], empty: string) => (rows.length ? rows.map((row) => '- ' + unquote(row.text, plain) + (row.seat ? ' (' + row.seat + ')' : '')).join('\n') : empty)
   const completed = of('completed')
   const otherDone = completed.filter((fact) => !forRequest(fact))
   // A hire proposal applied is the hire: said as one, not as a task done; under its request when it has one.
@@ -172,10 +196,10 @@ export function briefText(input: { date: string; until: number; facts: Fact[]; r
     '',
     'The 24 hours to ' + new Date(until).toISOString().slice(0, 16).replace('T', ' ') + ' UTC.',
     '',
-    ...(requests.length ? ['## Requests', '', requests.map((request) => requestText(request, applied.filter((fact) => fact.request === request.id))).join('\n\n'), ''] : []),
+    ...(requests.length ? ['## Requests', '', requests.map((request) => requestText(request, applied.filter((fact) => fact.request === request.id), plain)).join('\n\n'), ''] : []),
     '## Done',
     '',
-    ...(otherApplied.length ? [otherApplied.map((row) => '- ' + row.text + '.').join('\n'), ''] : []),
+    ...(otherApplied.length ? [otherApplied.map((row) => '- ' + unquote(row.text, plain) + '.').join('\n'), ''] : []),
     done,
     '',
     '## Failed',
@@ -210,6 +234,5 @@ export function briefText(input: { date: string; until: number; facts: Fact[]; r
     '',
   ]
   const askers = new Set(requests.flatMap((request) => (request.asker ? [request.asker] : [])))
-  const names = input.names ?? new Map<string, string>()
   return lines.join('\n').replace(MENTION, (all, id: string) => (id.startsWith('worker:') || askers.has(id) ? all : (names.get(id) ?? 'a person')))
 }

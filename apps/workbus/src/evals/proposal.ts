@@ -37,11 +37,8 @@ export function candidateOf(current: string, proposed: string): { charter?: stri
  * names, and a written @handle as the handle. The app's replies about a seat (an eval of a proposal
  * to change it) aren't messages to it: a mention would wake it, a turn for nothing.
  */
-export const unmention = (text: string) =>
-  text
-    .replace(/@\[worker:workbus-app\+([a-z0-9-]+)\]/g, '$1')
-    .replace(/@\[([^\]]+)\]/g, '$1')
-    .replace(/(^|[^\w.@])@([a-z][a-z0-9-]*)/gi, '$1$2')
+export { unmention } from '../lib/unmention.ts'
+import { unmention } from '../lib/unmention.ts'
 
 /** The reply in the proposal's thread: the eval's summary, the cases the candidate fails or fixes, and where to read it. It mentions no one (unmention). */
 export function proposalReply(input: { seat: string; run: string; summary: string; cases: { ask: string; current: string; candidate: string }[]; calibrated: string | null; spent: number }): string {

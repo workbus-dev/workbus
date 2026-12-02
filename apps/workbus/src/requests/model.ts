@@ -20,6 +20,8 @@ export type Entry = { cursor: string; at: string; kind: EntryKind; actor: string
 
 const firstLine = (text: string) => (text.split('\n').find((line) => line.trim()) ?? '').replace(/^#+\s*/, '').trim()
 const short = (text: string, n = 120) => (text.length > n ? text.slice(0, n - 1) + '…' : text)
+/** What a message says, as a line: its first line, or "(deleted)" for one deleted since (a clean-up's moderation leaves no text). */
+const said = (message: Pick<Message, 'text' | 'deleted'>) => (message.deleted ? '(deleted)' : short(firstLine(message.text)))
 
 /** One event as a line of the timeline, or null for what doesn't say anything to the principal (labels, renewals). */
 export function entryOf(event: BoardEvent, name: (actor: string) => string): Entry | null {
@@ -35,8 +37,8 @@ export function entryOf(event: BoardEvent, name: (actor: string) => string): Ent
     case 'message.posted': {
       if (!message) return null
       // A task's or a doc's root says itself through task.created and doc.created (the timeline drops this then).
-      if (message.re === null) return { ...at, id: message.id, kind: 'post', text: whoName + ' posted in ' + channel + ': ' + short(firstLine(message.text)) }
-      return { ...at, id: message.id, kind: 'reply', text: whoName + ' replied in ' + channel + ': ' + short(firstLine(message.text)) }
+      if (message.re === null) return { ...at, id: message.id, kind: 'post', text: whoName + ' posted in ' + channel + ': ' + said(message) }
+      return { ...at, id: message.id, kind: 'reply', text: whoName + ' replied in ' + channel + ': ' + said(message) }
     }
     case 'labels.changed': {
       // Stamped after it was made (a proposal's task is made, then labeled): say it was made, here.
@@ -44,13 +46,13 @@ export function entryOf(event: BoardEvent, name: (actor: string) => string): Ent
       if (!message || event.payload?.set?.[REQUEST_LABEL] === undefined) return null
       const maker = name(message.by.actor)
       // A reply stamped after it was made: an app's, written during a seat's call and stamped by its AppHost (apps/request.ts).
-      if (message.re !== null) return message.task ? null : { ...at, id: message.id, actor: message.by.actor, kind: 'reply', text: maker + ' replied in ' + channel + ': ' + short(firstLine(message.text)) }
+      if (message.re !== null) return message.task ? null : { ...at, id: message.id, actor: message.by.actor, kind: 'reply', text: maker + ' replied in ' + channel + ': ' + said(message) }
       if (message.task && proposalOf(message)) return { ...at, actor: message.by.actor, kind: 'proposal', text: name(message.by.actor) + ' proposed: ' + (describe(message)?.title ?? firstLine(message.text)) }
-      if (message.task) return { ...at, actor: message.by.actor, kind: 'task', text: name(message.by.actor) + ' made a task in ' + channel + (message.task.for ? ' for ' + name(message.task.for) : '') + ': ' + short(firstLine(message.text)) }
+      if (message.task) return { ...at, actor: message.by.actor, kind: 'task', text: name(message.by.actor) + ' made a task in ' + channel + (message.task.for ? ' for ' + name(message.task.for) : '') + ': ' + said(message) }
       // A doc's root says itself through doc.created.
       if (message.doc) return null
       // A plain post stamped after it was made: an app's during a seat's call, or a seat's post in org/ its Seat stamps.
-      return { ...at, id: message.id, actor: message.by.actor, kind: 'post', text: maker + ' posted in ' + channel + ': ' + short(firstLine(message.text)) }
+      return { ...at, id: message.id, actor: message.by.actor, kind: 'post', text: maker + ' posted in ' + channel + ': ' + said(message) }
     }
     case 'task.created': {
       if (message && proposalOf(message)) {

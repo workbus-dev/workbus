@@ -37,6 +37,11 @@ check(gone?.text === '@jared asked in dm/builder: (its message was deleted)', 'a
 const onlyFiles = timelineOf(message(REQ, 'workbus:user:jared', 'dm/builder', ' ', { labels: {}, attachments: [{ id: 'f1' }] }), [], at)[0]
 check(onlyFiles?.text === '@jared asked in dm/builder: (its message is only attachments)', 'an ask that is only attachments: says so', onlyFiles?.text)
 
+// Other messages deleted since (a clean-up): "(deleted)", not an empty line.
+const goneReply = entryOf(event('message.posted', message('2230', 'worker:workbus-app+seat-ada', 'dm/ada', '', { re: REQ, deleted: true }), 'worker:workbus-app+seat-ada'), at)
+const gonePost = entryOf(stamp(message('2231', 'worker:workbus-app+seat-ada', 'apps', '', { deleted: true })), at)
+check(goneReply?.text === '@ada replied in dm/ada: (deleted)' && gonePost?.text === '@ada posted in apps: (deleted)', 'a reply or post deleted since says "(deleted)"', [goneReply?.text, gonePost?.text])
+
 // A reply an app made in a stamped thread, stamped after.
 const appReply = message('2216', 'worker:workbus-app+app-standup', 'eng/apps-check', 'Also: one more', { re: '2214' })
 const r = entryOf(stamp(appReply), at)

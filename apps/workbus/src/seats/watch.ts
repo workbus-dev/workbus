@@ -725,6 +725,17 @@ export class Watch extends DurableObject<Env> {
     const threads = [id, ...(asked ? [asked.root] : []), ...tasks.keys()]
     // Every run the request caused, whatever thread it ran in (request-runs.ts): stamped with it, started by a wake-up carrying it, or in its threads.
     const runs = (await Promise.all(keys.map((key) => (this.env.SEAT.getByName(key) as unknown as { runsForRequest(id: string, threads: string[]): Promise<{ seat: string; task: string | null; thread: string; cost: number | null; tools: { name: string }[] }[]> }).runsForRequest(id, threads).catch(() => [])))).flat()
+    // A done task the lists don't bring (deleted since): read it as the app, then as each seat, to say so.
+    const gone = new Map<string, { deleted?: boolean; text?: string; labels?: Record<string, string> }>()
+    for (const fact of facts.filter((one) => one.kind === 'completed' && one.request === id && one.task && !tasks.has(one.task)).slice(0, 20)) {
+      for (const reader of [app, ...keys.map(as)]) {
+        const read = (await Promise.resolve(reader.message(fact.task!, { limit: 1 })).catch(() => null)) as { message?: { deleted?: boolean; text?: string; labels?: Record<string, string> } } | null
+        if (read?.message) {
+          gone.set(fact.task!, read.message)
+          break
+        }
+      }
+    }
     const done = facts
       .filter((fact) => fact.kind === 'completed' && fact.request === id && fact.task)
       .map((fact) => {
@@ -734,8 +745,12 @@ export class Watch extends DurableObject<Env> {
           .flatMap((seat) => ((seat.status.holds ?? []) as { task: string; thread: string }[]).filter((hold) => hold.thread === fact.task))
           .map((hold) => ({ task: hold.task, decision: tasks.get(hold.task)?.task.answer?.decision ?? 'answered' }))
         // What it was: the proposal's change, or the task's first line (from the task itself, else the fact's quote of it).
-        const what = doneWhat(tasks.get(fact.task!) as { text?: string; labels?: Record<string, string> } | undefined) ?? (/\("([^"]*)"\)/.exec(fact.text)?.[1] ? '"' + /\("([^"]*)"\)/.exec(fact.text)![1] + '"' : null)
-        return { task: fact.task!, seat: fact.seat, what, uses, approvals }
+        // What it was: the proposal's change, or the task's first line (from the task itself, else the fact's quote of it).
+        const message = (tasks.get(fact.task!) ?? gone.get(fact.task!)) as { deleted?: boolean; text?: string; labels?: Record<string, string> } | undefined
+        const quote = /\("([^"]*)"\)/.exec(fact.text)?.[1]
+        const what = doneWhat(message) ?? (quote ? doneWhat({ text: quote }) : null)
+        // A task deleted since (a clean-up's moderation): said so, and not quoted.
+        return { task: fact.task!, seat: fact.seat, what, deleted: message?.deleted === true, uses, approvals }
       })
     const bySeat = new Map<string, { seat: string; runs: number; cost: number }>()
     for (const run of runs) {
@@ -751,7 +766,8 @@ export class Watch extends DurableObject<Env> {
       asker: asked?.principal ?? null,
       channel: asked?.channel ?? null,
       title: asked?.text ? cut(asked.text.split('\n').find((line) => line.trim()) ?? '', 100) : '',
-      untitled: asked?.untitled ?? null,
+      // No reader could read it: said so, not "has no text".
+      untitled: asked ? (asked.untitled ?? null) : 'unreadable',
       done,
       held: open.filter((message) => state(message) === 'blocked').map((message) => String(message.id)),
       open: open.filter((message) => ['waiting', 'ready', 'claimed'].includes(state(message))).map((message) => String(message.id)),
