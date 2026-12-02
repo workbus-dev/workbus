@@ -805,6 +805,8 @@ Each phase ends with a real run recorded in STATUS.md.
    5. The proposal carries an eval: the fixed charter against Ada's eval set on the scratch board, passing where the seeded one fails.
    6. The principal applies it, and Ops compares Ada before and after.
 
+   Done on 2026-12-02: the weekly review #2311 and its proposal #2312 on workbus.dev reached every step (STATUS.md).
+
 ## 13. Risks
 
 - **Pi Durable is labeled experimental.** Each `agents` release supports one Pi minor version, and stored conversations can't roll back across one. The seam (§5.3) exists partly for this.
