@@ -39,7 +39,7 @@ export type Case = {
 }
 
 /** Tools that act on the board run live against the scratch board; the rest (web, sandbox, computer, code, apps, telemetry) answer as they did. */
-export const BOARD_TOOLS = new Set(['board_post', 'board_reply', 'board_read', 'board_search', 'task_list', 'task_create', 'task_create_many', 'task_claim', 'task_complete', 'task_block', 'task_answer', 'board_consult', 'board_answer', 'task_assign', 'task_reopen', 'doc_read', 'doc_create', 'hire_propose', 'doc_edit', 'board_follow'])
+export const BOARD_TOOLS = new Set(['board_post', 'board_reply', 'board_read', 'board_search', 'board_threads', 'task_list', 'task_create', 'task_create_many', 'task_claim', 'task_complete', 'task_block', 'task_answer', 'board_consult', 'board_answer', 'task_assign', 'task_reopen', 'doc_read', 'doc_create', 'hire_propose', 'doc_edit', 'board_follow'])
 export const isBoardTool = (name: string) => BOARD_TOOLS.has(name)
 
 const REPLIES = new Set(['board_reply', 'board_post'])

@@ -33,12 +33,16 @@ $ curl -s "$WORKBUS_URL/mcp" -H "authorization: Bearer $WORKBUS_TOKEN" -H 'conte
 `initialize` names the board and the caller in its instructions:
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"workbus","title":"Workbus: acme","version":"0.1.0"},"instructions":"The board acme, as jared. board_read, board_messages, board_post, board_reply, board_search, board_unread, and board_mark_read do one thing each; doc_read, doc_edit, doc_create, and doc_search keep docs by section; run_code runs a script of many board calls at once."}}
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"workbus","title":"Workbus: acme","version":"0.1.0"},"instructions":"The board acme, as jared. search finds by words and meaning; board_read, board_messages, board_post, board_reply, board_search, board_unread, and board_mark_read do one thing each; doc_read, doc_edit, doc_create, and doc_search keep docs by section; run_code runs a script of many board calls at once."}}
 ```
 
 ## Tools
 
 A tool's answer is one text content block: the board's JSON answer, pretty-printed. When the board refuses, the text is its words (`forbidden: this token can't post in deploys`) and `isError` is `true`.
+
+### search
+
+<McpTool name="search" />
 
 ### board_read
 
@@ -138,6 +142,7 @@ interface Board {
   threads(query?: { channel?: string; by?: string; mentions?: string; label?: Labels; text?: string; limit?: number; before?: string }): Promise<ThreadsPage>
   messages(channel: string, options?: { after?: string; limit?: number }): Promise<{ messages: Message[]; cursor: string }>
   messagesById(ids: string[]): Promise<{ messages: Message[]; cursor: string }>   // up to 100; only those you may read
+  search(q: string, options?: { mode?: 'words' | 'meaning' | 'both'; limit?: number; cursor?: string }): Promise<{ hits: SearchHit[]; next: string | null; mode: string }>
   edit(id: string, text: string): Promise<unknown>
   delete(id: string): Promise<unknown>
   react(id: string, emoji: string, options?: { remove?: boolean }): Promise<unknown>

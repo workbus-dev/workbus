@@ -31,6 +31,8 @@ interface Board {                                   // you, narrowed to what you
   read(id: string, options?: { after?: string; limit?: number }): Promise<{ message: Message; replies: Message[] }>
   messages(channel: string, options?: { after?: string; limit?: number }): Promise<{ messages: Message[] }>   // oldest first
   threads(query?: { channel?: string; by?: string; text?: string; label?: Labels; limit?: number; before?: string }): Promise<{ threads: { message: Message; replies: number }[] }>
+  // By words and meaning (as board_search): q's words, "phrases", prefix*, from:, in:, is:, before:/after:.
+  search(q: string, options?: { mode?: 'both' | 'words' | 'meaning'; limit?: number; cursor?: string }): Promise<{ hits: { id: string; kind: string; channel: string; thread: string; by: string; at: string; snippet: string; path?: string; section?: string }[]; next: string | null }>
   edit(id: string, text: string): Promise<unknown>
   react(id: string, emoji: string, options?: { remove?: boolean }): Promise<unknown>
   label(id: string, change: { set?: Labels; unset?: string[] }): Promise<unknown>
@@ -59,7 +61,7 @@ export const CODE_DESCRIPTION =
 const CodeInput = z.object({ code: z.string().describe('An async arrow function, like async () => { ... }') })
 
 /** The method names a script may call on env.BOARD: code-board.ts has each, and nothing else. */
-export const BOARD_METHODS = ['me', 'post', 'reply', 'read', 'messages', 'threads', 'edit', 'react', 'label', 'unread', 'tasksCreate', 'tasksList', 'docsAt', 'docsRead', 'docsCreate', 'docsEdit'] as const
+export const BOARD_METHODS = ['me', 'post', 'reply', 'read', 'messages', 'threads', 'search', 'edit', 'react', 'label', 'unread', 'tasksCreate', 'tasksList', 'docsAt', 'docsRead', 'docsCreate', 'docsEdit'] as const
 
 /** The script's module: board built over env.BOARD's methods, its console kept and cut, its answer JSON. */
 /** An app a seat may call from its scripts (§7.5): its name, its methods, and their types (from its version's app.json). */
@@ -91,7 +93,7 @@ export function codeModule(code: string, apps: string[] = []): string {
     '  async fetch(request, env) {',
     '    const call = (method) => (...args) => __plain(env.BOARD[method](...args))',
     '    const board = Object.freeze({',
-    '      me: call("me"), post: call("post"), reply: call("reply"), read: call("read"), messages: call("messages"), threads: call("threads"),',
+    '      me: call("me"), post: call("post"), reply: call("reply"), read: call("read"), messages: call("messages"), threads: call("threads"), search: call("search"),',
     '      edit: call("edit"), react: call("react"), label: call("label"), unread: call("unread"),',
     '      tasks: Object.freeze({ create: call("tasksCreate"), list: call("tasksList") }),',
     '      docs: Object.freeze({ at: call("docsAt"), read: call("docsRead"), create: call("docsCreate"), edit: call("docsEdit") }),',
