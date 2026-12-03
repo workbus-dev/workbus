@@ -166,6 +166,7 @@ TOKEN=<owner token> node scripts/brief-done-live-check.mjs   # the brief names w
 node scripts/search-check.ts                     # search in the app: filters as q, where hits open, snippets, and that only the person searches (never the app)
 node scripts/board-search-check.ts               # a seat's board_search (the index) and board_threads (the old listing)
 TOKEN=<owner token> node scripts/search-seat-live-check.mjs   # Ada finds a decision by search and links it (Haiku); an app's BOARD.search finds only its grant's (a fresh local board)
+node scripts/search-cold-check.mjs [bus] [board]   # search over cold history, on pnpm dev:bus (fresh state; Workers AI and workbus-search-dev): the same hits after archival freezes the board, a member never sees the DM, hits read by ID from R2, nothing restored
 # the browser suite's search area: ⌘K's hits and where they open, /search's filters, a member's view (vite dev: x-dev-token), Ops' embedding cost
 node scripts/ask-check.ts                        # Ask and Summarize: the prompts and their bounds, the citation filter, nothing found means no model call
 # the browser suite's ask area (--only ask; Haiku, a few calls): Ask cites a differently-worded thread and opens it at the message, Summarize, Ops' spend, a member refused 403
