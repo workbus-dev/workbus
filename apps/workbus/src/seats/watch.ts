@@ -457,7 +457,6 @@ export class Watch extends DurableObject<Env> {
     return { seats, outcomes: this.outcomes.list({ since, limit: 2000 }), open, facts, stalls }
   }
 
-  /** Tasks failed and claims lapsed since a time (the brief's facts), newest first: the Ops views' failures and lapses. */
   /** Ask's and Summarize's spend (assist/server.ts): one row a call, kept 400 days. */
   async assistRecord(kind: 'ask' | 'summarize', tokens: number, cost: number): Promise<void> {
     this.#assistTables()
@@ -491,6 +490,7 @@ export class Watch extends DurableObject<Env> {
     this.sql.exec('create table if not exists summaries (thread text primary key, last text not null, answer text not null, at integer not null)')
   }
 
+  /** Tasks failed and claims lapsed since a time (the brief's facts), newest first: the Ops views' failures and lapses. */
   async lapses(since: number): Promise<{ at: number; kind: 'failed' | 'expired'; seat: string | null; task: string | null; text: string }[]> {
     return this.sql.exec<{ at: number; kind: 'failed' | 'expired'; seat: string | null; task: string | null; text: string }>("select at, kind, seat, task, text from facts where at >= ? and kind in ('failed', 'expired') order by at desc limit 100", since).toArray()
   }

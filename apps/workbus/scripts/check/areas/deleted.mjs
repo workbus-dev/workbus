@@ -8,7 +8,9 @@ import { hydrated, until } from '../lib.mjs'
 export async function run({ page, base, owner, other, run: id, channel, must, step }) {
   const post = async (who, text, where = channel) => (await who.post('/messages', { channel: where, text })).message.id
   const remove = (who, messageId) => who.post('/messages/' + messageId + '/delete', {})
-  const same = 'Same first line ' + id
+  // Its words are in no doc's path, which search would lift over these threads (the run id is in the
+  // search area's checks/search/runbook-<id>).
+  const same = 'Same first line dup' + id
   const first = await post(other, same + '\n\nthe first')
   const second = await post(other, same + '\n\nthe second')
   const gone = await post(other, 'To be deleted ' + id)

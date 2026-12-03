@@ -6,7 +6,10 @@ import { hydrated, until } from '../lib.mjs'
 
 export async function run({ page, base, owner, other, run: id, channel, must, step }) {
   const doc = (await owner.post('/docs', { channel: 'checks/docs', slug: 'palette-' + id, body: '# Palette ' + id + '\n\nFound by the palette.\n' })).message
-  const found = (await other.post('/messages', { channel, text: 'Is the palette search current? ' + id })).message
+  // Asked for by words no doc's path has: search lifts a doc whose path has one of the words (this
+  // area's checks/docs/palette-<id>, the search area's checks/search/runbook-<id>) over a message.
+  const tag = 'fresh' + id
+  const found = (await other.post('/messages', { channel, text: 'Is the palette search current? ' + tag })).message
   await page.goto(base + '/')
   await hydrated(page)
   await page.getByTestId('sidebar').waitFor({ timeout: 30_000 })
@@ -64,10 +67,10 @@ export async function run({ page, base, owner, other, run: id, channel, must, st
   await step('choosing it opens the doc, in the pane', await until(() => page.url().includes('thread=' + doc.id) && page.url().includes('face=doc'), 5_000), page.url())
 
   await open()
-  // Search's words: this run's question, by its tail.
-  await page.keyboard.type('palette search current ' + id)
+  // Search's words: this run's question, by words in no doc's path.
+  await page.keyboard.type('current ' + tag)
   const results = page.locator('[cmdk-group]', { hasText: 'Search: ' })
-  await step('text that is no command searches threads and docs', await until(async () => (await results.innerText().catch(() => '')).includes(id), 12_000))
+  await step('text that is no command searches threads and docs', await until(async () => (await results.innerText().catch(() => '')).includes(tag), 12_000))
   await page.keyboard.press('Enter')
   await step('Enter opens the top result in the thread pane', await until(() => page.url().includes('thread=' + found.id), 5_000), page.url())
 

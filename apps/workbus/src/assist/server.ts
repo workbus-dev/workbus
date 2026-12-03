@@ -38,6 +38,16 @@ async function asPerson<T>(env: Env, request: Request, path: string): Promise<{ 
   return { ok: response.ok, status: response.status, body: (await response.json().catch(() => null)) as T | null }
 }
 
+/** The gateway failed (or its fetch threw): ask and summarize answer 502 with what happened. */
+class ModelError extends Error {}
+const asked = async <T>(call: () => Promise<T>): Promise<T | Response> => {
+  try {
+    return await call()
+  } catch (error) {
+    return json({ error: error instanceof ModelError ? error.message : 'the model could not be asked: ' + String((error as Error)?.message ?? error) }, 502)
+  }
+}
+
 /** One answer from Haiku through the gateway, no tools: its text and what it cost. */
 async function haiku(env: Env, seat: AssistKind, prompt: { system: string; user: string }, maxTokens: number): Promise<{ text: string; tokens: number; cost: number }> {
   const binding = env.AI as { fetch(url: string, init: RequestInit): Promise<Response> }
@@ -47,8 +57,13 @@ async function haiku(env: Env, seat: AssistKind, prompt: { system: string; user:
     body: JSON.stringify({ model: ASSIST_MODEL.slice(ASSIST_MODEL.indexOf('/') + 1), max_tokens: maxTokens, system: prompt.system, messages: [{ role: 'user', content: prompt.user }] }),
   })
   const text = await response.text()
-  if (!response.ok) throw new Error('the model could not be asked: the gateway answered ' + response.status)
-  const body = JSON.parse(text) as { usage?: Usage; content?: { type: string; text?: string }[] }
+  if (!response.ok) throw new ModelError('the model could not be asked: the gateway answered ' + response.status)
+  let body: { usage?: Usage; content?: { type: string; text?: string }[] }
+  try {
+    body = JSON.parse(text) as typeof body
+  } catch {
+    throw new ModelError("the model could not be asked: the gateway's answer couldn't be read")
+  }
   const usage = body.usage ?? {}
   const tokens = (usage.input_tokens ?? 0) + (usage.output_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0)
   const cost = costOf(ASSIST_MODEL, usage)
@@ -88,7 +103,8 @@ export async function ask(env: Env, request: Request): Promise<Response> {
   const hits = found.body?.hits ?? []
   const sources = bound((await Promise.all(hits.map((hit) => sourceOf(env, request, hit).catch(() => null)))).filter((one): one is Source => one !== null))
   if (sources.length === 0) return json({ q, answer: NOTHING_FOUND, sources: [], asked: false })
-  const said = await haiku(env, 'ask', askPrompt(q, sources), 500)
+  const said = await asked(() => haiku(env, 'ask', askPrompt(q, sources), 500))
+  if (said instanceof Response) return said
   return json({ q, answer: keepCitations(said.text, sources), sources: sources.map((one) => ({ cite: one.cite, link: one.link })), asked: true, cost: said.cost })
 }
 
@@ -105,7 +121,8 @@ export async function summarize(env: Env, request: Request): Promise<Response> {
   const kept = await watchOf(env).summaryGet(root.id, last)
   if (kept) return json({ ...kept, cached: true })
   const bounded = boundThread({ id: root.id, text: root.text, by: who(root) }, replies.map((message) => ({ id: message.id, text: message.text, by: who(message) })))
-  const said = await haiku(env, 'summarize', summarizePrompt(bounded), 400)
+  const said = await asked(() => haiku(env, 'summarize', summarizePrompt(bounded), 400))
+  if (said instanceof Response) return said
   const given = [bounded.root, ...bounded.replies].map((message) => ({ cite: '#' + message.id, link: { kind: 'message' as const, thread: root.id, id: message.id } }))
   const answer: SummaryAnswer = { thread: root.id, last, answer: keepCitations(said.text, given), omitted: bounded.omitted, at: new Date().toISOString() }
   await watchOf(env).summaryPut(root.id, last, answer)
