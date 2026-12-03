@@ -167,6 +167,8 @@ node scripts/search-check.ts                     # search in the app: filters as
 node scripts/board-search-check.ts               # a seat's board_search (the index) and board_threads (the old listing)
 TOKEN=<owner token> node scripts/search-seat-live-check.mjs   # Ada finds a decision by search and links it (Haiku); an app's BOARD.search finds only its grant's (a fresh local board)
 # the browser suite's search area: ⌘K's hits and where they open, /search's filters, a member's view (vite dev: x-dev-token), Ops' embedding cost
+node scripts/ask-check.ts                        # Ask and Summarize: the prompts and their bounds, the citation filter, nothing found means no model call
+# the browser suite's ask area (--only ask; Haiku, a few calls): Ask cites a differently-worded thread and opens it at the message, Summarize, Ops' spend, a member refused 403
 TOKEN=<owner token> node scripts/outcome-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # outcomes, with Haiku (OUTCOMES_SETTLE_MS=15000 in .dev.vars)
 TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/release-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # previews and releases, no model
 TOKEN=<owner token> MEMBER_TOKEN=<a member's> node scripts/powerbox-live-check.mjs http://localhost:8831 http://127.0.0.1:8832   # three Haiku calls

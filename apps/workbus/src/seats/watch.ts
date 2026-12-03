@@ -35,6 +35,7 @@ export const OPERATOR = 'op'
 export type Raised = { kind: 'expired' | 'failed' | 'sync_failed' | 'stalled' | 'budget' | 'declined' | 'withdrawn' | 'unclaimed'; ref: string; thread: string; text: string; then?: string }
 
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000
+const DAY_MS = 24 * 60 * 60 * 1000
 /** The pages of the board's log (200 events each) the brief reads for one app's posts: a day's worth, and more. */
 const POSTS_PAGES = 40
 /** How long after an outcome its runs are read (the run that completed a task ends just after it); OUTCOMES_SETTLE_MS overrides it. */
@@ -53,6 +54,11 @@ type Dms = { done: boolean; seats: string[]; read: number; kept: number; error: 
 const CARDS_RETRY_MS = 10 * 60 * 1000
 /** A seat's status as the stall rules read it: its handle, state, can, and the queues its ready rules serve. */
 const seatView = (key: string, status: any): SeatView => ({ key, handle: String(status.runtime?.handle ?? key), state: String(status.state), can: status.runtime?.can ?? {}, queues: queuesOf(status.runtime?.rules) })
+
+/** What Ask and Summarize cost, today and this month (assistSpend). */
+export type AssistUse = { calls: number; tokens: number; cost: number }
+export type AssistSpend = { day: string; month: string; today: { ask: AssistUse; summarize: AssistUse }; thisMonth: { ask: AssistUse; summarize: AssistUse } }
+const plain = (row: { calls: number; tokens: number; cost: number }): AssistUse => ({ calls: Number(row.calls), tokens: Number(row.tokens), cost: Number(row.cost) })
 
 export class Watch extends DurableObject<Env> {
   sql = this.ctx.storage.sql
@@ -452,6 +458,39 @@ export class Watch extends DurableObject<Env> {
   }
 
   /** Tasks failed and claims lapsed since a time (the brief's facts), newest first: the Ops views' failures and lapses. */
+  /** Ask's and Summarize's spend (assist/server.ts): one row a call, kept 400 days. */
+  async assistRecord(kind: 'ask' | 'summarize', tokens: number, cost: number): Promise<void> {
+    this.#assistTables()
+    this.sql.exec('insert into assist_calls (at, kind, tokens, cost) values (?, ?, ?, ?)', Date.now(), kind, tokens, cost)
+    this.sql.exec('delete from assist_calls where at < ?', Date.now() - 400 * DAY_MS)
+  }
+
+  /** Ask's and Summarize's spend today and this month (UTC), each apart: calls, tokens, dollars. */
+  async assistSpend(now = Date.now()): Promise<AssistSpend> {
+    this.#assistTables()
+    const day = new Date(now).toISOString().slice(0, 10)
+    const month = day.slice(0, 7)
+    const since = (from: number, kind: string) => this.sql.exec<{ calls: number; tokens: number; cost: number }>('select count(*) as calls, coalesce(sum(tokens), 0) as tokens, coalesce(sum(cost), 0) as cost from assist_calls where at >= ? and kind = ?', from, kind).one()
+    const of = (from: number) => ({ ask: plain(since(from, 'ask')), summarize: plain(since(from, 'summarize')) })
+    return { day, month, today: of(Date.parse(day + 'T00:00:00Z')), thisMonth: of(Date.parse(month + '-01T00:00:00Z')) }
+  }
+
+  /** A thread's summary at its last message, if one was made then. */
+  async summaryGet(thread: string, last: string): Promise<unknown> {
+    this.#assistTables()
+    const row = this.sql.exec<{ answer: string }>('select answer from summaries where thread = ? and last = ?', thread, last).toArray()[0]
+    return row ? JSON.parse(row.answer as string) : null
+  }
+  async summaryPut(thread: string, last: string, answer: unknown): Promise<void> {
+    this.#assistTables()
+    this.sql.exec('insert into summaries (thread, last, answer, at) values (?, ?, ?, ?) on conflict (thread) do update set last = excluded.last, answer = excluded.answer, at = excluded.at', thread, last, JSON.stringify(answer), Date.now())
+  }
+  #assistTables() {
+    this.sql.exec('create table if not exists assist_calls (at integer not null, kind text not null, tokens integer not null, cost real not null)')
+    this.sql.exec('create index if not exists assist_calls_at on assist_calls (at)')
+    this.sql.exec('create table if not exists summaries (thread text primary key, last text not null, answer text not null, at integer not null)')
+  }
+
   async lapses(since: number): Promise<{ at: number; kind: 'failed' | 'expired'; seat: string | null; task: string | null; text: string }[]> {
     return this.sql.exec<{ at: number; kind: 'failed' | 'expired'; seat: string | null; task: string | null; text: string }>("select at, kind, seat, task, text from facts where at >= ? and kind in ('failed', 'expired') order by at desc limit 100", since).toArray()
   }

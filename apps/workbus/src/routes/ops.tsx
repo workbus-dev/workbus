@@ -239,6 +239,30 @@ function OpsPage() {
               )}
               {ops.search?.some((board) => board.estimated) ? <p className="mt-1 text-[12px] text-muted-foreground">Some of it estimated: a model that reported no usage.</p> : null}
             </Section>
+            <Section title="Ask and Summarize" testid="ops-assist">
+              {!ops.assist ? (
+                <p className="text-[13px] text-muted-foreground">Their spend couldn't be read.</p>
+              ) : (
+                <table className="w-full text-[13px]">
+                  <thead>
+                    <tr className="text-left text-muted-foreground">
+                      <th className="py-1 font-normal"></th>
+                      <th className="py-1 text-right font-normal">Today</th>
+                      <th className="py-1 text-right font-normal">This month</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(['ask', 'summarize'] as const).map((kind) => (
+                      <tr key={kind} data-assist={kind} className="border-t border-line">
+                        <td className="py-1">{kind === 'ask' ? 'Ask' : 'Summarize'}</td>
+                        <td className="py-1 text-right font-mono tabular-nums" data-testid={'assist-' + kind + '-today'}>{usd(ops.assist!.today[kind].cost)} · {ops.assist!.today[kind].calls} {ops.assist!.today[kind].calls === 1 ? 'call' : 'calls'}</td>
+                        <td className="py-1 text-right font-mono tabular-nums" data-testid={'assist-' + kind + '-month'}>{usd(ops.assist!.thisMonth[kind].cost)} · {ops.assist!.thisMonth[kind].calls} {ops.assist!.thisMonth[kind].calls === 1 ? 'call' : 'calls'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </Section>
             <Section title="Apps' AI spend, this month" testid="ops-apps">
               {ops.apps.length === 0 ? (
                 <p className="text-[13px] text-muted-foreground">No apps.</p>
