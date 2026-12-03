@@ -82,7 +82,7 @@ async function handlesOf(env: Env, request: Request): Promise<(actor: string) =>
 /** A message's text, with its task line first when it's a task's root (so a cut never takes the line). */
 const withTask = (message: Message, handle: (actor: string) => string) => (message.task ? taskLine(message.task, handle) + ' ' : '') + message.text
 /** What one hit is in, read as the person: a message with its thread around it, or a doc's section. */
-async function sourceOf(env: Env, request: Request, handle: (actor: string) => string, hit: { id: string; kind: string; thread: string; path?: string | null; section?: string | null; sectionTitle?: string | null }): Promise<Source | null> {
+async function sourceOf(env: Env, request: Request, handles: () => Promise<(actor: string) => string>, hit: { id: string; kind: string; thread: string; path?: string | null; section?: string | null; sectionTitle?: string | null }): Promise<Source | null> {
   if (hit.kind === 'doc') {
     const read = await asPerson<{ doc?: { path: string; title: string }; section?: { text: string }; body?: string }>(env, request, '/docs/' + hit.id + (hit.section ? '?section=' + encodeURIComponent(hit.section) : ''))
     if (!read.ok || !read.body) return null
@@ -95,6 +95,8 @@ async function sourceOf(env: Env, request: Request, handle: (actor: string) => s
   const all = [read.body.message, ...read.body.replies].filter((message) => !message.deleted)
   const at = all.findIndex((message) => message.id === hit.id)
   if (at < 0) return null
+  // Handles only when the thread is a task's: a thread of plain messages, or a doc, asks GET /actors nothing.
+  const handle = all[0]!.task ? await handles() : (actor: string) => actor
   // The message with a little of what came before and after it, and the thread's root for context.
   const shown = at === 0 ? all.slice(0, 3) : [all[0]!, ...all.slice(Math.max(1, at - 2), at + 3)]
   const text = shown.map((message) => (message.id === hit.id ? '[this one] ' : '') + who(message) + ': ' + withTask(message, handle).replace(/\s+/g, ' ').trim()).join('\n')
@@ -109,8 +111,9 @@ export async function ask(env: Env, request: Request): Promise<Response> {
   const found = await asPerson<{ hits: { id: string; kind: string; thread: string; path?: string | null; section?: string | null; sectionTitle?: string | null }[] }>(env, request, '/search?mode=both&limit=' + ASK_HITS + '&q=' + encodeURIComponent(q))
   if (!found.ok) return json({ error: 'search answered ' + found.status }, 502)
   const hits = found.body?.hits ?? []
-  const handle = hits.length ? await handlesOf(env, request) : (actor: string) => actor
-  const sources = bound((await Promise.all(hits.map((hit) => sourceOf(env, request, handle, hit).catch(() => null)))).filter((one): one is Source => one !== null))
+  let actors: Promise<(actor: string) => string> | null = null
+  const handles = () => (actors ??= handlesOf(env, request))
+  const sources = bound((await Promise.all(hits.map((hit) => sourceOf(env, request, handles, hit).catch(() => null)))).filter((one): one is Source => one !== null))
   if (sources.length === 0) return json({ q, answer: NOTHING_FOUND, sources: [], asked: false })
   const said = await asked(() => haiku(env, 'ask', askPrompt(q, sources), 500))
   if (said instanceof Response) return said

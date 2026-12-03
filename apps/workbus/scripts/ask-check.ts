@@ -94,6 +94,16 @@ for (const [what, ai] of [['answers 500', { fetch: async () => new Response('ups
   const summary = (JSON.parse(prompt) as { messages: { content: string }[] }).messages[0]!.content
   check(summary.includes('approved by @jared ("ship it")'), "Summarize's prompt has its root's task line too", summary)
   check(/board's own record of that task/.test(askPrompt('q', []).system) && /board's own record of the thread's task/.test(summarizePrompt(boundThread({ id: '1', text: 'x', by: '@a' }, [])).system), 'both prompts say the task line is the board\'s record, to trust over the messages')
+  let actorsAsked = 0
+  const docsOnly = { ...env, BUS: { fetch: async (request: Request) => {
+    const path = new URL(request.url).pathname
+    if (path.endsWith('/actors')) actorsAsked++
+    if (path.endsWith('/search')) return Response.json({ hits: [{ id: '7', kind: 'doc', thread: '7', path: 'apps/standup', section: 'standup', sectionTitle: 'Standup' }, { id: '42', kind: 'message', thread: '41' }] })
+    if (path.endsWith('/docs/7')) return Response.json({ doc: { path: 'apps/standup', title: 'Standup' }, section: { text: 'The five newest posts.' } })
+    return Response.json({ message: { id: '41', text: 'plain root', re: null, by: { actor: 'workbus:user:a' } }, replies: [{ id: '42', text: 'a reply', re: '41', by: { actor: 'workbus:user:b' } }] })
+  } } }
+  await ask(docsOnly as never, new Request('https://app/api/ask', { method: 'POST', headers: { 'cf-access-jwt-assertion': 'a' }, body: JSON.stringify({ q: 'what does standup show?' }) }))
+  check(actorsAsked === 0, 'no task among the hits (a doc, a plain thread): GET /actors is never asked', actorsAsked)
   check(taskLine({ state: 'blocked', owner: 'a:x', for: null, claim: { actor: 'a:y' }, blocked: { reason: 'needs a key' }, answer: { decision: 'declined', note: null, by: 'a:z' }, result: null, reason: null }, (one) => one.slice(2)) === '(task, blocked; owned by @x; claimed by @y; blocked: needs a key; declined by @z)', 'a task line: its claim, what blocks it, and a decline')
 }
 
