@@ -474,7 +474,7 @@ export class Watch extends DurableObject<Env> {
     return { day, month, today: of(Date.parse(day + 'T00:00:00Z')), thisMonth: of(Date.parse(month + '-01T00:00:00Z')) }
   }
 
-  /** A thread's summary at its last message, if one was made then. */
+  /** A thread's summary at its key (its last message, and its task's record: assist/model.ts summaryKey), if one was made then. */
   async summaryGet(thread: string, last: string): Promise<unknown> {
     this.#assistTables()
     const row = this.sql.exec<{ answer: string }>('select answer from summaries where thread = ? and last = ?', thread, last).toArray()[0]
