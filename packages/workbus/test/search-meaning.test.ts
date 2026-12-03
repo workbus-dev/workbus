@@ -6,7 +6,7 @@
 // what was indexed before meaning came on embedded by its backfill.
 import { env, runInDurableObject } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
-import { chunksOf, fuse, usageOf, vectorFilter, vectorId } from '../src/search/meaning.ts'
+import { chunksOf, fuse, namesIt, usageOf, vectorFilter, vectorId } from '../src/search/meaning.ts'
 import { excerpt } from '../src/search/index.ts'
 import { fake, meaningLater, vectorsOf } from './worker.ts'
 import { api, freshBoard, tokenFor, until } from './helpers.ts'
@@ -88,7 +88,7 @@ describe('search by meaning', () => {
     await until(async () => (entryVectors(name, key).length === 1 ? true : null), 'the extra chunks to go', 5_000)
   })
 
-  it('fuses words and meaning: the answer that shares no words ranks first, by meaning and by both', async () => {
+  it('fuses words and meaning: the answer that shares no words ranks first by meaning, and with what has the words by both', async () => {
     expect(fuse([['a', 'b', 'c'], ['c', 'a']]).map((one) => one.key)).toEqual(['a', 'c', 'b'])
     expect(fuse([['a'], ['b']])[0]!.score).toBeCloseTo(1 / 61)
     const name = freshBoard('searchm-fuse')
@@ -101,8 +101,10 @@ describe('search by meaning', () => {
     expect(ids(await search(name, owner, q, '&mode=meaning'))[0]).toBe(spec.id)
     const both = await search(name, owner, q)
     expect(both.mode).toBe('both')
-    expect(ids(both)[0]).toBe(spec.id)
-    expect(ids(both)).toContain(posts.id)
+    // Fused: the spec (meaning's first, no words) and the post (the words' first, meaning's second).
+    // The spec's path names one of the four words ("app"), not the half a lift needs (namesIt), so
+    // the post, first in both lists between them, leads.
+    expect(ids(both).slice(0, 2)).toEqual([posts.id, spec.id])
     expect(ids(both)).not.toContain(other.id === ids(both)[0] ? '' : '__never')
     // Words alone: only what has the words.
     const words = await search(name, owner, q, '&mode=words')
@@ -223,6 +225,33 @@ describe('search by meaning', () => {
       return Number(index.cursor) >= Number(index.head) && !index.backfill?.running ? true : null
     }, 'the index', 5_000)
     expect(ids(await search(name, owner, 'standup'))[0]).toBe(spec.id)
+  })
+
+  it("doesn't lift a doc for one incidental word of a long question: meaning's answer stays near the top", async () => {
+    // Shaped like the live case: "how do we total up what each request spent in the morning brief?"
+    // put eight sections of ops/briefs/* first ("brief" is in their path), and the answer fell out.
+    const name = freshBoard('searchm-incidental')
+    const owner = await bearer(name, 'jared')
+    for (let i = 1; i <= 8; i++) await api(name, 'POST', '/docs', { channel: 'ops/briefs', slug: '2026-12-0' + i, body: '# Brief ' + i + '\n\n## Seats\n\nThe brief for day ' + i + ': seats shipped.\n' }, owner)
+    const answer = await post(name, owner, { channel: 'eng', text: 'To total up the cost of each request, we add every run it caused, wherever it ran.' })
+    await settled(name, owner)
+    const question = 'how do we total up what each request cost in the morning brief?'
+    expect(ids(await search(name, owner, question, '&mode=meaning'))[0]).toBe(answer.id)
+    expect(ids(await search(name, owner, question)).slice(0, 3)).toContain(answer.id)
+    // Half the words named does lift: "morning brief" (both in each brief's path or title).
+    expect((await search(name, owner, 'brief seats')).hits[0]!.kind).toBe('doc')
+  })
+
+  it("lifts a doc only when its path or title names half the words asked, at least", () => {
+    const spec = { kind: 'doc' as const, path: 'apps/standup', sectionTitle: 'Standup' }
+    expect(namesIt(spec, ['standup', 'spec'])).toBe(true)
+    expect(namesIt(spec, ['standup'])).toBe(true)
+    expect(namesIt({ kind: 'doc', path: 'ops/briefs/2026-12-02', sectionTitle: 'Request #1952' }, ['we', 'total', 'up', 'each', 'request', 'spent', 'morning', 'brief'])).toBe(false)
+    // The palette check's query, before #106 changed it: its doc's path names two of its four words.
+    expect(namesIt({ kind: 'doc', path: 'checks/docs/palette-mx6vshtf', sectionTitle: 'Palette mx6vshtf' }, ['palette', 'search', 'current', 'mx6vshtf'])).toBe(true)
+    // And the query it asks now names none of them.
+    expect(namesIt({ kind: 'doc', path: 'checks/docs/palette-mx6vshtf', sectionTitle: 'Palette mx6vshtf' }, ['current', 'freshmx6vshtf'])).toBe(false)
+    expect(namesIt({ kind: 'message', path: null, sectionTitle: null }, ['standup'])).toBe(false)
   })
 
   it('keeps what embedding cost per board, for an owner to read', async () => {

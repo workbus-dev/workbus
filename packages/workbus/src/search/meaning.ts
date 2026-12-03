@@ -129,12 +129,21 @@ export function fuse(lists: string[][], k = RRF_K): { key: string; score: number
   return [...scores].map(([key, score]) => ({ key, score })).sort((a, b) => b.score - a.score)
 }
 
-/** Whether a doc's path or section title says what was asked: the boost a spec gets over messages that only mention it. */
+/**
+ * Whether a doc's path or section title says what was asked: the boost a spec gets over messages that
+ * only mention it. It names at least half the query's words (the common ones aren't counted): one of
+ * one, one of two ("standup spec": apps/standup), two of four. A long question with one word that
+ * happens to be in a path ("… in the morning brief?" and ops/briefs/…) doesn't lift every doc there
+ * over what answers it.
+ */
 export function namesIt(entry: { kind: Kind; path: string | null; sectionTitle: string | null }, words: string[]): boolean {
   if (entry.kind !== 'doc' || words.length === 0) return false
   const named = ((entry.path ?? '') + ' ' + (entry.sectionTitle ?? '')).toLowerCase()
-  return words.some((word) => word.length > 1 && named.includes(word.toLowerCase()))
+  return words.filter((word) => named.includes(word.toLowerCase())).length >= namedNeeds(words.length)
 }
+
+/** How many of a query's words a doc's path or section title has to have to be lifted: half, rounded up. */
+export const namedNeeds = (words: number) => Math.ceil(words / 2)
 
 /**
  * Vectorize's filter for a query: within the caller's channels when the list fits in its 2 KiB, and

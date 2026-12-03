@@ -22,7 +22,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import { entriesOf, type Entry, type MessageView } from './entries.ts'
 import { matchOf, type Kind, type Parsed } from './query.ts'
-import { EMBED_BATCH, chunksOf, fuse, namesIt, vectorFilter, vectorId, type Meaning, type Usage } from './meaning.ts'
+import { EMBED_BATCH, chunksOf, fuse, namedNeeds, namesIt, vectorFilter, vectorId, type Meaning, type Usage } from './meaning.ts'
 import type { Caller } from '../ledger/core.ts'
 import type { Mount } from '../ledger/ops.ts'
 import type { WorkbusConfig } from '../ledger/ledger.ts'
@@ -531,7 +531,7 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
   /**
    * Candidates for a query, best first, only in the channels given (those the caller reads):
    * - words: bm25 times a boost for recency (twice as strong now, half that a week on, fading after),
-   *   a doc whose path or section title says what was asked three times higher, newer first among
+   *   a doc whose path or section title says what was asked (half its words, at least) three times higher, newer first among
    *   equals; without words, newest first;
    * - meaning: the query embedded, the nearest chunks in the board's namespace, each entry by its best;
    * - both (the default where meaning is on): the two fused by reciprocal rank, with the same lift for
@@ -587,8 +587,8 @@ class SearchIndexBase extends DurableObject<{ LEDGER: DurableObjectNamespace }> 
     const where = this.whereOf(input)
     const match = matchOf(input.parsed.terms, any)
     const words = SearchIndexBase.words(input.parsed)
-    // A doc whose path or section title has one of the words: lifted over what only mentions it.
-    const named = words.length ? '(case when e.kind = \'doc\' and (' + words.map(() => "instr(lower(coalesce(e.path, '') || ' ' || coalesce(e.section_title, '')), ?) > 0").join(' or ') + ') then ' + NAMED_BOOST + '.0 else 1.0 end)' : '1.0'
+    // A doc whose path or section title has at least half the words (namesIt): lifted over what only mentions it.
+    const named = words.length ? '(case when e.kind = \'doc\' and (' + words.map(() => "(instr(lower(coalesce(e.path, '') || ' ' || coalesce(e.section_title, '')), ?) > 0)").join(' + ') + ') >= ' + namedNeeds(words.length) + ' then ' + NAMED_BOOST + '.0 else 1.0 end)' : '1.0'
     const rows = match
       ? this.sql
           .exec<Row>(
