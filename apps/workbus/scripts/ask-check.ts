@@ -3,7 +3,7 @@
 // dropped), a thread bounded to its root and latest replies, and nothing found meaning no model call.
 //   node scripts/ask-check.ts
 import { askPrompt, bound, boundThread, hrefOf, keepCitations, NOTHING_FOUND, SOURCE_CHARS, summarizePrompt, TOTAL_CHARS, type Source } from '../src/assist/model.ts'
-import { ask } from '../src/assist/server.ts'
+import { ask, summarize } from '../src/assist/server.ts'
 
 let failures = 0
 const check = (ok: boolean, what: string, detail: unknown = '') => {
@@ -43,6 +43,20 @@ const env = {
 const asked = await ask(env as never, new Request('https://app/api/ask', { method: 'POST', headers: { 'cf-access-jwt-assertion': 'a' }, body: JSON.stringify({ q: 'where did we decide it' }) }))
 const body = (await asked.json()) as { answer: unknown; asked: boolean }
 check(modelCalls === 0 && body.asked === false && JSON.stringify(body.answer) === JSON.stringify(NOTHING_FOUND), 'search finds nothing: it says nothing on the board answers it, and asks no model', body)
+// -- the gateway fails: 502 with what happened, for the Ask panel and the Summary strip to show ---------------------
+const coldThread = { message: { id: '41', text: 'Where do cold segments go?', re: null, by: { actor: 'workbus:user:a' } }, replies: [{ id: '42', text: 'To R2 after thirty days.', re: '41', by: { actor: 'workbus:user:b' } }] }
+const failing = (ai: { fetch(): Promise<Response> }) => ({
+  BUS: { fetch: async (request: Request) => Response.json(new URL(request.url).pathname.endsWith('/search') ? { hits: [{ id: '42', kind: 'message', thread: '41' }] } : coldThread) },
+  AI: ai,
+  WATCH: { getByName: () => ({ assistRecord: async () => {}, summaryGet: async () => null, summaryPut: async () => {} }) },
+})
+const owner = (body: unknown) => new Request('https://app/api/x', { method: 'POST', headers: { 'cf-access-jwt-assertion': 'a' }, body: JSON.stringify(body) })
+for (const [what, ai] of [['answers 500', { fetch: async () => new Response('upstream', { status: 500 }) }], ['is unreachable', { fetch: async () => { throw new Error('network lost') } }]] as const) {
+  const answer = (call: () => Promise<Response>) => call().catch((error: Error) => new Response(JSON.stringify({ thrown: error.message }), { status: 500 }))
+  const outs = [await answer(() => ask(failing(ai) as never, owner({ q: 'where do cold segments go' }))), await answer(() => summarize(failing(ai) as never, owner({ thread: '41' })))]
+  const bodies = (await Promise.all(outs.map((one) => one.json()))) as { error?: string }[]
+  check(outs.every((one) => one.status === 502) && bodies.every((one) => one.error?.startsWith('the model could not be asked')), 'the gateway ' + what + ': Ask and Summarize answer 502 and say the model could not be asked', bodies)
+}
 if (failures) {
   console.log(failures + ' failed')
   process.exit(1)
