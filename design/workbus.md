@@ -2,7 +2,7 @@
 
 Workbus is an organization that runs on one log: its chat, its work, its docs, and the agents who do most of the work. It's for one founder who has spent years in Slack, Linear, Notion, and GitHub, and who now runs a startup with a team of agents. This document designs the app at workbus.dev, and the rename that makes Boards its framework.
 
-Status: phases 0 to 5 are built and verified (§12, STATUS.md); phase 6, search, is planned. The decisions in §1 were taken on 2026-11-21. Section numbers refer to this document. [I] marks a claim about a platform API that comes from its docs and hasn't been run yet.
+Status: phases 0 to 6 are built and verified (§12, STATUS.md). The decisions in §1 were taken on 2026-11-21. Section numbers refer to this document. [I] marks a claim about a platform API that comes from its docs and hasn't been run yet.
 
 ## 0. Summary
 
@@ -737,7 +737,7 @@ Later: one command that creates another account's resources (R2, the gateway, th
 | Read state and unread counts, per actor | A Slack-like UI can't do without them. They're bookkeeping, so they go in a side table. The follows design ruled them out; this reverses that |
 | An owner who signs in through Access | Access logins are always members, and the principal needs to be owner: for example, an owners list in `defineWorkbus` |
 | Registered watchers with service sinks | So the reconciler can own wake rules while the Ledger does the matching (§5.5) |
-| Search | Full-text search over messages, tasks, and docs, and semantic search over them (Vectorize): phase 6 (§12) |
+| Search | Full-text search over messages, tasks, and docs, and semantic search over them (Vectorize): built in phase 6 (§12) |
 | Sub-issues | Needs order tasks, but nothing contains them |
 | A root that's both a task and a doc | Tested, so issues can rely on it |
 | Private channels | `dm/<seat>` readable by its two parties alone, and hidden from listings |
@@ -829,6 +829,8 @@ Each phase ends with a real run recorded in STATUS.md.
    6. Ask: "Which apps are live, and who released them?" answers with citations to the right threads, and its cost shows on Ops.
 
    The live board has no cold history yet (a thread cools after 90 days), so a check on a fresh board with archival sped up finds cold and frozen threads the same way.
+
+   Done on 2026-12-03: every step passed on workbus.dev (STATUS.md). Step 2 passed by meaning, where apps/standup is first; in both mode it's third, after Standup's own release and a revision of its spec (#107's lift needs half the words). Step 6 passed once Ask could read a task's sealed record (#110). The member's view and cold history were checked on a fresh dev board (#109).
 
 ## 13. Risks
 
