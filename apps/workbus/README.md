@@ -192,5 +192,7 @@ pnpm deploy                                                     # the app, first
 node scripts/org-setup.ts https://api.workbus.dev/b/bus <owner token>   # once, before the app's first request
 ```
 
+After an app deploy, its Durable Objects can run the old code for a few minutes: the Watch, already running, took about 5 minutes to pick up #105's methods (a call to one it didn't have yet answered 1101 until then). If a new Watch, Seat or AppHost method answers 1101 straight after a deploy, wait before you read it as a bug.
+
 A token for the CLI at api.workbus.dev: from packages/workbus,
 `node scripts/issuer.mjs token <sub> https://workbus.dev/b/bus <path to .issuer.prod.json>`.

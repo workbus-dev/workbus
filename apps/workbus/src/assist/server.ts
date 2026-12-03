@@ -6,7 +6,7 @@
 // does), with { seat: 'ask' } or { seat: 'summarize' } in its metadata, and no tools. What each call
 // cost goes to the Watch (Ops shows it); a thread's summary is kept there too, by its last message.
 import { costOf } from '../apps/manifest.ts'
-import { ASK_HITS, ASSIST_MODEL, NOTHING_FOUND, askPrompt, bound, boundThread, keepCitations, summarizePrompt, type Answer, type Source } from './model.ts'
+import { ASK_HITS, ASSIST_MODEL, NOTHING_FOUND, askPrompt, bound, boundThread, keepCitations, plainTitle, summarizePrompt, type Answer, type Source } from './model.ts'
 
 const GATEWAY = 'workbus'
 const BYOK_ALIAS = 'workbus-anthropic'
@@ -80,7 +80,7 @@ async function sourceOf(env: Env, request: Request, hit: { id: string; kind: str
     if (!read.ok || !read.body) return null
     const text = read.body.section?.text ?? read.body.body ?? ''
     const path = read.body.doc?.path ?? hit.path ?? ''
-    return { cite: path + ' § ' + (hit.sectionTitle || hit.section || read.body.doc?.title || 'top'), kind: 'doc', title: path, text, link: { kind: 'doc', id: hit.id, section: hit.section ?? null } }
+    return { cite: path + ' § ' + (plainTitle(hit.sectionTitle || hit.section || read.body.doc?.title || '') || 'top'), kind: 'doc', title: path, text, link: { kind: 'doc', id: hit.id, section: hit.section ?? null } }
   }
   const read = await asPerson<{ message: Message; replies: Message[] }>(env, request, '/messages/' + hit.thread + '?limit=500')
   if (!read.ok || !read.body) return null

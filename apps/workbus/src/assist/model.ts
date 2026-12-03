@@ -55,7 +55,7 @@ export function askPrompt(question: string, sources: Source[]): { system: string
   const user = [
     'Question: ' + cut(question.trim(), 500),
     '<board>',
-    ...sources.map((source) => 'cite: ' + source.cite + ' (' + source.kind + ': ' + cut(source.title, 120) + ')\n' + quoted(source.text)),
+    ...sources.map((source) => 'cite as: [' + source.cite + ']\n' + source.kind + ', ' + cut(source.title, 120) + '\n' + quoted(source.text)),
     '</board>',
   ].join('\n\n')
   return { system, user }
@@ -80,8 +80,8 @@ export function summarizePrompt(thread: ReturnType<typeof boundThread>): { syste
   const system =
     'You say what a thread on a message board came to, for its owner: the decision or outcome, who is doing what, and what is still open. ' +
     DATA_RULE +
-    ' Cite the messages you rely on in square brackets as [#id], using only the ids shown. Be brief: a few short lines, no preamble.'
-  const line = (message: { id: string; text: string; by: string }) => 'cite: #' + message.id + ' (by ' + message.by + ')\n' + quoted(message.text)
+    ' Cite the messages you rely on in square brackets as [#id], using only the ids shown. Write plain text, no markdown (no **, no headings): a few short lines, no preamble.'
+  const line = (message: { id: string; text: string; by: string }) => 'cite as: [#' + message.id + ']\nby ' + message.by + '\n' + quoted(message.text)
   const user = [
     '<board>',
     line(thread.root),
@@ -100,30 +100,37 @@ export function keepCitations(text: string, sources: Pick<Source, 'cite' | 'link
   const allowed = new Map(sources.map((source) => [source.cite, source.link]))
   const cites = new Map<string, Cited>()
   const dropped = new Set<string>()
-  // [#123], [a/b § Section], and several in one bracket ([#1, #2]).
-  let out = text.replace(/\[([^\]\n]{1,200})\]/g, (all, inner: string) => {
+  // A cite the model wrote with something after it ("… (doc: path)") is the cite it was given.
+  const given = (part: string) => (allowed.has(part) ? part : allowed.has(part.replace(/\s*\([^()]*\)$/, '')) ? part.replace(/\s*\([^()]*\)$/, '') : null)
+  const keep = (part: string) => {
+    const link = allowed.get(given(part) ?? part)
+    if (link) part = given(part)!
+    if (link) cites.set(part, { cite: part, link })
+    else dropped.add(part)
+    return Boolean(link)
+  }
+  // One pass, so a # inside a doc's cite ([ops/briefs/x § Request #1952]) is never read as a message:
+  // [#123], [a/b § Section], several in one bracket ([#1, #2]), or a bare #123.
+  const out = text.replace(/\[([^\]\n]{1,200})\]|(^|[^\w[])#(\d+)\b/g, (all, inner: string | undefined, before: string | undefined, id: string | undefined) => {
+    if (inner === undefined) return keep('#' + id) ? all : before + id! // a bare #id it wasn't given: no longer a link
+    const whole = given(inner.trim())
+    if (whole) return keep(whole), '[' + whole + ']'
     const parts = inner.split(/\s*[,;]\s*/).map((part) => part.trim()).filter(Boolean)
     const looksCited = parts.length > 0 && parts.every((part) => /^#\d+$/.test(part) || part.includes(' § '))
     if (!looksCited) return all
-    const kept = parts.filter((part) => {
-      const link = allowed.get(part)
-      if (link) cites.set(part, { cite: part, link })
-      else dropped.add(part)
-      return Boolean(link)
-    })
+    const kept = parts.filter(keep).map((part) => given(part)!)
     return kept.length ? '[' + kept.join(', ') + ']' : ''
   })
-  // A bare #123 it wasn't given: its # taken off, so it isn't a link to something it never read.
-  out = out.replace(/(^|[^\w[])#(\d+)\b/g, (all, before: string, id: string) => {
-    const link = allowed.get('#' + id)
-    if (link) {
-      cites.set('#' + id, { cite: '#' + id, link })
-      return all
-    }
-    dropped.add('#' + id)
-    return before + id
-  })
   return { text: out.replace(/[ \t]+([.,;:])/g, '$1').replace(/[ \t]{2,}/g, ' ').trim(), cites: [...cites.values()], dropped: [...dropped] }
+}
+
+/** A doc section's title as a cite names it: plain text, a markdown link its text, and nothing that reads as a bracket, a list, or emphasis. */
+export function plainTitle(title: string): string {
+  return title
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[[\]*_`,;]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 /** What Ask says when search finds nothing: no model is asked. */

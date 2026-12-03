@@ -56,6 +56,20 @@ export async function run({ page, base, owner, other, run: id, channel, must, st
   const today = { ask: await page.getByTestId('assist-ask-today').innerText(), summarize: await page.getByTestId('assist-summarize-today').innerText(), before, after }
   await step('Ops counts the one Ask and the one Summarize, apart, with their spend today', after.ask === before.ask + 1 && after.summarize === before.summarize + 1 && /\$|</.test(today.ask) && /\$|</.test(today.summarize), today)
 
+  // A summary the model wrote with a little markdown and a bare (#id): drawn bold, not as asterisks,
+  // and the bare #id it was given a link, as a bracketed one is (as on workbus.dev: "**Decision (#2351, …):**").
+  const d = decision.id
+  const marked = { thread: root.id, last: d, omitted: 0, cached: false, answer: { text: '**Decision (#' + d + '):** sealed segments go to R2 (#' + d + '); still open [#' + d + '].', cites: [{ cite: '#' + d, link: { kind: 'message', thread: root.id, id: d } }], dropped: [] } }
+  await page.route('**/api/summarize', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(marked) }))
+  await page.goto(base + '/?thread=' + root.id)
+  await hydrated(page)
+  await page.getByTestId('summarize').click()
+  const drawn = page.getByTestId('summary').getByTestId('assist-answer')
+  await until(() => drawn.isVisible(), 8_000)
+  const look = { text: await drawn.innerText(), bold: await drawn.locator('strong').allInnerTexts(), links: await drawn.locator('a[data-cite]').count() }
+  await step('a summary with **bold** and a bare (#id) draws bold, and links every #id it was given', !look.text.includes('**') && look.bold.some((one) => one.includes('Decision')) && look.links === 3, look)
+  await page.unroute('**/api/summarize')
+
   // The gateway failing: each says so (its 502's error), in the panel and in the strip.
   const failed = { status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'the model could not be asked: the gateway answered 500' }) }
   await page.route('**/api/ask', (route) => route.fulfill(failed))
