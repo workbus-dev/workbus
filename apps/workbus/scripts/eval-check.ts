@@ -2,7 +2,7 @@
 // wake-up's IDs remapped to the scratch thread's, replayed tool answers, each check's grading, the
 // seeded-regression rule (a check counts only once a broken candidate has failed it), and the summary.
 //   node scripts/eval-check.ts
-import { judgePrompt, readJudgement } from '../src/evals/judge.ts'
+import { JUDGE_MAX_TOKENS, judgementOf, judgePrompt, readJudgement } from '../src/evals/judge.ts'
 import { seederOf, calibrate, caseOf, grade, isBoardTool, remapWake, replayAnswer, summaryOf, verdictOf, type Done } from '../src/evals/model.ts'
 import type { TranscriptRecord } from '../src/transcripts/record.ts'
 
@@ -69,5 +69,10 @@ check(grade([judgeCheck], done(), '7', new Map([['j1', { ok: true, why: 'the jud
 check(calibrate([judgeCheck], grade([judgeCheck], done(), '7', new Map([['j1', { ok: false, why: 'no' }]])), 'e3')[0]!.trusted === 'e3' && calibrate([judgeCheck], grade([judgeCheck], done(), '7', new Map([['j1', { ok: true, why: 'yes' }]])), 'e3')[0]!.trusted === null, 'calibrated like the others: trusted once a seeded regression fails it; a judge that passes the regression stays untrusted')
 const summary = summaryOf([{ case: 'a', variants: [{ label: 'current', verdict: 'pass', checks: [], cost: 0.01 }, { label: 'candidate', verdict: 'fail', checks: [], cost: 0.02 }] }, { case: 'b', variants: [{ label: 'current', verdict: 'pass', checks: [], cost: 0.01 }, { label: 'candidate', verdict: 'skipped', checks: [], cost: 0 }] }], 0.04, 0.05, true)
 check(summary.counts.current!.pass === 2 && summary.counts.candidate!.fail === 1 && summary.counts.candidate!.skipped === 1 && summary.text.includes('Stopped at its spend cap'), "the summary: each variant's pass, fail, not run, cost, and the cap", summary.text)
+// The judge's room: Haiku 5.5 thinks first, and thinking counts toward max_tokens.
+const allThinking = judgementOf({ content: [{ type: 'thinking', thinking: '' }], stop_reason: 'max_tokens' })
+check(allThinking.ok === false && allThinking.why.startsWith('the judge gave no answer (it stopped at max_tokens)') && !allThinking.why.includes("couldn't be read"), "a judgement that is all thinking says the judge gave no answer, not that it couldn't be read", allThinking.why)
+check(judgementOf({ content: [{ type: 'thinking', thinking: 'x' }, { type: 'text', text: '{"pass": true, "why": "ok"}' }] }).ok === true, "a judgement's verdict is in its text, its thinking left out")
+check(JUDGE_MAX_TOKENS >= 2000, 'the judge has room to think and answer (2,000 tokens)', JUDGE_MAX_TOKENS)
 console.log(failures ? failures + ' failed' : 'all ok')
 if (failures) process.exitCode = 1

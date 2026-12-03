@@ -10,6 +10,14 @@ import type { Done } from './model.ts'
 export const JUDGE_MODEL = 'anthropic/claude-haiku-5-5'
 const GATEWAY = 'workbus'
 const BYOK_ALIAS = 'workbus-anthropic'
+/**
+ * Room for the judge's thinking and its one line: Haiku 5.5 thinks first (adaptive, on by default), and
+ * thinking counts toward max_tokens. At 200, a run with a long transcript or a rubric that needs weighing
+ * thought to the end and answered nothing (13 of 30 real judgements stopped at max_tokens, 11 with no
+ * verdict); with 2,000, none did (the most used was 554). With thinking off, the verdicts didn't follow
+ * their own reasons, so the judge keeps thinking and gets room.
+ */
+export const JUDGE_MAX_TOKENS = 2000
 
 const cut = (text: string, most: number) => (text.length > most ? text.slice(0, most) + ' …' : text)
 
@@ -49,6 +57,16 @@ export function readJudgement(text: string): { ok: boolean; why: string } {
   return { ok: false, why: "the judge's answer couldn't be read: " + text.slice(0, 200) }
 }
 
+/**
+ * The verdict in a gateway answer: its text blocks read as readJudgement reads them. An answer with no
+ * text (all thinking, out of room) says so, rather than reading as "couldn't be read".
+ */
+export function judgementOf(body: { content?: { type: string; text?: string }[]; stop_reason?: string }): { ok: boolean; why: string } {
+  const answer = (body.content ?? []).filter((part) => part.type === 'text').map((part) => part.text ?? '').join('')
+  if (!answer.trim()) return { ok: false, why: 'the judge gave no answer' + (body.stop_reason ? ' (it stopped at ' + body.stop_reason + ')' : '') + ': no verdict on the run' }
+  return readJudgement(answer)
+}
+
 /** One judgement through the gateway: its verdict and what it cost. */
 export async function judge(ai: unknown, rubric: string, wake: string, done: Done): Promise<{ ok: boolean; why: string; cost: number }> {
   const { system, user } = judgePrompt(rubric, wake, done)
@@ -56,11 +74,10 @@ export async function judge(ai: unknown, rubric: string, wake: string, done: Don
   const response = await binding.fetch('https://workers-binding.ai/ai-gateway/gateways/' + GATEWAY + '/anthropic/v1/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', 'cf-aig-metadata': JSON.stringify({ seat: 'evals-judge' }), 'cf-aig-collect-log': 'true', 'cf-aig-byok-alias': BYOK_ALIAS },
-    body: JSON.stringify({ model: JUDGE_MODEL.slice(JUDGE_MODEL.indexOf('/') + 1), max_tokens: 200, system, messages: [{ role: 'user', content: user }] }),
+    body: JSON.stringify({ model: JUDGE_MODEL.slice(JUDGE_MODEL.indexOf('/') + 1), max_tokens: JUDGE_MAX_TOKENS, system, messages: [{ role: 'user', content: user }] }),
   })
   const text = await response.text()
   if (!response.ok) return { ok: false, why: 'the judge could not be asked: the gateway answered ' + response.status, cost: 0 }
-  const body = JSON.parse(text) as { usage?: Parameters<typeof costOf>[1]; content?: { type: string; text?: string }[] }
-  const answer = (body.content ?? []).map((part) => part.text ?? '').join('')
-  return { ...readJudgement(answer), cost: costOf(JUDGE_MODEL, body.usage) }
+  const body = JSON.parse(text) as { usage?: Parameters<typeof costOf>[1]; content?: { type: string; text?: string }[]; stop_reason?: string }
+  return { ...judgementOf(body), cost: costOf(JUDGE_MODEL, body.usage) }
 }

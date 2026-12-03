@@ -4,6 +4,7 @@
 //   node scripts/app-check.ts
 import { APP_MODELS, canonical, checkApp, codeProblem, effective, grantsProblem, manifestProblem, wantsOf, appActor, type Grants, type Manifest } from '../src/apps/manifest.ts'
 import { confine, crossSite, hostFailed, toApp } from '../src/apps/serve.ts'
+import { CHAT_MAX_TOKENS, CHAT_MAX_TOKENS_CAP, chatText } from '../src/apps/answer.ts'
 import { decide, type EgressProps } from '../src/egress/policy.ts'
 import { APP_CAN } from '../src/org/grant.ts'
 import { plan, type Permission } from '../src/org/rules.ts'
@@ -130,6 +131,14 @@ const starting = hostFailed(new Error('The RPC receiver does not implement the m
 check(starting.status === 503 && starting.headers.get('retry-after') === '60' && /still starting on the new version/.test(JSON.stringify(await starting.json())), 'a method the AppHost doesn\'t have yet answers 503, try again in a minute, as JSON')
 const broken = hostFailed(new Error('boom'))
 check(broken.status === 500 && (await broken.json()).error === "the app's host failed: boom", 'any other failure answers 500, as JSON')
+
+// An app's AI answer: its text, or an error that says why there's none (Haiku 5.5's thinking counts toward max_tokens).
+const thought = { content: [{ type: 'thinking', thinking: '' }], stop_reason: 'max_tokens' }
+let noAnswer = ''
+try { chatText(thought, 1024) } catch (error) { noAnswer = (error as Error).message }
+check(noAnswer.startsWith('no_answer: the model gave no answer (it stopped at max_tokens)') && noAnswer.includes('1024'), 'an answer that is all thinking is a no_answer error that says so, never an empty string', noAnswer)
+check(chatText({ content: [{ type: 'thinking', thinking: 'x' }, { type: 'text', text: 'Four.' }], stop_reason: 'end_turn' }, 4096) === 'Four.', "an answer's text, its thinking left out")
+check(CHAT_MAX_TOKENS === 4096 && CHAT_MAX_TOKENS_CAP === 16_000, 'a call gets 4,096 tokens by default (thinking and answer), up to 16,000')
 
 console.log(failures ? failures + ' failed' : 'all passed')
 process.exit(failures ? 1 : 0)
