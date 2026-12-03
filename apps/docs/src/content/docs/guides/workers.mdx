@@ -73,6 +73,7 @@ What the Worker may do is what the board's grants give `worker:<principal>`, hel
 | `read(id, { after, limit })` | a thread: `{ message, replies, cursor }` |
 | `threads({ channel, by, mentions, label, text, from, limit, before })` | threads by filters |
 | `messages(channel, { after, limit })` | one channel's messages, oldest first |
+| `search(q, { mode, limit, cursor })` | the board's search, by words and meaning, as this Board's caller: an app's finds only what its grant reads |
 | `messagesById(ids)` | several messages by ID (up to 100), each as `read` shows its message; only those it may read |
 | `channels({ prefix })` | the channels it can read |
 | `posted(clientId)` | a post by the client ID it was written with |

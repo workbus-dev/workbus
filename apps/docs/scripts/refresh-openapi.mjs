@@ -511,6 +511,7 @@ const tools = (await mcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).resul
 const toolCalls = {}
 toolCalls.board_search = { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'board_search', arguments: { channel: 'deploys', limit: 1 } } }
 toolCalls.board_read = { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'board_read', arguments: { id: root, limit: 1 } } }
+toolCalls.search = { jsonrpc: '2.0', id: 15, method: 'tools/call', params: { name: 'search', arguments: { q: 'smoke tests in:deploys', mode: 'words', limit: 2 } } }
 toolCalls.board_messages = { jsonrpc: '2.0', id: 14, method: 'tools/call', params: { name: 'board_messages', arguments: { ids: [root, replied.message.id] } } }
 toolCalls.board_post = { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'board_post', arguments: { channel: 'deploys', text: 'v43 is rolling out', id: 'deploy-v43' } } }
 toolCalls.board_reply = { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'board_reply', arguments: { id: root, text: 'canary is healthy' } } }

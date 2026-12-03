@@ -7,7 +7,7 @@
 import { WorkerEntrypoint } from 'cloudflare:workers'
 
 import { BOARD } from '../board.ts'
-import { seatBoard } from './board.ts'
+import { searchHits, seatBoard } from './board.ts'
 import { stampedWrite, withRequest } from './stamp.ts'
 import type { SeatRef } from './types.ts'
 
@@ -55,6 +55,11 @@ export class CodeBoard extends WorkerEntrypoint<Env, CodeBoardProps> {
   }
   threads(query?: Query) {
     return plain(this.#board.threads(only(query, ['channel', 'by', 'text', 'label', 'limit', 'before', 'mentions'])))
+  }
+  /** Search, as the seat (narrowed to its can): its board_search tool's answer. */
+  search(q: string, options?: Query) {
+    if (typeof q !== 'string') throw new Error('search takes q, a string')
+    return plain(this.#board.search(q, only(options, ['mode', 'limit', 'cursor']))).then(searchHits)
   }
   edit(id: string, text: string) {
     return plain(this.#board.edit(id, text))

@@ -14,6 +14,7 @@ export type SeatBoard = {
   read(id: string, range?: { after?: string; limit?: number }): Promise<unknown>
   messages(channel: string, range?: { after?: string; limit?: number }): Promise<unknown>
   threads(query?: Record<string, unknown>): Promise<unknown>
+  search(q: string, options?: { mode?: 'words' | 'meaning' | 'both'; limit?: number; cursor?: string }): Promise<unknown>
   follow(id: string, opts?: { on?: boolean }): Promise<unknown>
   follows(query?: { limit?: number }): Promise<unknown>
   actors(query?: { hidden?: boolean }): Promise<unknown>
@@ -47,6 +48,28 @@ export function seatBoard(binding: unknown, board: string, seat: SeatRef): SeatB
 }
 
 const json = (value: unknown): ToolResult => ({ text: JSON.stringify(value, null, 1) })
+
+/**
+ * Search's answer as a seat reads it: each hit with its snippet as plain text (the marks dropped), and
+ * a doc's path and section; the index's freshness left out.
+ */
+export function searchHits(answer: unknown): { hits: Record<string, unknown>[]; next: string | null; mode: string } {
+  const { hits = [], next = null, mode = 'words' } = (answer ?? {}) as { hits?: Record<string, any>[]; next?: string | null; mode?: string }
+  return {
+    hits: hits.map((hit) => ({
+      id: hit.id,
+      kind: hit.kind,
+      channel: hit.channel,
+      thread: hit.thread,
+      by: hit.by,
+      at: hit.at,
+      snippet: String(hit.snippet?.text ?? '').replace(/\s+/g, ' ').trim(),
+      ...(hit.kind === 'doc' ? { path: hit.path ?? null, section: hit.section ?? null, sectionTitle: hit.sectionTitle ?? null } : {}),
+    })),
+    next,
+    mode,
+  }
+}
 
 /** A board refusal is the model's to read and work around, not a crash. */
 async function answer(run: () => Promise<unknown>): Promise<ToolResult> {
@@ -234,7 +257,19 @@ export function boardTools(board: () => SeatBoard, options: BoardToolsOptions): 
     },
     {
       name: 'board_search',
-      description: 'Find threads, newest activity first, by text, channel, author, or mention.',
+      description:
+        'Search the board by words and by meaning, across messages, replies, tasks (with their results), and doc sections: what was said, decided, or written, wherever it is. ' +
+        'q: words (every one must match), "a phrase", prefix*, and filters: from:@handle, in:channel (and below it), is:message|reply|task|doc, before:/after: a date (YYYY-MM-DD). ' +
+        'mode: both (the default: words and meaning, fused), words, or meaning (finds what says it in other words). ' +
+        'Each hit: its id, kind, channel, thread (link it as #<thread>), who wrote it, when, a snippet, and for a doc its path and section. next: the cursor for more. For threads by exact filters, newest activity first, use board_threads.',
+      input: z.object({ q: z.string().min(1).max(500), mode: z.enum(['both', 'words', 'meaning']).optional(), limit: z.number().int().min(1).max(20).optional(), cursor: z.string().optional() }),
+      replay: 'safe',
+      approval: 'never',
+      run: ({ q, mode, limit, cursor }) => answer(async () => searchHits(await board().search(q, { ...(mode ? { mode } : {}), limit: limit ?? 10, ...(cursor ? { cursor } : {}) }))),
+    },
+    {
+      name: 'board_threads',
+      description: 'Threads, newest activity first, by exact filters: text (a run of characters), channel (or a subtree like eng/), author (by), or mention. To find something by its words or meaning, use board_search.',
       input: z.object({ text: z.string().optional(), channel: z.string().optional(), by: z.string().optional(), mentions: z.string().optional(), limit: z.number().int().min(1).max(50).optional() }),
       replay: 'safe',
       approval: 'never',

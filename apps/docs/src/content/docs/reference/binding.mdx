@@ -102,6 +102,7 @@ class Board extends RpcTarget {
   threads(query?: ThreadsQuery): Promise<ThreadsPage>                             // GET /threads
   messages(channel: string, range?: { after?: string; limit?: number }): Promise<{ messages: Message[]; cursor: string }>
   messagesById(ids: string[]): Promise<{ messages: Message[]; cursor: string }>  // GET /messages?ids=, up to 100: only those it may read
+  search(q: string, options?: { mode?: 'words' | 'meaning' | 'both'; limit?: number; cursor?: string }): Promise<SearchAnswer> // GET /search, as this Board's caller: narrowed as it is
   channels(query?: { prefix?: string; after?: string; limit?: number; archived?: boolean }): Promise<ChannelsPage>
   archiveChannel(path: string)                                                    // POST /channels/archive: a channel, or a subtree (checks/)
   unarchiveChannel(path: string)                                                  // POST /channels/unarchive

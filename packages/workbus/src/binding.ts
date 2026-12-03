@@ -17,6 +17,7 @@ import type { Caller, Principal } from './ledger/core.ts'
 import { Bell, validationFailure, type GatewayEnv, type LedgerStub, type Mount } from './gateway/gateway.ts'
 import { profileOf as checkProfile } from './gateway/headers.ts'
 import { ROUTES } from './protocol/routes.ts'
+import { searchBoard, type SearchQuery } from './protocol/search.ts'
 import type { IssuerKey } from './gateway/auth.ts'
 
 export type BindingEnv = GatewayEnv
@@ -245,6 +246,24 @@ export class Board extends RpcTarget {
   messagesById(ids: string[]) {
     if (!Array.isArray(ids)) throw refuse(400, 'invalid_request', "pass a list of message IDs, like ['42', '43']")
     return call(this.#seat, 'channelMessages', checked('channelMessages', { ids }))
+  }
+
+  /**
+   * Search (GET /search): q's words, "phrases", prefix*, and filters (from:, in:, is:, before:,
+   * after:), by words, meaning, or both, as this caller: only what it reads, narrowing and all.
+   */
+  async search(q: string, opts?: { mode?: 'words' | 'meaning' | 'both'; limit?: number; cursor?: string }) {
+    if (typeof q !== 'string') throw refuse(400, 'invalid_request', 'pass q, the words to find (a string)')
+    const query = checked('search', { ...options(opts), q }) as unknown as SearchQuery
+    const expires = this.#seat.caller.principal.expiresAt
+    if (expires !== null && expires <= Date.now()) throw refuse(401, 'unauthorized', 'the token this capability came from has expired: authenticate again')
+    const ledger = this.#seat.env.LEDGER.getByName(this.#seat.name) as unknown as LedgerStub
+    try {
+      return await searchBoard(this.#seat.env, ledger, this.#seat.caller, this.#seat.mount, this.#seat.name, query)
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('served nothing yet')) throw noMount()
+      throw crossing(failureOf(error))
+    }
   }
 
   /** One channel's messages, oldest first: GET /messages?channel=. */

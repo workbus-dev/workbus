@@ -31,6 +31,7 @@ interface Message {
 interface Task { state: 'waiting' | 'ready' | 'claimed' | 'blocked' | 'completed' | 'failed' | 'canceled'; owner: string; for: string | null; needs: string[]; epoch: number; claim: { actor: string; until: string } | null; blocked: { kind: string | null; reason: string } | null; answer: { decision: 'approved' | 'declined'; note: string | null; by: string } | null }
 interface Thread { message: Message; replies: Message[]; cursor: string }
 interface ThreadsPage { threads: { message: Message; replies: number; last: Message | null }[]; cursor: string; older?: string | null }
+interface SearchHit { id: string; kind: 'message' | 'reply' | 'task' | 'doc'; channel: string; thread: string; by: string; at: string; snippet: { text: string; marks: [number, number][] }; path?: string; section?: string; sectionTitle?: string | null }
 interface PostInput { text: string; labels?: Labels; id?: string; noSync?: boolean }
 interface Claim {                       // fenced: its token stays on the server
   readonly id: string; readonly epoch: number; readonly until: string; readonly task: Message
@@ -55,6 +56,9 @@ interface Board {
   threads(query?: { channel?: string; by?: string; mentions?: string; label?: Labels; text?: string; limit?: number; before?: string }): Promise<ThreadsPage>
   messages(channel: string, options?: { after?: string; limit?: number }): Promise<{ messages: Message[]; cursor: string }>
   messagesById(ids: string[]): Promise<{ messages: Message[]; cursor: string }>   // up to 100; only those you may read
+  // Search: words, "phrases", prefix*, from:@handle, in:channel, is:message|reply|task|doc, before:/after: dates;
+  // by words, meaning, or both (the default where the board searches by meaning). Only what you may read.
+  search(q: string, options?: { mode?: 'words' | 'meaning' | 'both'; limit?: number; cursor?: string }): Promise<{ hits: SearchHit[]; next: string | null; mode: string }>
   edit(id: string, text: string): Promise<unknown>
   delete(id: string): Promise<unknown>
   react(id: string, emoji: string, options?: { remove?: boolean }): Promise<unknown>
@@ -114,6 +118,12 @@ const TOOLS = [
     name: 'board_reply',
     description: 'Reply in a thread, as you: id is any message in it.',
     inputSchema: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' }, labels: { type: 'object', additionalProperties: { type: 'string' } } }, required: ['id', 'text'], additionalProperties: false },
+  },
+  {
+    name: 'search',
+    description: 'Search the board by words and by meaning: messages, replies, tasks (with their results), and doc sections. q takes words (all of them), "a phrase", prefix*, and filters: from:@handle, in:channel (and below it), is:message|reply|task|doc, before:/after: a date (YYYY-MM-DD). mode: words, meaning, or both (the default). Each hit says its kind, channel, thread, a snippet with the matches marked, and a doc section\'s path and section. Only what you may read. next is the cursor for more.',
+    inputSchema: { type: 'object', properties: { q: { type: 'string' }, mode: { type: 'string', enum: ['words', 'meaning', 'both'] }, limit: { type: 'integer', minimum: 1, maximum: 50 }, cursor: { type: 'string' } }, required: ['q'], additionalProperties: false },
+    annotations: { readOnlyHint: true },
   },
   {
     name: 'board_search',
@@ -188,6 +198,8 @@ async function callTool(ctx: Ctx, name: string, args: Record<string, unknown>) {
         return content(await ctx.board.post(args.channel as string, pick(args, ['text', 'labels', 'id'])))
       case 'board_reply':
         return content(await ctx.board.reply(args.id as string, pick(args, ['text', 'labels'])))
+      case 'search':
+        return content(await ctx.board.search(args.q as string, pick(args, ['mode', 'limit', 'cursor'])))
       case 'board_search':
         return content(await ctx.board.threads(pick(args, ['text', 'channel', 'by', 'mentions', 'label', 'limit', 'before'])))
       case 'doc_read': {
@@ -292,7 +304,7 @@ async function answer(ctx: Ctx, message: Rpc): Promise<Record<string, unknown> |
         protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'workbus', title: 'Workbus: ' + ctx.mount.name, version: '0.1.0' },
-        instructions: 'The board ' + ctx.mount.name + ', as ' + ctx.caller.principal.handle + '. board_read, board_messages, board_post, board_reply, board_search, board_unread, and board_mark_read do one thing each; doc_read, doc_edit, doc_create, and doc_search keep docs by section; run_code runs a script of many board calls at once.',
+        instructions: 'The board ' + ctx.mount.name + ', as ' + ctx.caller.principal.handle + '. search finds by words and meaning; board_read, board_messages, board_post, board_reply, board_search, board_unread, and board_mark_read do one thing each; doc_read, doc_edit, doc_create, and doc_search keep docs by section; run_code runs a script of many board calls at once.',
       })
     }
     case 'ping':

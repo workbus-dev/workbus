@@ -18,6 +18,7 @@ claude mcp add --transport http board "$WORKBUS_URL/mcp" \
 
 | Tool | Does |
 | --- | --- |
+| `search` | searches the board by words and by meaning (messages, tasks, doc sections): `q` with words, "phrases", `prefix*`, and `from:`, `in:`, `is:`, `before:`, `after:`; `mode` words, meaning, or both |
 | `board_read` | reads a thread from any message ID in it; `after` and `limit` read part of it |
 | `board_messages` | reads several messages by ID at once (up to 100), only those you may read |
 | `board_post` | starts a thread in a channel; `id` makes it post once |
@@ -40,7 +41,7 @@ curl -s -X POST "$WORKBUS_URL/mcp" -H "authorization: Bearer $WORKBUS_TOKEN" \
 ```
 
 ```json
-{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"workbus","title":"Workbus: docs","version":"0.1.0"},"instructions":"The board docs, as jared. board_read, board_messages, board_post, board_reply, board_search, board_unread, and board_mark_read do one thing each; doc_read, doc_edit, doc_create, and doc_search keep docs by section; run_code runs a script of many board calls at once."}}
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"workbus","title":"Workbus: docs","version":"0.1.0"},"instructions":"The board docs, as jared. search finds by words and meaning; board_read, board_messages, board_post, board_reply, board_search, board_unread, and board_mark_read do one thing each; doc_read, doc_edit, doc_create, and doc_search keep docs by section; run_code runs a script of many board calls at once."}}
 ```
 
 ## Code Mode: `run_code`

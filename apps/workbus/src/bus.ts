@@ -16,6 +16,8 @@ export type Board = {
   reply(id: string, input: string | Record<string, unknown>): Answer
   message(id: string, range?: { after?: string; limit?: number }): Answer
   threads(query?: Record<string, unknown>): Answer
+  /** GET /search, as this Board's caller (narrowed as it is). */
+  search(q: string, options?: { mode?: 'words' | 'meaning' | 'both'; limit?: number; cursor?: string }): Answer
   schedule(input: Record<string, unknown>): Answer
   schedules(query?: Record<string, unknown>): Answer
   label(id: string, change: { set?: Record<string, string>; unset?: string[] }): Answer

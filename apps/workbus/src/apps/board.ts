@@ -54,6 +54,10 @@ export class AppBoard extends WorkerEntrypoint<Env, AppBoardProps> {
   threads(query?: Query) {
     return plain(this.#board.threads(query))
   }
+  /** Search (GET /search), as the app: only what its grant reads, by words and meaning. */
+  search(q: string, options?: { mode?: 'words' | 'meaning' | 'both'; limit?: number; cursor?: string }) {
+    return plain(this.#board.search(q, options))
+  }
   channels(query?: Query) {
     return plain(this.#board.channels(query))
   }

@@ -52,7 +52,7 @@ const indexView = (status: IndexStatus, head: string, owner: boolean) => ({
 })
 
 /** Every channel the caller reads, as GET /channels answers it. */
-async function readable(ledger: LedgerStub, caller: Caller, mount: Mount): Promise<{ channels: string[]; head: string }> {
+async function readable(ledger: LedgerStub, caller: Caller, mount: Mount | undefined): Promise<{ channels: string[]; head: string }> {
   const channels: string[] = []
   let after: string | undefined
   let head = '0'
@@ -66,57 +66,64 @@ async function readable(ledger: LedgerStub, caller: Caller, mount: Mount): Promi
   return { channels, head }
 }
 
+/** A search's answer, as GET /search gives it. */
+export type SearchAnswer = { hits: Record<string, unknown>[]; next: string | null; mode: Mode; index: ReturnType<typeof indexView> }
+export type SearchQuery = { q: string; mode?: Mode; limit?: number; cursor?: string }
+
+/**
+ * A search on board as caller (GET /search, and the binding's search()): every read in it is the
+ * caller's (its channels, its hits by ID), so a narrowed caller finds only what its narrowing reads.
+ * A refusal throws a WorkbusError. mount: undefined where the board's known one serves (a binding).
+ */
+export async function searchBoard(env: GatewayEnv, ledger: LedgerStub, caller: Caller, mount: Mount | undefined, board: string, query: SearchQuery): Promise<SearchAnswer> {
+  const owner = Boolean(caller.principal.own || caller.principal.role === 'owner')
+  if (!env.SEARCH || !(await ledger.searchOn())) throw new WorkbusError(404, 'search_off', "this board isn't indexed: its deployment doesn't search it")
+  let parsed
+  try {
+    parsed = parseQuery(query.q)
+  } catch (error) {
+    if (error instanceof QueryError) throw new WorkbusError(400, 'invalid_request', 'q: ' + error.message)
+    throw error
+  }
+  const { channels, head } = await readable(ledger, caller, mount)
+  const index = env.SEARCH.getByName(board) as unknown as Index
+  // Nothing to look for (no word, no filter: only punctuation, say): nothing found.
+  if (!asksSomething(parsed)) return { hits: [], next: null, mode: 'words', index: indexView(await index.status(), head, owner) }
+  if (query.mode === 'meaning' && !(await index.status()).meaning.on) throw new WorkbusError(404, 'meaning_off', "this board isn't searched by meaning: its deployment embeds nothing")
+  let mode: Mode = 'words'
+  const limit = query.limit ?? 20
+  const me = actorOf(caller).id
+  const hits: Record<string, unknown>[] = []
+  let offset = Number(query.cursor ?? 0)
+  let scanned = 0
+  let more = true
+  while (hits.length < limit && more && scanned < MAX_SCAN && channels.length > 0) {
+    const batch = Math.min(100, Math.max(limit * 2, 20), MAX_SCAN - scanned)
+    const found = await index.search({ parsed, channels, me, offset, limit: batch, now: Date.now(), ...(query.mode ? { mode: query.mode } : {}) })
+    mode = found.mode
+    more = found.more
+    const ids = [...new Set(found.candidates.map((candidate) => candidate.id))]
+    const read = ids.length ? (valueOf(await ledger.call(caller, 'channelMessages', { ids }, mount)) as { messages: { id: string; deleted: boolean }[] }) : { messages: [] }
+    const live = new Set(read.messages.filter((message) => !message.deleted).map((message) => message.id))
+    let used = 0
+    for (const candidate of found.candidates) {
+      if (hits.length === limit) break
+      used++
+      if (!live.has(candidate.id)) continue
+      const { actor, path, section, sectionTitle, ...rest } = candidate
+      hits.push({ ...rest, by: actor, ...(candidate.kind === 'doc' ? { path, section, sectionTitle } : {}) })
+    }
+    offset += used
+    scanned += used
+    if (used < found.candidates.length) more = true
+  }
+  const status = await index.status()
+  return { hits, next: more && channels.length > 0 ? String(offset) : null, mode, index: indexView(status, head, owner) }
+}
+
 GATEWAY.search = async (_request: Request, env: GatewayEnv, { mount, caller, input, ledger }: { mount: Mount; caller: Caller | null; input: unknown; ledger: LedgerStub }) => {
   try {
-    const query = input as { q: string; mode?: Mode; limit?: number; cursor?: string }
-    const owner = Boolean(caller!.principal.own || caller!.principal.role === 'owner')
-    if (!env.SEARCH || !(await ledger.searchOn())) return failureResponse({ status: 404, code: 'search_off', message: "this board isn't indexed: its deployment doesn't search it" })
-    let parsed
-    try {
-      parsed = parseQuery(query.q)
-    } catch (error) {
-      if (error instanceof QueryError) return failureResponse({ status: 400, code: 'invalid_request', message: 'q: ' + error.message })
-      throw error
-    }
-    const { channels, head } = await readable(ledger, caller!, mount)
-    const index = env.SEARCH.getByName(mount.name) as unknown as Index
-    // Nothing to look for (no word, no filter: only punctuation, say): nothing found.
-    if (!asksSomething(parsed)) return json({ hits: [], next: null, mode: 'words', index: indexView(await index.status(), head, owner) })
-    if (query.mode === 'meaning' && !(await index.status()).meaning.on) return failureResponse({ status: 404, code: 'meaning_off', message: "this board isn't searched by meaning: its deployment embeds nothing" })
-    let mode: Mode = 'words'
-    const limit = query.limit ?? 20
-    const me = actorOf(caller!).id
-    const hits: Record<string, unknown>[] = []
-    let offset = Number(query.cursor ?? 0)
-    let scanned = 0
-    let more = true
-    while (hits.length < limit && more && scanned < MAX_SCAN && channels.length > 0) {
-      const batch = Math.min(100, Math.max(limit * 2, 20), MAX_SCAN - scanned)
-      const found = await index.search({ parsed, channels, me, offset, limit: batch, now: Date.now(), ...(query.mode ? { mode: query.mode } : {}) })
-      mode = found.mode
-      more = found.more
-      const ids = [...new Set(found.candidates.map((candidate) => candidate.id))]
-      const read = ids.length ? (valueOf(await ledger.call(caller!, 'channelMessages', { ids }, mount)) as { messages: { id: string; deleted: boolean }[] }) : { messages: [] }
-      const live = new Set(read.messages.filter((message) => !message.deleted).map((message) => message.id))
-      let used = 0
-      for (const candidate of found.candidates) {
-        if (hits.length === limit) break
-        used++
-        if (!live.has(candidate.id)) continue
-        const { actor, path, section, sectionTitle, ...rest } = candidate
-        hits.push({ ...rest, by: actor, ...(candidate.kind === 'doc' ? { path, section, sectionTitle } : {}) })
-      }
-      offset += used
-      scanned += used
-      if (used < found.candidates.length) more = true
-    }
-    const status = await index.status()
-    return json({
-      hits,
-      next: more && channels.length > 0 ? String(offset) : null,
-      mode,
-      index: indexView(status, head, owner),
-    })
+    return json(await searchBoard(env, ledger, caller!, mount, mount.name, input as SearchQuery))
   } catch (error) {
     if (error instanceof WorkbusError) return failureResponse(error.toFailure())
     throw error

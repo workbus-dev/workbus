@@ -26,7 +26,7 @@ import { WEEKLY, weekOf, weeklyPrompt, type SeatWeek } from './weekly.ts'
 import { chartersOf, type CharterRuns, type OutcomeRow } from '../ops/model.ts'
 
 /** Which code this Seat runs, in its status(): after a deploy, a check waits until the Seats answer with this. Bump it with each change a check depends on. */
-export const SEAT_CODE = 'app-small-2026-12-02.2'
+export const SEAT_CODE = 'search-seats-2026-12-03.1'
 
 export type SeatState = 'active' | 'working' | 'waiting' | 'paused' | 'over_budget' | 'retired'
 
