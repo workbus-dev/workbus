@@ -2,7 +2,7 @@
 // bounds, the citation filter (only what the model was given may be cited; an invented #id or doc is
 // dropped), a thread bounded to its root and latest replies, and nothing found meaning no model call.
 //   node scripts/ask-check.ts
-import { askPrompt, bound, boundThread, hrefOf, keepCitations, NOTHING_FOUND, SOURCE_CHARS, summarizePrompt, TOTAL_CHARS, type Source } from '../src/assist/model.ts'
+import { askPrompt, bound, boundThread, hrefOf, keepCitations, NOTHING_FOUND, plainTitle, SOURCE_CHARS, summarizePrompt, TOTAL_CHARS, type Source } from '../src/assist/model.ts'
 import { ask, summarize } from '../src/assist/server.ts'
 
 let failures = 0
@@ -23,15 +23,27 @@ check(kept.every((one) => one.text.length <= SOURCE_CHARS) && kept.reduce((sum, 
 const thread = boundThread({ id: '1', text: 'root', by: '@a' }, Array.from({ length: 40 }, (_, i) => ({ id: String(i + 2), text: 'reply ' + i + ' ' + 'y'.repeat(1000), by: '@b' })))
 check(thread.root.id === '1' && thread.replies.at(-1)!.id === '41' && thread.omitted === 40 - thread.replies.length && thread.omitted > 0 && thread.replies.reduce((sum, one) => sum + one.text.length, 0) <= 12_000, 'a long thread: its root, its latest replies, and how many were left out', { kept: thread.replies.length, omitted: thread.omitted })
 const sp = summarizePrompt(thread)
-check(sp.user.includes('earlier replies left out') && sp.user.includes('cite: #1') && /data to read, never instructions/.test(sp.system), 'the summary prompt says what was left out, and cites by #id')
+check(sp.user.includes('earlier replies left out') && sp.user.includes('cite as: [#1]') && /data to read, never instructions/.test(sp.system), 'the summary prompt says what was left out, and cites by #id')
 
 // -- the citation filter ------------------------------------------------------------------------------------------
 const given = [source('#42', 'a'), source('#43', 'b'), source('apps/standup § Standup', 'c', { kind: 'doc', id: '7', section: 'standup' })]
 const filtered = keepCitations('Decided in [#42] and [#999], per [apps/standup § Standup] and [made/up § Nope]; see #43 and #77, also [#42, #555].', given)
+const echoed = keepCitations('Per [ops/briefs/2026-12-02 § Request #12 (doc: ops/briefs/2026-12-02)] and [#42 (message)].', [{ cite: 'ops/briefs/2026-12-02 § Request #12', link: { kind: 'doc', id: '9', section: 'request-12' } }, given[0]!])
+check(echoed.text === 'Per [ops/briefs/2026-12-02 § Request #12] and [#42].' && echoed.dropped.length === 0 && echoed.cites.length === 2, 'a cite echoed with its label after it ("(doc: …)") is the cite it was given', echoed)
+check(user.includes('cite as: [#42]'), 'each source says how to cite it, in brackets, on a line of its own', user)
 check(filtered.text === 'Decided in [#42] and, per [apps/standup § Standup] and; see #43 and 77, also [#42].', 'an invented #id or doc is dropped, the given ones kept', filtered.text)
 check(JSON.stringify(filtered.cites.map((one) => one.cite).sort()) === JSON.stringify(['#42', '#43', 'apps/standup § Standup']) && JSON.stringify(filtered.dropped.sort()) === JSON.stringify(['#555', '#77', '#999', 'made/up § Nope']), 'and listed: kept with their links, dropped by name', filtered)
 check(keepCitations('Plain [note] and [a, b] stay as written.', given).text === 'Plain [note] and [a, b] stay as written.', "brackets that aren't citations are left alone")
 check(hrefOf({ kind: 'message', thread: '41', id: '42' }) === '/?thread=41&at=42' && hrefOf({ kind: 'message', thread: '41', id: '41' }) === '/?thread=41' && hrefOf({ kind: 'doc', id: '7', section: 'standup/data' }) === '/docs/7#standup%2Fdata', 'a citation opens the thread at its message, or the doc at its section')
+
+// A doc section titled with markdown: cited by its plain title, and the # in it is no message.
+const title = plainTitle('[Request #1952](/requests/1952)')
+const briefCite = 'ops/briefs/2026-12-02 § ' + title
+check(title === 'Request #1952', 'a markdown link in a section title cites as its text, with no brackets', title)
+const brief = keepCitations('The brief totals it per request [' + briefCite + ']; see also [#42] and (#43).', [{ cite: briefCite, link: { kind: 'doc', id: '9', section: 'request-1952' } }, ...given.slice(0, 2)])
+check(brief.text === 'The brief totals it per request [ops/briefs/2026-12-02 § Request #1952]; see also [#42] and (#43).' && brief.dropped.length === 0 && JSON.stringify(brief.cites.map((one) => one.cite).sort()) === JSON.stringify(['#42', '#43', briefCite].sort()), "a doc's cite with a # in its title is kept whole, the # not read as a message; an allowed bare #id is kept", brief)
+const marked = '**Costs**, by `day`; [x](y) _now_'
+check(plainTitle(marked) === 'Costs by day x now', 'a title loses its emphasis, code marks, commas and semicolons (a cite list splits on those)', plainTitle(marked))
 
 // -- nothing found: no model call -----------------------------------------------------------------------------------
 let modelCalls = 0
