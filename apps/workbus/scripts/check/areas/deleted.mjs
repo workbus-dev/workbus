@@ -53,7 +53,7 @@ export async function run({ page, base, owner, other, run: id, channel, must, st
   await page.keyboard.type('To be deleted ' + id)
   await page.waitForTimeout(1_200)
   // (A hit, that is: "All results for …" echoes what was typed.)
-  await step('⌘K: a deleted thread is no result', (await page.locator('[cmdk-item]:not([data-testid=search-all])', { hasText: 'To be deleted ' + id }).count()) === 0)
+  await step('⌘K: a deleted thread is no result', (await page.locator('[cmdk-item]:not([data-testid=search-all]):not([data-testid=ask-row])', { hasText: 'To be deleted ' + id }).count()) === 0)
   // Its root keeps its #id, and its text is gone: by the #id, it would be an empty row.
   await page.locator('[cmdk-input]').fill('#' + gone)
   await page.waitForTimeout(1_200)

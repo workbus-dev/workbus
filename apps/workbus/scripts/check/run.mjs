@@ -23,7 +23,7 @@ import { cleaner } from './cleanup.mjs'
 
 const AREAS = ['signin', 'channels', 'thread', 'tasks', 'docs', 'inbox', 'palette', 'search', 'deleted', 'seats', 'org', 'archive', 'apps', 'app-ui']
 // Areas that call a model, run only when --only names them.
-const ASKED = ['seats-run', 'seats-live', 'hiring', 'requests', 'requests-run', 'proposal-card', 'moderation']
+const ASKED = ['ask', 'seats-run', 'seats-live', 'hiring', 'requests', 'requests-run', 'proposal-card', 'moderation']
 
 const { values } = parseArgs({ options: { keep: { type: 'boolean' }, base: { type: 'string' }, api: { type: 'string' }, out: { type: 'string', default: 'check-shots' }, only: { type: 'string' }, chrome: { type: 'string' }, board: { type: 'string', default: 'bus' } } })
 if (!values.base) throw new Error('usage: run.mjs --base <app url> [--api <bus host for the other actor>] [--out <dir>] [--only area,...]')

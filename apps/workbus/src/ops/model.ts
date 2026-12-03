@@ -41,7 +41,11 @@ export type Ops = {
   totals: { runs: number; cost: number; completed: number; failed: number; lapsed: number }
   /** Search's embedding cost, per board searched. */
   search?: SearchCost[]
+  /** Ask's and Summarize's spend (Haiku), today and this month, each apart; null when it couldn't be read. */
+  assist?: { day: string; month: string; today: AssistPair; thisMonth: AssistPair } | null
 }
+export type AssistUse = { calls: number; tokens: number; cost: number }
+export type AssistPair = { ask: AssistUse; summarize: AssistUse }
 
 const DAY = 24 * 60 * 60 * 1000
 /** Each UTC day from since to now, oldest first. */

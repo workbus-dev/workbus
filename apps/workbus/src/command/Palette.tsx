@@ -6,10 +6,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { useLiveQuery } from '@tanstack/react-db'
 import { useHotkey } from '@tanstack/react-hotkeys'
-import { CheckSquare, CornerDownRight, FileText, Hash, Inbox, Keyboard, LayoutGrid, MessageSquare, PenSquare, Search, UserRound } from 'lucide-react'
+import { CheckSquare, CornerDownRight, MessageCircleQuestion, FileText, Hash, Inbox, Keyboard, LayoutGrid, MessageSquare, PenSquare, Search, UserRound } from 'lucide-react'
 import { CommandPalette, type CommandPaletteItem, type TaskStateName } from '@/components/system'
 import { hitHref, hitTitle, searchAs, type Hit } from '@/search/model'
 import { Snippet } from '@/search/Snippet'
+import { AskPanel } from '@/assist/AskPanel'
+import { useMe } from '@/task/me'
 import { useDocsBus } from '@/docs/bus'
 import { named, summaryOf } from '@/data/text'
 import { useActorNames } from '@/task/actors'
@@ -40,6 +42,10 @@ export function Palette({ onCheatSheet }: { onCheatSheet?: () => void }) {
   const [query, setQuery] = useState('')
   const [composer, setComposer] = useState<ComposerKind | null>(null)
   const [found, setFound] = useState<{ query: string; hits: Hit[] } | null>(null)
+  // Ask is the board's owner's (the server checks it too): "Ask: …" opens its answer.
+  const me = useMe()
+  const owner = me?.role === 'owner'
+  const [asking, setAsking] = useState<string | null>(null)
 
   useHotkey('Mod+K', () => setOpen((was) => !was), { meta: { name: 'Command palette', group: 'Everywhere' } })
   // The sidebar's "Search or ask" opens it too.
@@ -91,6 +97,8 @@ export function Palette({ onCheatSheet }: { onCheatSheet?: () => void }) {
             { id: 'search:all', label: 'All results for “' + query.trim() + '”', path: 'search', icon: Search, testId: 'search-all', onSelect: () => go('/search?q=' + encodeURIComponent(query.trim())) },
           ]
         : []
+    // Once this query's search is back, so the row never holds the selection while the hits arrive above it.
+    const asks: CommandPaletteItem[] = owner && query.trim().length >= 3 && found?.query === query.trim() ? [{ id: 'ask', label: 'Ask: ' + query.trim(), path: 'ask', icon: MessageCircleQuestion, testId: 'ask-row', onSelect: () => (setOpen(false), setQuery(''), setAsking(query.trim())) }] : []
     const out = [
       { name: q ? 'Search: “' + query.trim() + '”' : '', items: results },
       {
@@ -108,14 +116,17 @@ export function Palette({ onCheatSheet }: { onCheatSheet?: () => void }) {
       { name: 'Docs', items: pick(docs.filter((doc) => !isIssue(doc)).map((doc) => ({ id: 'doc:' + doc.id, label: doc.title, path: doc.path, icon: FileText, onSelect: () => go(places.doc(doc.id)) })), 5) },
       { name: 'Tasks', items: pick(tasks.filter((task) => !['done', 'canceled', 'failed'].includes(task.task?.state ?? '')).map((task) => ({ id: 'task:' + task.id, label: firstLine(task.text), path: '#' + task.id, task: stateOf(task.task?.state), onSelect: () => go(places.thread(task.id)) })), 5) },
       { name: 'Threads', items: pick(threads.filter((thread) => !thread.root.deleted && !docIds.has(thread.id) && !taskIds.has(thread.id)).map((thread) => ({ id: 'thread:' + thread.id, label: firstLine(thread.root.text), path: '#' + thread.id, icon: MessageSquare, onSelect: () => go(places.thread(thread.id)) })), 5) },
+      // Ask is last (⌘K: seats, threads, docs, commands, then ask), so it's never what Enter opens while hits arrive.
+      { name: q ? 'Ask' : '', items: asks },
     ]
     return out.filter((group) => group.items.length > 0)
-  }, [query, found, docs, tasks, threads, channels, places, onCheatSheet])
+  }, [query, found, docs, tasks, threads, channels, places, onCheatSheet, owner])
 
   return (
     <>
       <CommandPalette ask={false} open={open} onOpenChange={(next) => (setOpen(next), next || setQuery(''))} query={query} onQueryChange={setQuery} groups={groups} />
       <Composer kind={composer} onClose={() => setComposer(null)} channels={channels} />
+      <AskPanel question={asking} onClose={() => setAsking(null)} />
     </>
   )
 }

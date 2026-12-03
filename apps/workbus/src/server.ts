@@ -23,6 +23,8 @@ import { confine, crossSite, hostFailed, toApp, CROSS_SITE } from './apps/serve.
 import { OPERATOR } from './seats/watch.ts'
 import { opsOf, type CharterRuns, type Lapse, type OutcomeRow, type RunDay } from './ops/model.ts'
 import { searchCosts } from './ops/search-cost.ts'
+import { ask as assistAsk, summarize as assistSummarize } from './assist/server.ts'
+import type { AssistSpend } from './seats/watch.ts'
 import { appNamesOf } from './outcomes/outcome.ts'
 import { readOrg } from './org/reconcile.ts'
 
@@ -93,6 +95,11 @@ export default {
     if (evalPath) return evalsApi(env, request, evalPath[1]!, evalPath[2] ?? '')
     // The Ops views (ops/model.ts): runs, spend, and outcomes per seat over time, failures and lapses, apps' AI spend.
     if (new URL(request.url).pathname === '/api/ops' && request.method === 'GET') return readOps(env, request)
+    // Ask and Summarize (assist/): the board's owner alone, as the bus has their role; everything read as them.
+    if ((new URL(request.url).pathname === '/api/ask' || new URL(request.url).pathname === '/api/summarize') && request.method === 'POST') {
+      if ((await roleOf(env, request)) !== 'owner') return Response.json({ error: "only the board's owner asks the board" }, { status: 403 })
+      return new URL(request.url).pathname === '/api/ask' ? assistAsk(env, request) : assistSummarize(env, request)
+    }
     if (new URL(request.url).pathname === '/api/outcomes/resend' && request.method === 'POST') return resendOutcomes(env, request)
     if (new URL(request.url).pathname === '/api/outcomes/cards' && request.method === 'POST') return readCards(env, request)
     // A run's transcript and a session's (transcripts/, §8.1): sessions can hold what private DMs said, so the board's owner alone.
@@ -349,7 +356,7 @@ async function readOps(env: Env, request: Request): Promise<Response> {
   const seats = org.filter((doc) => doc.channel === 'org/seats').map((doc) => doc.slug).sort()
   type SeatOps = { runsByDay(since: string): Promise<RunDay[]>; failedRuns(since: string): Promise<{ at: number; seat: string; text: string }[]>; runsByCharter(since: string): Promise<CharterRuns[]> }
   const watch = env.WATCH.getByName('bus') as unknown as { readOutcomes(query: { since: number; limit: number }): Promise<{ outcomes: OutcomeRow[] }>; lapses(since: number): Promise<Lapse[]> }
-  const [runs, failedRuns, outcomes, lapses, apps, charters, search] = await Promise.all([
+  const [runs, failedRuns, outcomes, lapses, apps, charters, search, assist] = await Promise.all([
     Promise.all(seats.map((key) => (env.SEAT.getByName(key) as unknown as SeatOps).runsByDay(iso).catch(() => []))).then((all) => all.flat()),
     Promise.all(seats.map((key) => (env.SEAT.getByName(key) as unknown as SeatOps).failedRuns(iso).catch(() => []))).then((all) => all.flat()),
     watch.readOutcomes({ since, limit: 2000 }).then((answer) => answer.outcomes),
@@ -363,8 +370,10 @@ async function readOps(env: Env, request: Request): Promise<Response> {
     Promise.all(seats.map((key) => (env.SEAT.getByName(key) as unknown as SeatOps).runsByCharter(iso).catch(() => []))).then((all) => all.flat()),
     // Search's embedding cost, read as the person asking, alongside the rest.
     searchCosts(env, request),
+    // Ask's and Summarize's spend, kept by the Watch (assist/server.ts).
+    (env.WATCH.getByName('bus') as unknown as { assistSpend(): Promise<AssistSpend> }).assistSpend().catch(() => null),
   ])
-  return Response.json({ ...opsOf({ since, now, seats, runs, outcomes, lapses, failedRuns, apps, charters }), search })
+  return Response.json({ ...opsOf({ since, now, seats, runs, outcomes, lapses, failedRuns, apps, charters }), search, assist })
 }
 
 

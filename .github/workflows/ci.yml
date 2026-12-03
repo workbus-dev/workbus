@@ -113,7 +113,7 @@ jobs:
         working-directory: apps/workbus
         run: |
           set -e
-          for check in unread-check hire-check org-check seat-check hold-check egress-check telemetry-check watch-check app-check powerbox-check ui-check code-check release-check builder-check apptool-check timeline-check sweep-check outcome-check transcript-check telemetry-sql-check ops-check eval-check weekly-check brief-check search-check board-search-check; do
+          for check in unread-check hire-check org-check seat-check hold-check egress-check telemetry-check watch-check app-check powerbox-check ui-check code-check release-check builder-check apptool-check timeline-check sweep-check outcome-check transcript-check telemetry-sql-check ops-check eval-check weekly-check brief-check search-check board-search-check ask-check; do
             echo "::group::$check"
             node scripts/$check.ts
             echo "::endgroup::"

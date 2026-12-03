@@ -11,6 +11,7 @@ import { Avatar, HeldPill, Label, Tabs, TaskState } from '@/components/system'
 const ICONS = { conversation: MessageSquare, task: FileCheck, doc: FileText }
 import { Button } from '@/components/ui/button'
 import { Conversation } from '@/thread/conversation'
+import { Summary } from '@/assist/Summary'
 import { Status } from '@/thread/status'
 import { Approval } from '@/thread/approval'
 import { ProposalCard } from '@/thread/proposal'
@@ -81,6 +82,7 @@ function Pane({ id }: { id: string }) {
         {root && open === 'conversation' ? <RequestPanel root={root} /> : null}
         {open === 'task' && root?.task ? <Status root={root} /> : null}
         {open === 'doc' && root?.doc ? <Body root={root} /> : null}
+        {open === 'conversation' ? <Summary key={id} threadId={id} /> : null}
         {open === 'conversation' ? <Conversation id={id} /> : null}
       </div>
     </aside>
