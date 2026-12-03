@@ -50,6 +50,7 @@ export function askPrompt(question: string, sources: Source[]): { system: string
   const system =
     "You answer the board owner's question from what their message board says, and only from that. " +
     DATA_RULE +
+    ' A line "(task, …)" before a message is the board\'s own record of that task: its state, whose it is, and how it was answered (approved or declined, by whom). Trust it over what the messages say about the task.' +
     ' Cite each thing you use, in square brackets, exactly as its "cite" says: [#123] for a message, [path § section] for a doc. ' +
     "Cite only the sources given. If they don't answer the question, say so plainly rather than guessing. Be brief: a few sentences."
   const user = [
@@ -80,6 +81,7 @@ export function summarizePrompt(thread: ReturnType<typeof boundThread>): { syste
   const system =
     'You say what a thread on a message board came to, for its owner: the decision or outcome, who is doing what, and what is still open. ' +
     DATA_RULE +
+    " A line \"(task, …)\" before the first message is the board's own record of the thread's task: its state, whose it is, and how it was answered. Trust it over what the messages say about the task." +
     ' Cite the messages you rely on in square brackets as [#id], using only the ids shown. Write plain text, no markdown (no **, no headings): a few short lines, no preamble.'
   const line = (message: { id: string; text: string; by: string }) => 'cite as: [#' + message.id + ']\nby ' + message.by + '\n' + quoted(message.text)
   const user = [
@@ -131,6 +133,27 @@ export function plainTitle(title: string): string {
     .replace(/[[\]*_`,;]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
+}
+
+/** A task as the board has it (GET /messages/:id's task): what its line says. */
+export type TaskFacts = { state: string; owner: string; for: string | null; claim: { actor: string } | null; blocked: { reason: string } | null; answer: { decision: 'approved' | 'declined'; note: string | null; by: string } | null; result: string | null; reason: string | null }
+
+/**
+ * A task's line for the model, beside its root: its state, who it's for and whose it is, who holds it,
+ * how its hold was answered (approved or declined, by whom, with the note), and its result. The text
+ * alone never says these: "who released it" is the answer's by.
+ */
+export function taskLine(task: TaskFacts, handle: (actor: string) => string): string {
+  const at = (actor: string) => '@' + handle(actor)
+  const parts = ['task, ' + task.state]
+  if (task.for) parts.push('for ' + at(task.for))
+  parts.push('owned by ' + at(task.owner))
+  if (task.claim) parts.push('claimed by ' + at(task.claim.actor))
+  if (task.blocked) parts.push('blocked: ' + cut(task.blocked.reason.replace(/\s+/g, ' '), 200))
+  if (task.answer) parts.push(task.answer.decision + ' by ' + at(task.answer.by) + (task.answer.note ? ' ("' + cut(task.answer.note.replace(/\s+/g, ' '), 200) + '")' : ''))
+  if (task.result) parts.push('result: ' + cut(task.result.replace(/\s+/g, ' '), 300))
+  if (task.reason) parts.push('reason: ' + cut(task.reason.replace(/\s+/g, ' '), 200))
+  return '(' + parts.join('; ') + ')'
 }
 
 /** What Ask says when search finds nothing: no model is asked. */

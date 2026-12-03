@@ -2,7 +2,7 @@
 // bounds, the citation filter (only what the model was given may be cited; an invented #id or doc is
 // dropped), a thread bounded to its root and latest replies, and nothing found meaning no model call.
 //   node scripts/ask-check.ts
-import { askPrompt, bound, boundThread, hrefOf, keepCitations, NOTHING_FOUND, plainTitle, SOURCE_CHARS, summarizePrompt, TOTAL_CHARS, type Source } from '../src/assist/model.ts'
+import { askPrompt, bound, boundThread, hrefOf, keepCitations, NOTHING_FOUND, plainTitle, taskLine, SOURCE_CHARS, summarizePrompt, TOTAL_CHARS, type Source } from '../src/assist/model.ts'
 import { ask, summarize } from '../src/assist/server.ts'
 
 let failures = 0
@@ -69,6 +69,34 @@ for (const [what, ai] of [['answers 500', { fetch: async () => new Response('ups
   const bodies = (await Promise.all(outs.map((one) => one.json()))) as { error?: string }[]
   check(outs.every((one) => one.status === 502) && bodies.every((one) => one.error?.startsWith('the model could not be asked')), 'the gateway ' + what + ': Ask and Summarize answer 502 and say the model could not be asked', bodies)
 }
+// -- a task's state reaches the model: a release applied by the owner reads as approved by @<handle> ---------------
+{
+  let prompt = ''
+  const releaseRoot = { id: '2202', text: 'Release standup v3: the five newest posts, with a note box.', re: null, by: { actor: 'worker:workbus-app+builder' }, author: { handle: 'builder' }, task: { state: 'completed', owner: 'worker:workbus-app+builder', for: 'workbus:user:jared', claim: null, blocked: null, answer: { decision: 'approved', note: 'ship it', by: 'workbus:user:jared' }, result: 'applied v3', reason: null } }
+  const waitingRoot = { id: '2366', text: 'Release finder v1.', re: null, by: { actor: 'worker:workbus-app+builder' }, author: { handle: 'builder' }, task: { state: 'held', owner: 'worker:workbus-app+builder', for: 'workbus:user:jared', claim: null, blocked: null, answer: null, result: null, reason: null } }
+  const env = {
+    BUS: {
+      fetch: async (request: Request) => {
+        const path = new URL(request.url).pathname
+        if (path.endsWith('/search')) return Response.json({ hits: [{ id: '2202', kind: 'task', thread: '2202' }, { id: '2366', kind: 'task', thread: '2366' }] })
+        if (path.endsWith('/actors')) return Response.json({ actors: [{ id: 'workbus:user:jared', handle: 'jared' }, { id: 'worker:workbus-app+builder', handle: 'builder' }] })
+        if (path.endsWith('/messages/2202')) return Response.json({ message: releaseRoot, replies: [] })
+        return Response.json({ message: waitingRoot, replies: [] })
+      },
+    },
+    AI: { fetch: async (_url: string, init: RequestInit) => ((prompt = String(init.body)), Response.json({ content: [{ type: 'text', text: 'Standup [#2202].' }], usage: {} })) },
+    WATCH: { getByName: () => ({ assistRecord: async () => {}, summaryGet: async () => null, summaryPut: async () => {} }) },
+  }
+  await ask(env as never, new Request('https://app/api/ask', { method: 'POST', headers: { 'cf-access-jwt-assertion': 'a' }, body: JSON.stringify({ q: 'Which apps are live, and who released them?' }) }))
+  const user = (JSON.parse(prompt) as { messages: { content: string }[] }).messages[0]!.content
+  check(user.includes('(task, completed; for @jared; owned by @builder; approved by @jared ("ship it"); result: applied v3)') && user.includes('(task, held; for @jared; owned by @builder)'), "Ask's prompt has each task's state, and the release applied as approved by @jared, with the note and result", user)
+  await summarize(env as never, new Request('https://app/api/summarize', { method: 'POST', headers: { 'cf-access-jwt-assertion': 'a' }, body: JSON.stringify({ thread: '2202' }) }))
+  const summary = (JSON.parse(prompt) as { messages: { content: string }[] }).messages[0]!.content
+  check(summary.includes('approved by @jared ("ship it")'), "Summarize's prompt has its root's task line too", summary)
+  check(/board's own record of that task/.test(askPrompt('q', []).system) && /board's own record of the thread's task/.test(summarizePrompt(boundThread({ id: '1', text: 'x', by: '@a' }, [])).system), 'both prompts say the task line is the board\'s record, to trust over the messages')
+  check(taskLine({ state: 'blocked', owner: 'a:x', for: null, claim: { actor: 'a:y' }, blocked: { reason: 'needs a key' }, answer: { decision: 'declined', note: null, by: 'a:z' }, result: null, reason: null }, (one) => one.slice(2)) === '(task, blocked; owned by @x; claimed by @y; blocked: needs a key; declined by @z)', 'a task line: its claim, what blocks it, and a decline')
+}
+
 if (failures) {
   console.log(failures + ' failed')
   process.exit(1)

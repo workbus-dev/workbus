@@ -6,7 +6,7 @@
 // does), with { seat: 'ask' } or { seat: 'summarize' } in its metadata, and no tools. What each call
 // cost goes to the Watch (Ops shows it); a thread's summary is kept there too, by its last message.
 import { costOf } from '../apps/manifest.ts'
-import { ASK_HITS, ASSIST_MODEL, NOTHING_FOUND, askPrompt, bound, boundThread, keepCitations, plainTitle, summarizePrompt, type Answer, type Source } from './model.ts'
+import { ASK_HITS, ASSIST_MODEL, NOTHING_FOUND, askPrompt, bound, boundThread, keepCitations, plainTitle, summarizePrompt, taskLine, type TaskFacts, type Answer, type Source } from './model.ts'
 
 const GATEWAY = 'workbus'
 const BYOK_ALIAS = 'workbus-anthropic'
@@ -21,7 +21,7 @@ type Watch = {
   summaryPut(thread: string, last: string, answer: SummaryAnswer): Promise<void>
 }
 export type SummaryAnswer = { thread: string; last: string; answer: Answer; omitted: number; at: string }
-type Message = { id: string; text: string; re: string | null; deleted?: boolean; by: { actor: string }; author?: { handle?: string } | null }
+type Message = { id: string; text: string; re: string | null; deleted?: boolean; by: { actor: string }; author?: { handle?: string } | null; task?: TaskFacts | null }
 
 const watchOf = (env: Env) => env.WATCH.getByName(BOARD) as unknown as Watch
 const json = (value: unknown, status = 200) => Response.json(value, { status })
@@ -73,8 +73,16 @@ async function haiku(env: Env, seat: AssistKind, prompt: { system: string; user:
 
 const who = (message: Message) => '@' + (message.author?.handle ?? message.by.actor)
 
+/** The board's handles, read as the person (GET /actors): a task's owner, assignee, and who answered it are actor IDs. */
+async function handlesOf(env: Env, request: Request): Promise<(actor: string) => string> {
+  const read = await asPerson<{ actors?: { id: string; handle?: string | null }[] }>(env, request, '/actors').catch(() => null)
+  const handles = new Map((read?.body?.actors ?? []).filter((one) => one.handle).map((one) => [one.id, one.handle!]))
+  return (actor) => handles.get(actor) ?? actor.replace(/^.*[:+]/, '')
+}
+/** A message's text, with its task line first when it's a task's root (so a cut never takes the line). */
+const withTask = (message: Message, handle: (actor: string) => string) => (message.task ? taskLine(message.task, handle) + ' ' : '') + message.text
 /** What one hit is in, read as the person: a message with its thread around it, or a doc's section. */
-async function sourceOf(env: Env, request: Request, hit: { id: string; kind: string; thread: string; path?: string | null; section?: string | null; sectionTitle?: string | null }): Promise<Source | null> {
+async function sourceOf(env: Env, request: Request, handle: (actor: string) => string, hit: { id: string; kind: string; thread: string; path?: string | null; section?: string | null; sectionTitle?: string | null }): Promise<Source | null> {
   if (hit.kind === 'doc') {
     const read = await asPerson<{ doc?: { path: string; title: string }; section?: { text: string }; body?: string }>(env, request, '/docs/' + hit.id + (hit.section ? '?section=' + encodeURIComponent(hit.section) : ''))
     if (!read.ok || !read.body) return null
@@ -89,7 +97,7 @@ async function sourceOf(env: Env, request: Request, hit: { id: string; kind: str
   if (at < 0) return null
   // The message with a little of what came before and after it, and the thread's root for context.
   const shown = at === 0 ? all.slice(0, 3) : [all[0]!, ...all.slice(Math.max(1, at - 2), at + 3)]
-  const text = shown.map((message) => (message.id === hit.id ? '[this one] ' : '') + who(message) + ': ' + message.text.replace(/\s+/g, ' ').trim()).join('\n')
+  const text = shown.map((message) => (message.id === hit.id ? '[this one] ' : '') + who(message) + ': ' + withTask(message, handle).replace(/\s+/g, ' ').trim()).join('\n')
   return { cite: '#' + hit.id, kind: 'message', title: 'in #' + hit.thread, text, link: { kind: 'message', thread: hit.thread, id: hit.id } }
 }
 
@@ -101,7 +109,8 @@ export async function ask(env: Env, request: Request): Promise<Response> {
   const found = await asPerson<{ hits: { id: string; kind: string; thread: string; path?: string | null; section?: string | null; sectionTitle?: string | null }[] }>(env, request, '/search?mode=both&limit=' + ASK_HITS + '&q=' + encodeURIComponent(q))
   if (!found.ok) return json({ error: 'search answered ' + found.status }, 502)
   const hits = found.body?.hits ?? []
-  const sources = bound((await Promise.all(hits.map((hit) => sourceOf(env, request, hit).catch(() => null)))).filter((one): one is Source => one !== null))
+  const handle = hits.length ? await handlesOf(env, request) : (actor: string) => actor
+  const sources = bound((await Promise.all(hits.map((hit) => sourceOf(env, request, handle, hit).catch(() => null)))).filter((one): one is Source => one !== null))
   if (sources.length === 0) return json({ q, answer: NOTHING_FOUND, sources: [], asked: false })
   const said = await asked(() => haiku(env, 'ask', askPrompt(q, sources), 500))
   if (said instanceof Response) return said
@@ -120,7 +129,7 @@ export async function summarize(env: Env, request: Request): Promise<Response> {
   const last = String(replies.at(-1)?.id ?? root.id)
   const kept = await watchOf(env).summaryGet(root.id, last)
   if (kept) return json({ ...kept, cached: true })
-  const bounded = boundThread({ id: root.id, text: root.text, by: who(root) }, replies.map((message) => ({ id: message.id, text: message.text, by: who(message) })))
+  const bounded = boundThread({ id: root.id, text: withTask(root, root.task ? await handlesOf(env, request) : (actor) => actor), by: who(root) }, replies.map((message) => ({ id: message.id, text: message.text, by: who(message) })))
   const said = await asked(() => haiku(env, 'summarize', summarizePrompt(bounded), 400))
   if (said instanceof Response) return said
   const given = [bounded.root, ...bounded.replies].map((message) => ({ cite: '#' + message.id, link: { kind: 'message' as const, thread: root.id, id: message.id } }))
